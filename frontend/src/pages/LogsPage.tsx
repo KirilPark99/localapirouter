@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   ScrollText,
   RefreshCw,
@@ -30,16 +30,19 @@ import {
 import { apiRequest, apiRequestWithMeta } from "../api/client";
 import { RequestLog, LogsSummaryResponse, Provider, RouterApiKey } from "../types";
 import { StatusBadge } from "../components/StatusBadge";
+import { LoadError } from "../components/LoadError";
 import { LogDetailDrawer } from "../components/LogDetailDrawer";
 import { useI18n } from "../i18n";
 import { formatLogCost, getRequestLogTelemetry, telemetryValue } from "../utils/requestLogTelemetry";
 
 export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
-  const { t } = useI18n();
+  const { t , tr } = useI18n();
   const [logs, setLogs] = useState<RequestLog[]>([]);
   const [summary, setSummary] = useState<LogsSummaryResponse | null>(null);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const logsLoadSequence = useRef(0);
   const [selectedLog, setSelectedLog] = useState<RequestLog | null>(null);
 
   // Reference data for filters
@@ -194,6 +197,8 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
 
   const loadLogs = useCallback(
     async (showLoading = true) => {
+      const requestId = ++logsLoadSequence.current;
+      setLoadError(null);
       if (showLoading) setLoading(true);
       try {
         const logsQs = buildQueryString(true);
@@ -204,6 +209,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
           apiRequest<LogsSummaryResponse>(`/api/admin/logs/summary?${summaryQs}`).catch(() => null),
         ]);
 
+        if (requestId !== logsLoadSequence.current) return;
         setLogs(data || []);
         setSummary(sumData);
 
@@ -213,10 +219,10 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
         } else {
           setTotalCount(data.length);
         }
-      } catch (err) {
-        console.error("Failed to load logs:", err);
+      } catch (err: any) {
+        if (requestId === logsLoadSequence.current) setLoadError(err.message || t.common.error);
       } finally {
-        if (showLoading) setLoading(false);
+        if (requestId === logsLoadSequence.current) setLoading(false);
       }
     },
     [buildQueryString]
@@ -368,6 +374,8 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
     URL.revokeObjectURL(url);
     setShowExportMenu(false);
   };
+
+  if (loadError) return <LoadError message={loadError} onRetry={() => loadLogs()} loading={loading} />;
 
   return (
     <div className="space-y-4 max-w-7xl mx-auto">
@@ -547,7 +555,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
           </div>
 
           {/* Periods Tabs */}
-          <div className="flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1 text-xs">
+          <div className="flex max-w-full flex-wrap items-center bg-slate-950 border border-slate-800 rounded-xl p-1 text-xs">
             {[
               { id: "all", label: "All" },
               { id: "today", label: "Today" },
@@ -569,7 +577,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                {p.label}
+                {tr(p.label)}
               </button>
             ))}
             <button
@@ -584,7 +592,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
               }`}
             >
               <Calendar size={12} />
-              <span>Calendar</span>
+              <span>{tr("Calendar")}</span>
             </button>
           </div>
         </div>
@@ -682,7 +690,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
             >
               <option value="created_at">Time (Created)</option>
               <option value="latency_ms">Latency (ms)</option>
-              <option value="total_tokens">Tokens</option>
+              <option value="total_tokens">{tr("Tokens")}</option>
               <option value="estimated_cost_usd">Cost ($)</option>
             </select>
 
@@ -845,7 +853,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                   className="py-2.5 px-3 text-right cursor-pointer select-none group/th hover:text-slate-200 transition-colors w-20"
                 >
                   <div className="flex items-center justify-end gap-1">
-                    <span>Latency</span>
+                    <span>{tr("Latency")}</span>
                     <ArrowUpDown
                       size={11}
                       className={
@@ -949,7 +957,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                           {l.mode === "FUSION" ? (
                             <span className="inline-flex items-center gap-1 font-mono text-purple-300 truncate">
                               <span className="px-1 py-0.2 rounded bg-purple-950/80 text-purple-300 border border-purple-800/60 text-[9px] font-bold shrink-0">
-                                Judge
+                                {tr("Judge")}
                               </span>
                               <span className="truncate" title={l.upstream_model || l.resolved_provider_name || "Ensemble"}>
                                 {l.upstream_model || l.resolved_provider_name || "Ensemble"}

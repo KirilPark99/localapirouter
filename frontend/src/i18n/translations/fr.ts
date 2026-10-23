@@ -51,6 +51,9 @@ export const fr: TranslationSchema = {
     temperature: "Température",
   },
   nav: {
+    judge: "Routeur arbitre",
+    modules: "Modules",
+    compression: "Compression des jetons",
     dashboard: "Tableau de bord",
     analytics: "Statistiques",
     logs: "Journaux des requêtes",
@@ -90,7 +93,7 @@ export const fr: TranslationSchema = {
     loginBtn: "Se connecter",
     signingIn: "Connexion...",
     loginFailed: "Identifiant ou mot de passe incorrect",
-    defaultCredentialsNotice: "Use the administrator credentials configured on the server.",
+    defaultCredentialsNotice: "Utilisez les identifiants administrateur configurés sur le serveur.",
   },
   dashboard: {
     title: "Vue d'ensemble du système",
@@ -199,7 +202,7 @@ export const fr: TranslationSchema = {
     editFusion: "Modifier le profil",
     fusionName: "Nom de l'ensemble",
     strategy: "Stratégie de fusion",
-    judge: "Modèle ou route juge",
+    judge: "Modèle ou route arbitre",
     judgeType: "Type de juge",
     judgeModel: "Modèle juge",
     judgeRoute: "Route juge",

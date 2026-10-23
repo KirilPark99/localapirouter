@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { Brain, ExternalLink, Code2, Zap, Bot, Sparkles, CheckCircle2, Gauge, RefreshCw } from "lucide-react";
 import { ModelRatingInfo, ModelLimitsInfo } from "../types";
@@ -37,6 +38,7 @@ export const ModelIntelligenceBadge: React.FC<ModelIntelligenceBadgeProps> = ({
   compact = false,
   onLimitsFetched,
 }) => {
+  const { tr } = useI18n();
   const [showTooltip, setShowTooltip] = useState(false);
   const badgeRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -492,7 +494,7 @@ export const ModelIntelligenceBadge: React.FC<ModelIntelligenceBadgeProps> = ({
                     )}
                     {hasMaxOutput && (
                       <div>
-                        <span className="text-slate-500 block text-[10px] mb-0.5">Max Output</span>
+                        <span className="text-slate-500 block text-[10px] mb-0.5">{tr("Max Output")}</span>
                         <span className="font-mono font-medium text-slate-200 block text-[11px]">
                           {formatTokensCompact(effMaxOutput)}
                         </span>

@@ -33,7 +33,7 @@ interface FormCandidate {
 }
 
 export const RoutingPage: React.FC = () => {
-  const { t } = useI18n();
+  const { t , tr } = useI18n();
   const [profiles, setProfiles] = useState<RoutingProfile[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [credentials, setCredentials] = useState<Credential[]>([]);
@@ -579,7 +579,7 @@ export const RoutingPage: React.FC = () => {
                               <GitFork size={11} />
                               Nested Profile
                             </span>
-                            <span className="font-semibold text-slate-100">{c.target_profile_name || "Profile"}</span>
+                            <span className="font-semibold text-slate-100">{c.target_profile_name || tr("Profile")}</span>
                             <span className="text-slate-500 text-[11px]">→</span>
                             <span className="font-mono text-purple-300 bg-purple-950/40 px-2 py-0.5 rounded-lg border border-purple-900/40 text-[11px]">
                               route/{c.target_profile_slug}
@@ -674,13 +674,13 @@ export const RoutingPage: React.FC = () => {
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingProfile ? `Edit Route: route/${editingProfile.slug}` : "Create Routing Profile"}
+        title={editingProfile ? `Edit Route: route/${editingProfile.slug}` : tr("Create Routing Profile")}
         maxWidth="xl"
       >
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Route Name</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">{tr("Route Name")}</label>
               <input
                 type="text"
                 required
@@ -726,7 +726,7 @@ export const RoutingPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Timeout (seconds)</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">{tr("Timeout (seconds)")}</label>
               <input
                 type="number"
                 value={formTimeout}
@@ -1056,7 +1056,7 @@ export const RoutingPage: React.FC = () => {
                   {candThinkingEffort === "inherit"
                     ? "Inherit"
                     : candThinkingEffort === "custom"
-                    ? (candCustomThinking || "Custom")
+                    ? (candCustomThinking || tr("Custom"))
                     : candThinkingEffort.toUpperCase()}
                 </span>
               </div>
@@ -1250,7 +1250,7 @@ export const RoutingPage: React.FC = () => {
                     </span>
                     <span className="font-semibold text-slate-200">{pObj?.name}</span>
                     <span className="text-slate-400">→</span>
-                    <span className="font-mono text-indigo-300">{mObj?.provider_model_id || "Model"}</span>
+                    <span className="font-mono text-indigo-300">{mObj?.provider_model_id || tr("Model")}</span>
                     {mObj && (mObj.is_visible === false || !mObj.available) && (
                       <span className="text-[10px] text-amber-400 font-sans italic bg-amber-950/40 border border-amber-800/40 px-1 py-0.5 rounded">
                         (hidden)

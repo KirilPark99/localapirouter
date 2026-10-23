@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import React, { useState } from "react";
 import { CheckCircle2, AlertTriangle, Clock, GitFork, ArrowRight, Zap, RefreshCw, ChevronDown, ChevronRight } from "lucide-react";
 import { RequestAttempt } from "../types";
@@ -16,6 +17,7 @@ export const LogWaterfallTrace: React.FC<LogWaterfallTraceProps> = ({
   status,
   metadata,
 }) => {
+  const { tr } = useI18n();
   const [expandedDrafts, setExpandedDrafts] = useState<Record<string, boolean>>({});
   const isFusion = !!metadata?.participants;
   const participants = metadata?.participants || [];
@@ -59,7 +61,7 @@ export const LogWaterfallTrace: React.FC<LogWaterfallTraceProps> = ({
                     <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-amber-950/60 text-amber-300 border border-amber-800/60 font-bold">
                       {p.label || `Candidate #${idx + 1}`}
                     </span>
-                    <span className="font-mono text-slate-200">{p.model_name || p.canonical_slug || "Model"}</span>
+                    <span className="font-mono text-slate-200">{p.model_name || p.canonical_slug || tr("Model")}</span>
                     {p.provider_name && (
                       <span className="text-slate-400 text-[11px]">({p.provider_name})</span>
                     )}
@@ -127,7 +129,7 @@ export const LogWaterfallTrace: React.FC<LogWaterfallTraceProps> = ({
                   <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-purple-900/60 text-purple-200 border border-purple-700/60 font-bold">
                     ⚖️ Judge (Synthesis)
                   </span>
-                  <span className="font-mono text-purple-100 font-semibold">{judge.model_name || "Judge"}</span>
+                  <span className="font-mono text-purple-100 font-semibold">{judge.model_name || tr("Judge")}</span>
                   {judge.provider_name && (
                     <span className="text-purple-300/70 text-[11px]">({judge.provider_name})</span>
                   )}

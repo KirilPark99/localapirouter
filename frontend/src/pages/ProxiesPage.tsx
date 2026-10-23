@@ -27,13 +27,15 @@ import { apiRequest } from "../api/client";
 import { Proxy, ProxyCreate, ProxyTestResult, ProxyParseResult, Credential } from "../types";
 import { StatusBadge } from "../components/StatusBadge";
 import { Modal } from "../components/Modal";
+import { LoadError } from "../components/LoadError";
 import { getCountryFlag } from "../utils/country";
 import { useI18n } from "../i18n/context";
 
 export const ProxiesPage: React.FC = () => {
-  const { t } = useI18n();
+  const { t , tr } = useI18n();
   const [proxies, setProxies] = useState<Proxy[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [serverIp, setServerIp] = useState<string>("");
   const [copiedIp, setCopiedIp] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -162,6 +164,7 @@ export const ProxiesPage: React.FC = () => {
 
   const loadData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [proxiesData, ipData] = await Promise.all([
         apiRequest<Proxy[]>("/api/admin/proxies"),
@@ -171,8 +174,8 @@ export const ProxiesPage: React.FC = () => {
       if (ipData?.server_ip) {
         setServerIp(ipData.server_ip);
       }
-    } catch (err) {
-      console.error("Failed to load proxies data:", err);
+    } catch (err: any) {
+      setLoadError(err.message || t.common.error);
     } finally {
       setLoading(false);
     }
@@ -361,6 +364,8 @@ export const ProxiesPage: React.FC = () => {
         (p.assigned_providers && p.assigned_providers.some((prov) => prov.toLowerCase().includes(q)))
     );
   }, [proxies, searchQuery]);
+
+  if (loadError) return <LoadError message={loadError} onRetry={loadData} loading={loading} />;
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
@@ -759,19 +764,7 @@ export const ProxiesPage: React.FC = () => {
                 type="text"
                 required
                 value={formHost}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  // Auto-strip http:// or trailing ports if accidentally pasted
-                  if (val.includes("://")) {
-                    setFormHost(val.split("://")[1].split("/")[0].split(":")[0]);
-                  } else if (val.includes(":")) {
-                    const [h, p] = val.split(":");
-                    setFormHost(h);
-                    if (p && !isNaN(Number(p))) setFormPort(Number(p));
-                  } else {
-                    setFormHost(val);
-                  }
-                }}
+                onChange={(e) => setFormHost(e.target.value)}
                 placeholder="e.g.: 192.0.2.1"
                 className="w-full px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-slate-100 text-xs focus:border-indigo-500 focus:outline-none font-mono"
               />
@@ -1107,7 +1100,7 @@ export const ProxiesPage: React.FC = () => {
               {isSavingAssignKeys ? (
                 <>
                   <RefreshCw size={14} className="animate-spin" />
-                  <span>Saving...</span>
+                  <span>{tr("Saving...")}</span>
                 </>
               ) : (
                 <>

@@ -19,7 +19,7 @@ export const FUSION_TEMP_PRESETS = [
 ];
 
 export const FusionPage: React.FC = () => {
-  const { t } = useI18n();
+  const { t , tr } = useI18n();
   const [fusions, setFusions] = useState<FusionProfile[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [credentials, setCredentials] = useState<Credential[]>([]);
@@ -943,7 +943,7 @@ export const FusionPage: React.FC = () => {
                         {formJudgeThinkingEffort === "inherit"
                           ? "Inherit"
                           : formJudgeThinkingEffort === "custom"
-                          ? (formJudgeCustomThinking || "Custom")
+                          ? (formJudgeCustomThinking || tr("Custom"))
                           : formJudgeThinkingEffort.toUpperCase()}
                       </span>
                     </div>
@@ -1187,7 +1187,7 @@ export const FusionPage: React.FC = () => {
                     {partThinkingEffort === "inherit"
                       ? "Inherit"
                       : partThinkingEffort === "custom"
-                      ? (partCustomThinking || "Custom")
+                      ? (partCustomThinking || tr("Custom"))
                       : partThinkingEffort.toUpperCase()}
                   </span>
                 </div>
@@ -1375,7 +1375,7 @@ export const FusionPage: React.FC = () => {
                         disabled={idx === 0}
                         onClick={() => moveParticipant(idx, "up")}
                         className="p-1 text-slate-400 hover:text-slate-200 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                        title="Move up"
+                        title={tr("Move up")}
                       >
                         <ArrowUp size={13} />
                       </button>
@@ -1384,7 +1384,7 @@ export const FusionPage: React.FC = () => {
                         disabled={idx === formParticipants.length - 1}
                         onClick={() => moveParticipant(idx, "down")}
                         className="p-1 text-slate-400 hover:text-slate-200 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                        title="Move down"
+                        title={tr("Move down")}
                       >
                         <ArrowDown size={13} />
                       </button>

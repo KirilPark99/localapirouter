@@ -22,46 +22,46 @@ export const ru: DocContent = {
           "title": "Сравнение движков маршрутизации",
           "table": {
             "headers": [
-              "Mode / Мод",
-              "Slug Prefix",
-              "Target / Цель",
-              "Strategy / Стратегия",
-              "Latency / Задержка"
+              "Режим",
+              "Префикс идентификатора",
+              "Цель",
+              "Стратегия",
+              "Задержка"
             ],
             "rows": [
               [
-                "Direct Routing",
-                "none or provider/",
-                "Single Provider Model",
-                "Round-robin across healthy credentials",
-                "Lowest (single hop)"
+                "Прямая маршрутизация",
+                "без префикса или provider/",
+                "Модель одного провайдера",
+                "Циклический перебор рабочих ключей",
+                "Минимальная (один переход)"
               ],
               [
-                "Priority Fallback",
+                "Приоритетное резервирование",
                 "route/*",
-                "Ordered Chain of Models/Profiles",
-                "Sequential try-next on 429 / 5xx error",
-                "Fast on 1st, robust on failure"
+                "Упорядоченная цепочка моделей и профилей",
+                "Последовательно пробует следующего кандидата при 429 / 5xx",
+                "Быстро при первом успехе, устойчиво при сбоях"
               ],
               [
                 "Model Fusion",
                 "fusion/*",
-                "Multi-Model Ensemble + Judge",
-                "Parallel execution with consensus synthesis",
-                "Higher (multi-model + judge deliberation)"
+                "Ансамбль моделей и судья",
+                "Параллельное выполнение с согласованным синтезом",
+                "Повышенная (модели и рассуждения судьи)"
               ],
               [
                 "Jev System One",
                 "direct, /v1/systemone, jev/*",
-                "Discrete Decision Primitives",
-                "Fast rubric & choice evaluation with calibrated probabilities",
-                "Ultra-low / Instant"
+                "Дискретные примитивы решений",
+                "Быстрая оценка критериев и вариантов с калиброванными вероятностями",
+                "Сверхнизкая / мгновенно"
               ]
             ]
           }
         }
       ],
-      "badge": "Core Architecture",
+      "badge": "Базовая архитектура",
       "highlights": [
         "4 движка маршрутизации: Прямой, Приоритетный Fallback (вложенный), Ансамбль Model Fusion и Решения Jev System One",
         "Совместимость с протоколами OpenAI (/v1/chat/completions) и Ollama (/api/tags, /api/show)",
@@ -78,7 +78,7 @@ export const ru: DocContent = {
         {
           "title": "1. Быстрый вызов через cURL",
           "code": {
-            "title": "cURL Chat Completion",
+            "title": "Ответ чата через cURL",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
           }
@@ -86,7 +86,7 @@ export const ru: DocContent = {
         {
           "title": "2. Python SDK (OpenAI)",
           "code": {
-            "title": "Python Client (Streaming)",
+            "title": "Клиент Python (поток)",
             "lang": "python",
             "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"http://localhost:8000/v1\",\n    api_key=\"sk-router-YOUR_KEY\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
           }
@@ -94,13 +94,13 @@ export const ru: DocContent = {
         {
           "title": "3. Node.js / TypeScript",
           "code": {
-            "title": "TypeScript OpenAI Client",
+            "title": "Клиент OpenAI на TypeScript",
             "lang": "typescript",
             "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"http://localhost:8000/v1\",\n  apiKey: \"sk-router-YOUR_KEY\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
           }
         }
       ],
-      "badge": "2-Minute Setup"
+      "badge": "Настройка за 2 минуты"
     },
     {
       "id": "models",
@@ -112,30 +112,30 @@ export const ru: DocContent = {
           "title": "Иерархия адресации моделей",
           "table": {
             "headers": [
-              "Addressing Type / Тип",
-              "Example Request / Пример",
-              "Routing Behavior / Поведение"
+              "Тип адресации",
+              "Пример запроса",
+              "Поведение маршрутизации"
             ],
             "rows": [
               [
-                "Canonical Slug",
+                "Канонический идентификатор",
                 "gemini-2.5-flash",
-                "Resolves to highest priority provider with healthy credentials"
+                "Выбирает провайдера высшего приоритета с рабочими ключами"
               ],
               [
-                "Provider-Qualified",
+                "С указанием провайдера",
                 "openrouter/meta-llama/llama-3.3-70b",
-                "Forces execution strictly via specified upstream provider"
+                "Направляет запрос строго указанному провайдеру"
               ],
               [
-                "Route Profile",
+                "Профиль маршрута",
                 "route/coding-fallback",
-                "Executes multi-tier priority fallback chain on 429/5xx errors"
+                "При ошибках 429/5xx выполняет многоуровневую цепочку резервных переходов"
               ],
               [
-                "Fusion Profile",
+                "Профиль ансамбля",
                 "fusion/code-jury",
-                "Parallel multi-model execution synthesized by a Judge LLM"
+                "Параллельные ответы нескольких моделей объединяются моделью-судьёй"
               ]
             ]
           }
@@ -152,7 +152,7 @@ export const ru: DocContent = {
           ]
         }
       ],
-      "badge": "Addressing"
+      "badge": "Адресация"
     },
     {
       "id": "ollama",
@@ -163,7 +163,7 @@ export const ru: DocContent = {
         {
           "title": "Использование через Ollama CLI",
           "code": {
-            "title": "Bash / Terminal",
+            "title": "Bash / терминал",
             "lang": "bash",
             "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST=http://localhost:8000\n\n# View all registered models, route profiles, and fusion profiles\nollama list\n\n# Execute queries directly through the OpenAI-compatible gateway\nollama run gemini-2.5-flash \"Write a Fibonacci function in Go\" "
           }
@@ -172,31 +172,31 @@ export const ru: DocContent = {
           "title": "Поддерживаемые эндпоинты Ollama",
           "table": {
             "headers": [
-              "Endpoint / Эндпоинт",
-              "Method / Метод",
-              "Description / Описание"
+              "Эндпоинт",
+              "Метод",
+              "Описание"
             ],
             "rows": [
               [
                 "/api/tags",
                 "GET",
-                "Returns list of all active models and route profiles formatted as Ollama tags"
+                "Возвращает все активные модели и профили маршрутов в формате тегов Ollama"
               ],
               [
                 "/api/show",
                 "POST",
-                "Returns detailed model parameters, template info, and context length"
+                "Возвращает подробные параметры модели, сведения о шаблоне и длину контекста"
               ],
               [
                 "/api/version",
                 "GET",
-                "Returns gateway compatibility version info"
+                "Возвращает сведения о версии совместимости шлюза"
               ]
             ]
           }
         }
       ],
-      "badge": "Drop-in Ollama"
+      "badge": "Прямая совместимость с Ollama"
     },
     {
       "id": "intelligence-ratings",
@@ -208,36 +208,36 @@ export const ru: DocContent = {
           "title": "Ключевые показатели моделей",
           "table": {
             "headers": [
-              "Metric / Показатель",
-              "Range / Диапазон",
-              "Description / Значение"
+              "Показатель",
+              "Диапазон",
+              "Значение"
             ],
             "rows": [
               [
-                "Quality Index",
+                "Индекс качества",
                 "0 — 100",
-                "Composite intelligence index based on coding, math, reasoning, and instruction following"
+                "Сводный индекс интеллекта по программированию, математике, рассуждениям и следованию инструкциям"
               ],
               [
-                "Output Speed",
+                "Скорость вывода",
                 "10 — 300+ tok/s",
-                "Median streaming completion velocity measured on real workloads"
+                "Медианная скорость потоковой генерации на реальных задачах"
               ],
               [
-                "Context Window",
-                "4K — 2M+ tokens",
-                "Maximum active input context supported by the model architecture"
+                "Окно контекста",
+                "4K — 2M+ токенов",
+                "Максимальный входной контекст, поддерживаемый архитектурой модели"
               ],
               [
-                "Pricing (1M tokens)",
+                "Цена за 1 млн токенов",
                 "$0.05 — $60.00",
-                "Estimated blended cost per million prompt and completion tokens"
+                "Оценка совокупной стоимости миллиона входных и выходных токенов"
               ]
             ]
           }
         }
       ],
-      "badge": "Benchmarks"
+      "badge": "Тесты производительности"
     },
     {
       "id": "model-limits",
@@ -249,29 +249,29 @@ export const ru: DocContent = {
           "title": "Двухуровневый контроль лимитов",
           "table": {
             "headers": [
-              "Layer / Уровень",
-              "Target / Объект",
-              "Configurable Parameters",
-              "Behavior on Limit"
+              "Уровень",
+              "Объект",
+              "Настраиваемые параметры",
+              "Действие при достижении лимита"
             ],
             "rows": [
               [
-                "Upstream Layer",
-                "Provider Credential",
-                "RPM limit, TPM limit, max concurrency",
-                "Skips busy key, routes to next available healthy key"
+                "Уровень провайдера",
+                "Ключ провайдера",
+                "Лимит RPM, лимит TPM, максимальный параллелизм",
+                "Пропускает занятый ключ и выбирает следующий доступный исправный ключ"
               ],
               [
-                "Client Router Layer",
-                "Router API Key",
-                "RPM, TPM, total requests quota, expiration",
-                "Returns HTTP 429 Too Many Requests to client app"
+                "Уровень клиента маршрутизатора",
+                "Ключ API маршрутизатора",
+                "RPM, TPM, общая квота запросов, срок действия",
+                "Возвращает приложению клиента HTTP 429 — слишком много запросов"
               ]
             ]
           }
         }
       ],
-      "badge": "Quotas & RPM"
+      "badge": "Квоты и RPM"
     },
     {
       "id": "thinking-cot",
@@ -282,7 +282,7 @@ export const ru: DocContent = {
         {
           "title": "Пример запроса с reasoning_effort",
           "code": {
-            "title": "cURL Reasoning Request",
+            "title": "Запрос рассуждения через cURL",
             "lang": "bash",
             "content": "# Send standard reasoning_effort to any provider\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
           }
@@ -291,7 +291,7 @@ export const ru: DocContent = {
           "title": "Матрица трансляции параметров",
           "table": {
             "headers": [
-              "Standard Parameter",
+              "Стандартный параметр",
               "Anthropic Claude",
               "Google Gemini",
               "Groq / DeepSeek"
@@ -325,7 +325,7 @@ export const ru: DocContent = {
           }
         }
       ],
-      "badge": "Reasoning Effort"
+      "badge": "Уровень рассуждений"
     },
     {
       "id": "direct-routing",
@@ -336,13 +336,13 @@ export const ru: DocContent = {
         {
           "title": "Примеры прямого обращения",
           "code": {
-            "title": "Direct Routing Requests",
+            "title": "Запросы прямой маршрутизации",
             "lang": "bash",
             "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
           }
         }
       ],
-      "badge": "Low Latency"
+      "badge": "Низкая задержка"
     },
     {
       "id": "priority-fallback",
@@ -354,36 +354,36 @@ export const ru: DocContent = {
           "title": "Принцип работы цепочки",
           "table": {
             "headers": [
-              "Feature / Возможность",
-              "Configuration / Настройка",
-              "Benefit / Преимущество"
+              "Возможность",
+              "Настройка",
+              "Преимущество"
             ],
             "rows": [
               [
-                "Candidate Sequence",
-                "Ordered list (Candidate 1 -> 2 -> 3)",
-                "Ensures primary low-cost models are tried first before expensive fallbacks"
+                "Порядок кандидатов",
+                "Упорядоченный список (кандидат 1 -> 2 -> 3)",
+                "Сначала пробует основные недорогие модели, затем дорогие резервные"
               ],
               [
-                "Nested Profiles",
+                "Вложенные профили",
                 "candidate_type: 'profile'",
-                "Allows sharing base queues (e.g. embed route/standard inside route/premium)"
+                "Позволяет повторно использовать базовые очереди, например route/standard внутри route/premium"
               ],
               [
-                "Credential Groups",
+                "Группы ключей",
                 "credential_group: 'folder_name' or 'all'",
-                "Restricts fallback candidate to team keys or enables full provider pool"
+                "Ограничивает кандидата ключами команды либо использует весь пул провайдера"
               ],
               [
-                "Overrides",
+                "Переопределения",
                 "temperature, context_length, reasoning",
-                "Fine-tunes behavior per fallback step independently of request"
+                "Настраивает поведение каждого резервного шага независимо от запроса"
               ]
             ]
           }
         }
       ],
-      "badge": "Nested Chains"
+      "badge": "Вложенные цепочки"
     },
     {
       "id": "fusion",
@@ -394,7 +394,7 @@ export const ru: DocContent = {
         {
           "title": "Потоковый вывод хода обсуждения",
           "code": {
-            "title": "SSE Fusion Stream",
+            "title": "Поток ансамбля через SSE",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
           }
@@ -403,31 +403,31 @@ export const ru: DocContent = {
           "title": "Стратегии работы судьи",
           "table": {
             "headers": [
-              "Strategy / Стратегия",
+              "Стратегия",
               "ID",
-              "Operation / Принцип работы"
+              "Принцип работы"
             ],
             "rows": [
               [
-                "Best-of-N",
+                "Лучший из N",
                 "best_of_n",
-                "Compares all candidate drafts and selects the highest scoring complete response"
+                "Сравнивает все черновики и выбирает полный ответ с наивысшей оценкой"
               ],
               [
-                "Consensus",
+                "Согласованный ответ",
                 "consensus",
-                "Synthesizes a unified response combining best points and resolving discrepancies"
+                "Объединяет лучшие идеи и устраняет противоречия в едином ответе"
               ],
               [
-                "Critique & Rewrite",
+                "Критика и переработка",
                 "critique_and_rewrite",
-                "Critiques weaknesses in each draft and writes a superior comprehensive answer"
+                "Находит слабые места каждого черновика и пишет улучшенный полный ответ"
               ]
             ]
           }
         }
       ],
-      "badge": "AI Ensembles"
+      "badge": "Ансамбли ИИ"
     },
     {
       "id": "jev-systemone",
@@ -439,29 +439,29 @@ export const ru: DocContent = {
           "title": "Примитивы решений и рубрики",
           "table": {
             "headers": [
-              "Primitive / Примитив",
-              "Type / Тип",
-              "Output Structure",
-              "Description & Usage / Назначение"
+              "Примитив",
+              "Тип",
+              "Структура вывода",
+              "Описание и назначение"
             ],
             "rows": [
               [
                 "choice",
-                "Categorical / Категориальный",
+                "Категориальный",
                 "probabilities: {option: float}, choice: string",
-                "Calculates calibrated probability distribution across discrete options (e.g. intent routing, priority triage, sentiment)."
+                "Вычисляет калиброванные вероятности вариантов, например для маршрутизации намерений, приоритетов и тональности."
               ],
               [
                 "score",
-                "Quantitative / Числовой",
+                "Числовой",
                 "score: float, confidence: float",
-                "Computes a numerical score within a defined rubric range (e.g. risk score 0.0-1.0, quality rating 1-5)."
+                "Вычисляет числовую оценку в заданном диапазоне, например риск 0.0-1.0 или качество 1-5."
               ],
               [
                 "noul",
-                "Binary / Булево",
+                "Булев",
                 "value: bool, confidence: float",
-                "Evaluates a strict boolean assertion or safety guardrail condition with associated confidence."
+                "Проверяет булево утверждение или условие безопасности с оценкой уверенности."
               ]
             ]
           }
@@ -469,7 +469,7 @@ export const ru: DocContent = {
         {
           "title": "Спецификация REST API (POST /v1/systemone)",
           "code": {
-            "title": "System One Decision Request",
+            "title": "Запрос решения System One",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
           }
@@ -494,7 +494,7 @@ export const ru: DocContent = {
           ]
         }
       ],
-      "badge": "⚡ System One Decisions",
+      "badge": "⚡ Решения System One",
       "highlights": [
         "Движок решений System One: Мгновенная классификация и оценка по рубрикам с калиброванными вероятностями",
         "3 примитива решений: Choice (категориальный выбор), Score (числовой балл) и Noul (булево утверждение)",
@@ -513,82 +513,82 @@ export const ru: DocContent = {
           "title": "Матрица возможностей провайдеров",
           "table": {
             "headers": [
-              "Provider",
+              "Провайдер",
               "ID",
-              "Default Base URL",
-              "Keyless",
-              "Streaming"
+              "Базовый URL по умолчанию",
+              "Без ключа",
+              "Потоковая передача"
             ],
             "rows": [
               [
                 "OpenAI",
                 "openai",
                 "https://api.openai.com/v1",
-                "No",
-                "Yes (SSE)"
+                "Нет",
+                "Да (SSE)"
               ],
               [
                 "Google Gemini",
                 "gemini",
                 "https://generativelanguage.googleapis.com",
-                "No",
-                "Yes (SSE)"
+                "Нет",
+                "Да (SSE)"
               ],
               [
                 "Anthropic",
                 "anthropic",
                 "https://api.anthropic.com/v1",
-                "No",
-                "Yes (SSE)"
+                "Нет",
+                "Да (SSE)"
               ],
               [
                 "Groq",
                 "groq",
                 "https://api.groq.com/openai/v1",
-                "No",
-                "Yes (SSE)"
+                "Нет",
+                "Да (SSE)"
               ],
               [
-                "Ollama (Local)",
+                "Ollama (локально)",
                 "ollama",
                 "http://localhost:11434",
-                "Yes",
-                "Yes (SSE/NDJSON)"
+                "Да",
+                "Да (SSE/NDJSON)"
               ],
               [
                 "DeepSeek",
                 "deepseek",
                 "https://api.deepseek.com",
-                "No",
-                "Yes (SSE)"
+                "Нет",
+                "Да (SSE)"
               ],
               [
                 "Cerebras",
                 "cerebras",
                 "https://api.cerebras.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "Нет",
+                "Да (SSE)"
               ],
               [
                 "OpenRouter",
                 "openrouter",
                 "https://openrouter.ai/api/v1",
-                "No",
-                "Yes (SSE)"
+                "Нет",
+                "Да (SSE)"
               ],
               [
                 "Mistral AI",
                 "mistral",
                 "https://api.mistral.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "Нет",
+                "Да (SSE)"
               ],
               [
                 "xAI (Grok)",
                 "xai",
                 "https://api.x.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "Нет",
+                "Да (SSE)"
               ]
             ]
           }
@@ -596,13 +596,13 @@ export const ru: DocContent = {
         {
           "title": "Настройка Keyless-режима для Ollama",
           "code": {
-            "title": "Add Ollama via API or UI",
+            "title": "Добавление Ollama через API или интерфейс",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -d '{\n    \"provider\": \"ollama\",\n    \"name\": \"Local Workstation Ollama\",\n    \"api_key\": \"keyless\",\n    \"base_url\": \"http://127.0.0.1:11434\",\n    \"is_active\": true\n  }'"
           }
         }
       ],
-      "badge": "Multi-Provider",
+      "badge": "Несколько провайдеров",
       "highlights": [
         "Поддержка OpenAI, Anthropic, Gemini, Groq, DeepSeek, Cerebras, Mistral, xAI, OpenRouter",
         "Keyless-режим: подключение локальной Ollama (http://localhost:11434) без фиктивных API-ключей",
@@ -619,13 +619,13 @@ export const ru: DocContent = {
         {
           "title": "Ручной запуск проверки ключа",
           "code": {
-            "title": "Health Check Endpoint",
+            "title": "Эндпоинт проверки состояния",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials/cred_abc123/health-check \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\"\n\n# Response:\n# {\n#   \"status\": \"healthy\",\n#   \"latency_ms\": 142.5,\n#   \"checked_at\": \"2026-09-13T14:15:00Z\"\n# }"
           }
         }
       ],
-      "badge": "Encrypted Vault",
+      "badge": "Зашифрованное хранилище",
       "highlights": [
         "Симметричное шифрование AES-128-CBC Fernet: ключи шифруются перед записью в SQLite",
         "Маскирование ключей: исходные секреты никогда не передаются в интерфейс (например, sk-ant...7a9f)",
@@ -643,47 +643,47 @@ export const ru: DocContent = {
           "title": "Параметры клиентского ключа",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Default",
-              "Description"
+              "Поле",
+              "Тип",
+              "По умолчанию",
+              "Описание"
             ],
             "rows": [
               [
                 "name",
                 "string",
-                "Required",
-                "Human-readable label for the client or application"
+                "Обязательно",
+                "Понятная человеку метка клиента или приложения"
               ],
               [
                 "rate_limit_rpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum allowed HTTP requests per 60-second window"
+                "null (без лимита)",
+                "Максимальное число HTTP-запросов за 60 секунд"
               ],
               [
                 "rate_limit_tpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum total tokens allowed per 60-second window"
+                "null (без лимита)",
+                "Максимальное общее число токенов за 60 секунд"
               ],
               [
                 "allowed_models",
                 "string[]",
-                "null (all models)",
-                "Array of model slugs permitted for inference"
+                "null (все модели)",
+                "Массив идентификаторов моделей, разрешённых для генерации"
               ],
               [
                 "expires_at",
-                "ISO string",
-                "null (never)",
-                "UTC timestamp after which requests return HTTP 401"
+                "Строка ISO",
+                "null (бессрочно)",
+                "Метка времени UTC, после которой запросы возвращают HTTP 401"
               ]
             ]
           }
         }
       ],
-      "badge": "Access Governance",
+      "badge": "Управление доступом",
       "highlights": [
         "Необратимое хеширование SHA-256: секретные ключи не хранятся в открытом виде в БД",
         "Квоты и лимиты: раздельный контроль запросов в минуту (RPM) и токенов в минуту (TPM)",
@@ -700,13 +700,13 @@ export const ru: DocContent = {
         {
           "title": "Форматы URI прокси-серверов",
           "code": {
-            "title": "Supported Proxy URI Formats",
+            "title": "Поддерживаемые форматы URI прокси",
             "lang": "bash",
             "content": "# Standard HTTP proxy:\nhttp://proxy.corporate.internal:8080\n\n# Authenticated HTTP proxy:\nhttp://username:<PROXY_PASSWORD>@us-east.proxy-vendor.com:3128\n\n# Authenticated SOCKS5 proxy:\nsocks5://proxyuser:<PROXY_PASSWORD>@sg-node.vpn-provider.net:1080"
           }
         }
       ],
-      "badge": "Egress & Geo",
+      "badge": "Исходящий трафик и география",
       "highlights": [
         "Поддержка протоколов: HTTP, HTTPS и SOCKS5 (socks5://user:pass@host:port)",
         "Гео-метки стран: привязка ISO-кодов (US, DE, SG, JP) для обхода ограничений провайдеров",
@@ -723,13 +723,13 @@ export const ru: DocContent = {
         {
           "title": "Экспорт резервной копии через API",
           "code": {
-            "title": "Encrypted Backup Endpoint",
+            "title": "Эндпоинт зашифрованного бэкапа",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/system/backup \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\": \"<BACKUP_PASSPHRASE>\"}' \\\n  -o router_backup_2026-09-13.enc"
           }
         }
       ],
-      "badge": "Disaster Recovery",
+      "badge": "Аварийное восстановление",
       "highlights": [
         "Деривация ключа PBKDF2 HMAC-SHA256 со случайной солью 16 байт и аутентификацией AES-256-GCM",
         "Полный снимок системы: модели, ключи провайдеров, профили маршрутов, жюри Fusion, прокси и клиенты",
@@ -747,66 +747,66 @@ export const ru: DocContent = {
           "title": "Схема записи лога",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Description"
+              "Поле",
+              "Тип",
+              "Описание"
             ],
             "rows": [
               [
                 "id",
                 "string (UUID)",
-                "Unique identifier for the inference request transaction"
+                "Уникальный идентификатор операции запроса генерации"
               ],
               [
                 "timestamp",
                 "ISO 8601",
-                "UTC start time when client request was received"
+                "Время получения запроса клиента в UTC"
               ],
               [
                 "client_key_id",
                 "string",
-                "ID of the authorizing client API key (or 'master' / 'anon')"
+                "ID ключа API клиента, давшего доступ, либо 'master' / 'anon'"
               ],
               [
                 "model_requested",
                 "string",
-                "Raw model parameter received in the client payload"
+                "Исходный параметр model из запроса клиента"
               ],
               [
                 "model_resolved",
                 "string",
-                "Canonical model slug and provider that fulfilled the request"
+                "Канонический идентификатор модели и провайдер, выполнивший запрос"
               ],
               [
                 "status_code",
                 "integer",
-                "Final HTTP response status returned to client (e.g. 200, 429, 502)"
+                "Итоговый HTTP-статус ответа клиенту, например 200, 429, 502"
               ],
               [
                 "latency_ms",
                 "float",
-                "Total end-to-end response duration in milliseconds"
+                "Полное время ответа в миллисекундах"
               ],
               [
                 "prompt_tokens",
                 "integer",
-                "Token count of input messages"
+                "Число токенов входных сообщений"
               ],
               [
                 "completion_tokens",
                 "integer",
-                "Token count of generated response (including reasoning)"
+                "Число токенов ответа, включая рассуждения"
               ],
               [
                 "cost_usd",
                 "float",
-                "Calculated monetary cost based on upstream token tariffs"
+                "Рассчитанная стоимость по тарифам провайдера за токены"
               ]
             ]
           }
         }
       ],
-      "badge": "Observability",
+      "badge": "Наблюдаемость",
       "highlights": [
         "Трехмерный учет токенов: раздельный подсчет prompt-, completion- и reasoning-токенов",
         "Waterfall-трассировка: пошаговая визуализация каждой попытки, таймаута и переключения на fallback",
@@ -824,36 +824,36 @@ export const ru: DocContent = {
           "title": "Жизненный цикл состояний автомата",
           "table": {
             "headers": [
-              "Transition",
-              "Condition",
-              "Action Taken"
+              "Переход",
+              "Условие",
+              "Выполняемое действие"
             ],
             "rows": [
               [
                 "CLOSED -> OPEN",
-                "5 consecutive failures (5xx / Timeout)",
-                "Trip circuit breaker; mark credential unavailable; start 30s timer"
+                "5 сбоев подряд (5xx / тайм-аут)",
+                "Открыть автомат защиты; пометить ключ недоступным; запустить таймер на 30 с"
               ],
               [
                 "OPEN -> HALF-OPEN",
-                "Cooldown timer (30s) expires",
-                "Allow 1 probe request through to verify upstream availability"
+                "Истёк период ожидания (30 с)",
+                "Разрешить один пробный запрос для проверки провайдера"
               ],
               [
                 "HALF-OPEN -> CLOSED",
-                "Probe succeeds with HTTP 200",
-                "Reset failure count to 0; restore credential to active rotation pool"
+                "Проверка успешна с HTTP 200",
+                "Обнулить счётчик сбоев; вернуть ключ в активный пул"
               ],
               [
                 "HALF-OPEN -> OPEN",
-                "Probe fails or times out",
-                "Restart 30s cooldown timer; keep credential isolated"
+                "Проверка завершилась сбоем или тайм-аутом",
+                "Заново запустить ожидание 30 с; оставить ключ изолированным"
               ]
             ]
           }
         }
       ],
-      "badge": "Resilience Engine",
+      "badge": "Механизм отказоустойчивости",
       "highlights": [
         "3 рабочих состояния: CLOSED (норма, трафик идет), OPEN (изолирован, перенаправление), HALF-OPEN (проверка)",
         "Порог срабатывания: автоматическое размыкание цепи после 5 подряд ошибок 5xx или таймаутов",
@@ -871,89 +871,89 @@ export const ru: DocContent = {
           "title": "Таблица публичных и административных эндпоинтов",
           "table": {
             "headers": [
-              "Method",
-              "Path",
-              "Auth Scheme",
-              "Purpose"
+              "Метод",
+              "Путь",
+              "Схема авторизации",
+              "Назначение"
             ],
             "rows": [
               [
                 "POST",
                 "/v1/chat/completions",
                 "Bearer sk-router-...",
-                "OpenAI-compatible text & vision chat completion (streaming supported)"
+                "Текстовые и визуальные ответы чата, совместимые с OpenAI, с поддержкой потока"
               ],
               [
                 "POST",
                 "/v1/systemone",
                 "Bearer sk-router-...",
-                "Jev System One decision engine: evaluate state against discrete criteria (choice, score, noul)"
+                "Движок решений Jev System One: оценка состояния по дискретным критериям (choice, score, noul)"
               ],
               [
                 "POST",
                 "/v1/decisions",
                 "Bearer sk-router-...",
-                "Alias for /v1/systemone decision evaluation endpoint"
+                "Псевдоним эндпоинта оценки решений /v1/systemone"
               ],
               [
                 "GET",
                 "/v1/models",
                 "Bearer sk-router-...",
-                "List all active models, aliases, fallback routes, and fusion juries"
+                "Список всех активных моделей, псевдонимов, резервных маршрутов и ансамблей"
               ],
               [
                 "GET",
                 "/api/tags",
-                "Optional / None",
-                "Ollama protocol: enumerate locally installed and routed models"
+                "Необязательно / нет",
+                "Протокол Ollama: список локальных и маршрутизируемых моделей"
               ],
               [
                 "POST",
                 "/api/show",
-                "Optional / None",
-                "Ollama protocol: inspect model architecture, parameters, and license"
+                "Необязательно / нет",
+                "Протокол Ollama: просмотр архитектуры, параметров и лицензии модели"
               ],
               [
                 "GET",
                 "/api/version",
-                "None",
-                "Ollama protocol: returns Ollama compatibility version tag"
+                "Нет",
+                "Протокол Ollama: возвращает тег версии совместимости"
               ],
               [
                 "GET",
                 "/api/v1/credentials",
-                "Admin Session / Token",
-                "List encrypted upstream provider credentials with health metrics"
+                "Сессия администратора / токен",
+                "Список зашифрованных ключей провайдеров с метриками состояния"
               ],
               [
                 "POST",
                 "/api/v1/routes",
-                "Admin Session / Token",
-                "Create or update Priority Fallback route policies"
+                "Сессия администратора / токен",
+                "Создание или обновление политик приоритетных резервных маршрутов"
               ],
               [
                 "POST",
                 "/api/v1/fusion",
-                "Admin Session / Token",
-                "Create or update Model Fusion jury configurations"
+                "Сессия администратора / токен",
+                "Создание или обновление настроек ансамблей моделей"
               ],
               [
                 "GET",
                 "/api/v1/system/stats",
-                "Admin Session / Token",
-                "Retrieve real-time token volume, latency distributions, and costs"
+                "Сессия администратора / токен",
+                "Получение объёмов токенов, распределений задержек и стоимости в реальном времени"
               ],
               [
                 "POST",
                 "/api/v1/system/backup",
-                "Admin Session / Token",
-                "Generate encrypted passphrase-protected JSON backup archive"
+                "Сессия администратора / токен",
+                "Создание зашифрованного JSON-архива резервной копии с паролем"
               ]
             ]
           }
         }
       ],
-      "badge": "REST Reference",
+      "badge": "Справочник REST",
       "highlights": [
         "Совместимость с OpenAI: /v1/chat/completions, /v1/models (прямая замена в любых SDK)",
         "Решения Jev System One: /v1/systemone, /v1/decisions (быстрая дискретная классификация)",
@@ -972,65 +972,65 @@ export const ru: DocContent = {
           "title": "Каталог кодов состояния HTTP",
           "table": {
             "headers": [
-              "Status",
-              "Error Name",
-              "Likely Cause",
-              "Resolution"
+              "Статус",
+              "Название ошибки",
+              "Вероятная причина",
+              "Решение"
             ],
             "rows": [
               [
                 "400",
-                "Bad Request",
-                "Malformed JSON body or invalid parameter type",
-                "Verify JSON syntax and data types against API specification"
+                "Некорректный запрос",
+                "Некорректное тело JSON или недопустимый тип параметра",
+                "Проверьте синтаксис JSON и типы данных по спецификации API"
               ],
               [
                 "401",
-                "Unauthorized",
-                "Missing or invalid Bearer sk-router-... API key",
-                "Generate a valid client API key in Admin UI and pass in Authorization header"
+                "Не авторизован",
+                "Отсутствует или недействителен ключ API Bearer sk-router-...",
+                "Создайте действующий клиентский ключ API в панели администратора и передайте в заголовке Authorization"
               ],
               [
                 "403",
-                "Forbidden",
-                "Client key exists but requested model is not whitelisted",
-                "Add the requested model to allowed_models in client key settings"
+                "Доступ запрещён",
+                "Ключ клиента существует, но запрошенная модель не разрешена",
+                "Добавьте запрошенную модель в allowed_models в настройках ключа клиента"
               ],
               [
                 "404",
-                "Not Found",
-                "Requested model slug does not exist in router database",
-                "Check /v1/models or create a model mapping / fallback route in router"
+                "Не найдено",
+                "Идентификатор запрошенной модели отсутствует в базе маршрутизатора",
+                "Проверьте /v1/models или создайте сопоставление модели либо резервный маршрут"
               ],
               [
                 "422",
-                "Unprocessable Entity",
-                "Pydantic validation failed on payload fields",
-                "Inspect error response details to locate offending field and type mismatch"
+                "Невозможно обработать данные",
+                "Поля запроса не прошли проверку Pydantic",
+                "Изучите подробности ошибки, чтобы найти неверное поле и несовпадение типов"
               ],
               [
                 "429",
-                "Rate Limit Exceeded",
-                "Client exceeded configured RPM or TPM quota, or upstream 429",
-                "Reduce request concurrency or increase RPM/TPM thresholds in client key settings"
+                "Превышен лимит запросов",
+                "Клиент превысил квоту RPM или TPM, либо провайдер вернул 429",
+                "Уменьшите параллелизм запросов или повысьте лимиты RPM/TPM в настройках ключа"
               ],
               [
                 "502",
-                "Bad Gateway",
-                "All upstream provider candidates failed or returned errors",
-                "Verify upstream API keys, network connectivity, and proxy settings in router"
+                "Ошибка шлюза",
+                "Все кандидаты провайдеров завершились неудачно или вернули ошибки",
+                "Проверьте ключи API провайдеров, сеть и настройки прокси маршрутизатора"
               ],
               [
                 "504",
-                "Gateway Timeout",
-                "Upstream provider took longer than timeout threshold",
-                "Increase model timeout limit or configure fallback route to faster provider (Groq/Cerebras)"
+                "Истекло время ожидания шлюза",
+                "Провайдер не ответил до истечения времени ожидания",
+                "Увеличьте время ожидания модели или настройте резервный маршрут к более быстрому провайдеру (Groq/Cerebras)"
               ]
             ]
           }
         }
       ],
-      "badge": "Troubleshooting",
+      "badge": "Устранение неполадок",
       "highlights": [
         "Стандартная схема ошибок OpenAI: {\"error\": {\"message\": \"...\", \"type\": \"...\", \"code\": \"...\"}}",
         "Четкое разделение: разграничение ошибок клиента (4xx) и сбоев вышестоящих провайдеров (502/504)",
@@ -1048,59 +1048,59 @@ export const ru: DocContent = {
           "title": "Основные переменные окружения",
           "table": {
             "headers": [
-              "Variable",
-              "Default",
-              "Required",
-              "Description"
+              "Переменная",
+              "По умолчанию",
+              "Обязательно",
+              "Описание"
             ],
             "rows": [
               [
                 "ROUTER_MASTER_KEY",
-                "(generated on first run)",
-                "Recommended",
-                "32-byte Base64 key for Fernet symmetric encryption of all API secrets"
+                "(создаётся при первом запуске)",
+                "Рекомендуется",
+                "32-байтовый ключ Base64 для симметричного шифрования Fernet всех секретов API"
               ],
               [
                 "DATABASE_URL",
                 "sqlite+aiosqlite:///./router.db",
-                "No",
-                "Async SQLAlchemy connection string (e.g. postgresql+asyncpg://user:pass@host/db)"
+                "Нет",
+                "Асинхронная строка подключения SQLAlchemy, например postgresql+asyncpg://user:pass@host/db"
               ],
               [
                 "ROUTER_HOST",
                 "0.0.0.0",
-                "No",
-                "Network interface IP to bind the HTTP server listener"
+                "Нет",
+                "IP сетевого интерфейса для привязки HTTP-сервера"
               ],
               [
                 "ROUTER_PORT",
                 "8000",
-                "No",
-                "TCP port on which the router receives inference and admin traffic"
+                "Нет",
+                "TCP-порт запросов генерации и административного трафика"
               ],
               [
                 "LOG_LEVEL",
                 "INFO",
-                "No",
-                "Logging verbosity: DEBUG, INFO, WARNING, ERROR, CRITICAL"
+                "Нет",
+                "Подробность журналов: DEBUG, INFO, WARNING, ERROR, CRITICAL"
               ],
               [
                 "DEFAULT_TIMEOUT",
                 "60.0",
-                "No",
-                "Default timeout in seconds for upstream provider requests before fallback"
+                "Нет",
+                "Время ожидания провайдера в секундах перед резервным переходом"
               ],
               [
                 "CORS_ORIGINS",
                 "*",
-                "No",
-                "Allowed origins for Cross-Origin Resource Sharing headers"
+                "Нет",
+                "Разрешённые источники для заголовков CORS"
               ],
               [
                 "OLLAMA_BASE_URL",
                 "http://localhost:11434",
-                "No",
-                "Target host URL for discovering and routing to local Ollama models"
+                "Нет",
+                "URL хоста для поиска локальных моделей Ollama и маршрутизации к ним"
               ]
             ]
           }
@@ -1114,7 +1114,7 @@ export const ru: DocContent = {
           }
         }
       ],
-      "badge": "Deployment",
+      "badge": "Развёртывание",
       "highlights": [
         "ROUTER_MASTER_KEY: критически важный 32-байтный base64 ключ для шифрования всех секретов в БД",
         "DATABASE_URL: переключение со стандартной SQLite на высоконагруженную PostgreSQL",

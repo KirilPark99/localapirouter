@@ -51,6 +51,9 @@ export const zh: TranslationSchema = {
     temperature: "温度 (Temperature)",
   },
   nav: {
+    judge: "评审路由器",
+    modules: "模块",
+    compression: "令牌压缩",
     dashboard: "仪表盘",
     analytics: "数据统计",
     logs: "请求日志",
@@ -90,7 +93,7 @@ export const zh: TranslationSchema = {
     loginBtn: "登录",
     signingIn: "登录中...",
     loginFailed: "用户名或密码错误",
-    defaultCredentialsNotice: "Use the administrator credentials configured on the server.",
+    defaultCredentialsNotice: "请使用服务器上配置的管理员凭据。",
   },
   dashboard: {
     title: "系统总览",
@@ -199,7 +202,7 @@ export const zh: TranslationSchema = {
     editFusion: "编辑融合策略",
     fusionName: "融合名称",
     strategy: "融合策略",
-    judge: "评判模型/路由",
+    judge: "评审模型或路由",
     judgeType: "评判类型",
     judgeModel: "评判模型",
     judgeRoute: "评判容灾路由",

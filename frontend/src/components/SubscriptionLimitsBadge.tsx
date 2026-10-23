@@ -182,8 +182,12 @@ ${previous ? s.confirmRetry : s.confirmReset}`)) return;
       ? `${limit.window_seconds / 3600} ${s.hours}` : limit.name;
   };
   const status = data?.status === "unsupported" ? s.unsupported : data?.status === "unavailable" ? s.unavailable : loading && !data ? s.loading : "";
-  // Fixed portals live outside .content-pane; convert viewport pixels through the root's CSS zoom.
-  const scale = rect ? (parseFloat(getComputedStyle(document.documentElement).zoom) || 1) * (parseFloat(getComputedStyle(document.body).zoom) || 1) : 1;
+  // Keep the popup in the active dialog's interactive subtree and inherit its zoom.
+  const portalHost = rect ? trigger.current?.closest<HTMLDialogElement>("dialog[open]") || document.body : null;
+  let scale = 1;
+  if (rect) for (let node: HTMLElement | null = portalHost; node; node = node.parentElement) {
+    scale *= parseFloat(getComputedStyle(node).zoom) || 1;
+  }
   const viewportWidth = rect ? window.innerWidth / scale : 0;
   const viewportHeight = rect ? window.innerHeight / scale : 0;
   const width = Math.min(420, viewportWidth - 16);
@@ -193,7 +197,12 @@ ${previous ? s.confirmRetry : s.confirmReset}`)) return;
       aria-haspopup="dialog" aria-expanded={!!rect} aria-controls={rect ? popupId : undefined}
       onMouseEnter={open} onMouseLeave={hide} onFocus={open} onBlur={event => {
         if (!popup.current?.contains(event.relatedTarget)) hide();
-      }} onClick={open}
+      }} onClick={open} onKeyDown={event => {
+        if (rect && event.key === "Tab" && !event.shiftKey) {
+          const first = popup.current?.querySelector<HTMLElement>("button:not([disabled]), summary");
+          if (first) { event.preventDefault(); first.focus(); }
+        }
+      }}
       className="inline-flex flex-wrap gap-x-2 gap-y-1 mt-1 text-left text-[11px] text-indigo-200 border border-indigo-500/20 bg-indigo-500/5 rounded-lg px-2 py-1 focus-visible:outline-2 focus-visible:outline-indigo-400">
       <span className="text-slate-400">{s.remaining}:</span>
       {limits.slice(0, moduleId === "grok_builder_cli" ? 3 : 2).map((limit, index) => <span key={index}>{label(limit)}: <strong>{subscriptionRemaining(limit, s)}</strong></span>)}
@@ -239,6 +248,6 @@ ${previous ? s.confirmRetry : s.confirmReset}`)) return;
         <p>{s.reset}: {time(limit.reset_at)}</p>
       </div>)}
       <p className="text-slate-400 text-[11px]">{s.checked}: {time(data?.checked_at)}</p>
-    </div>, document.body)}
+    </div>, portalHost!)}
   </>;
 };

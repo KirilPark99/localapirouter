@@ -15,7 +15,7 @@ interface AuthConfig {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -77,10 +77,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold bg-gradient-to-r from-white via-slate-100 to-slate-300 bg-clip-text text-transparent">
-                MyAIrouter
+                {tr("MyAIrouter")}
               </h1>
               <span className="text-[9px] font-mono tracking-wider font-bold uppercase px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
-                Gateway
+                {tr("Gateway")}
               </span>
             </div>
             <p className="text-xs text-slate-400 font-medium mt-0.5">{t.login.tagline}</p>
@@ -102,14 +102,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700/90 text-white font-medium text-sm rounded-xl transition-all flex items-center justify-center gap-2.5 border border-indigo-500/30 hover:border-indigo-500/60 shadow-lg shadow-indigo-950/40"
             >
               <ShieldCheck size={18} className="text-indigo-400" />
-              Sign in with SSO (OIDC)
+              {tr("Sign in with SSO (OIDC)")}
             </a>
 
             {authConfig.password_login_allowed && (
               <div className="flex items-center gap-3 my-4">
                 <div className="h-px flex-1 bg-white/[0.08]" />
                 <span className="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">
-                  or login with password
+                  {tr("or login with password")}
                 </span>
                 <div className="h-px flex-1 bg-white/[0.08]" />
               </div>
@@ -121,25 +121,31 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         {authConfig.password_login_allowed ? (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label htmlFor="admin-username" className="block text-xs font-semibold text-slate-300 mb-1.5">
                 {t.login.username}
               </label>
               <input
                 type="text"
+                id="admin-username"
+                name="username"
+                autoComplete="username"
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-slate-950/70 border border-white/[0.08] rounded-xl text-slate-100 text-sm focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all font-mono placeholder:text-slate-600"
-                placeholder="Configured admin username"
+                placeholder={tr("Configured admin username")}
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label htmlFor="admin-password" className="block text-xs font-semibold text-slate-300 mb-1.5">
                 {t.login.password}
               </label>
               <input
                 type="password"
+                id="admin-password"
+                name="password"
+                autoComplete="current-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -161,10 +167,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
           <div className="p-4 bg-indigo-500/10 border border-indigo-500/20 rounded-2xl text-center">
             <KeyRound size={24} className="mx-auto text-indigo-400 mb-2 opacity-80" />
             <p className="text-xs text-slate-300 font-medium">
-              Password login is disabled by administrator policy.
+              {tr("Password login is disabled by administrator policy.")}
             </p>
             <p className="text-[11px] text-slate-400 mt-1">
-              Please authenticate using the SSO button above.
+              {tr("Please authenticate using the SSO button above.")}
             </p>
           </div>
         )}

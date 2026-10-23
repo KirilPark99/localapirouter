@@ -51,6 +51,9 @@ export const uk: TranslationSchema = {
     temperature: "Температура",
   },
   nav: {
+    judge: "Суддя-маршрутизатор",
+    modules: "Модулі",
+    compression: "Стиснення токенів",
     dashboard: "Дашборд",
     analytics: "Статистика",
     logs: "Логи запитів",
@@ -90,7 +93,7 @@ export const uk: TranslationSchema = {
     loginBtn: "Увійти",
     signingIn: "Вхід...",
     loginFailed: "Невірне ім'я користувача або пароль",
-    defaultCredentialsNotice: "Use the administrator credentials configured on the server.",
+    defaultCredentialsNotice: "Використовуйте облікові дані адміністратора, налаштовані на сервері.",
   },
   dashboard: {
     title: "Огляд системи",
@@ -199,7 +202,7 @@ export const uk: TranslationSchema = {
     editFusion: "Редагувати Fusion-профіль",
     fusionName: "Назва ансамблю",
     strategy: "Стратегія злиття",
-    judge: "Суддя (Judge)",
+    judge: "Модель або маршрут судді",
     judgeType: "Тип судді",
     judgeModel: "Модель судді",
     judgeRoute: "Маршрут судді",

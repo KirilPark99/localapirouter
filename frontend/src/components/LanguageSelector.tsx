@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { Globe, ChevronDown, Check, Search, X } from "lucide-react";
 import { useI18n } from "../i18n/context";
 import { Language, SUPPORTED_LANGUAGES } from "../i18n/types";
@@ -12,13 +12,36 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
   variant = "compact",
   className = "",
 }) => {
-  const { language, setLanguage, currentLanguage, t } = useI18n();
+  const { language, setLanguage, currentLanguage, t , tr } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const selectedItemRef = useRef<HTMLButtonElement>(null);
   const listContainerRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const fitPopup = () => {
+      const popup = popupRef.current;
+      if (!popup) return;
+      popup.style.transform = "";
+      const rect = popup.getBoundingClientRect();
+      const scale = rect.width / popup.offsetWidth || 1;
+      const shift = Math.max(8 - rect.left, Math.min(0, window.innerWidth - 8 - rect.right));
+      popup.style.transform = `translateX(${shift / scale}px)`;
+      popup.style.maxHeight = `${Math.max(0, Math.min(380, (window.innerHeight - rect.top - 8) / scale))}px`;
+    };
+    fitPopup();
+    window.addEventListener("resize", fitPopup);
+    window.addEventListener("scroll", fitPopup, true);
+    return () => {
+      window.removeEventListener("resize", fitPopup);
+      window.removeEventListener("scroll", fitPopup, true);
+    };
+  }, [isOpen, language]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -39,7 +62,10 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
         setIsOpen(false);
+        triggerRef.current?.focus();
       }
     };
     if (isOpen) {
@@ -99,7 +125,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
                     <span>{lang.nativeName}</span>
                     {lang.code === "en" && (
                       <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                        Default
+                        {tr("Default")}
                       </span>
                     )}
                   </div>
@@ -122,7 +148,10 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
   return (
     <div className={`relative ${className}`} ref={dropdownRef}>
       <button
+        ref={triggerRef}
         type="button"
+        aria-expanded={isOpen}
+        aria-label={t.header.language}
         onClick={() => setIsOpen(!isOpen)}
         className={`btn-press flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all shadow-md cursor-pointer shrink-0 select-none ${
           isOpen
@@ -146,8 +175,8 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
 
       {isOpen && (
         <div
-          className="absolute right-0 mt-2 w-80 max-h-[380px] flex flex-col rounded-2xl bg-slate-900/98 border border-slate-700/90 shadow-2xl shadow-black/95 p-2 z-[100] animate-in fade-in zoom-in-95 duration-150 backdrop-blur-2xl overflow-hidden ring-1 ring-white/10"
-          style={{ maxHeight: "min(380px, calc(100vh - 84px))" }}
+          ref={popupRef}
+          className="language-popup absolute mt-2 flex flex-col rounded-2xl bg-slate-900/98 border border-slate-700/90 shadow-2xl shadow-black/95 p-2 z-[100] backdrop-blur-2xl overflow-hidden ring-1 ring-white/10"
         >
           {/* Header & Search */}
           <div className="px-2 pt-1 pb-2 border-b border-white/[0.08] mb-1.5 shrink-0 space-y-2">
@@ -169,7 +198,8 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={`${t.common.search}...`}
+                placeholder={t.common.search}
+                aria-label={t.common.search}
                 className="w-full pl-8 pr-7 py-1 text-xs bg-slate-950/80 border border-slate-800 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/30 transition-all"
                 autoFocus
               />
@@ -177,6 +207,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
+                  aria-label={language === "ru" ? "Очистить поиск" : "Clear search"}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-0.5 cursor-pointer"
                 >
                   <X size={12} />
@@ -197,7 +228,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
           >
             {filteredLanguages.length === 0 ? (
               <div className="py-6 text-center text-xs text-slate-500">
-                {t.logs?.noLogsFound || "No languages found"}
+                {tr("No languages found")}
               </div>
             ) : (
               filteredLanguages.map((lang) => {
@@ -211,6 +242,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
                       e.stopPropagation();
                       setLanguage(lang.code as Language);
                       setIsOpen(false);
+                      triggerRef.current?.focus();
                     }}
                     className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-all text-left cursor-pointer ${
                       isSelected
@@ -232,7 +264,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
                           )}
                           {lang.code === "en" && (
                             <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                              Default
+                              {tr("Default")}
                             </span>
                           )}
                         </div>

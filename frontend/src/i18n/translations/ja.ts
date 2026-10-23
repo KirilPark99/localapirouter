@@ -51,6 +51,9 @@ export const ja: TranslationSchema = {
     temperature: "温度 (Temperature)",
   },
   nav: {
+    judge: "評価ルーター",
+    modules: "モジュール",
+    compression: "トークン圧縮",
     dashboard: "ダッシュボード",
     analytics: "アナリティクス",
     logs: "リクエストログ",
@@ -90,7 +93,7 @@ export const ja: TranslationSchema = {
     loginBtn: "ログイン",
     signingIn: "ログイン中...",
     loginFailed: "ユーザー名またはパスワードが正しくありません",
-    defaultCredentialsNotice: "Use the administrator credentials configured on the server.",
+    defaultCredentialsNotice: "サーバーで設定された管理者の認証情報を使用してください。",
   },
   dashboard: {
     title: "システム概要",
@@ -199,7 +202,7 @@ export const ja: TranslationSchema = {
     editFusion: "Fusionを編集",
     fusionName: "アンサンブル名",
     strategy: "融合戦略",
-    judge: "審判モデル/ルート",
+    judge: "評価モデルまたはルート",
     judgeType: "審判タイプ",
     judgeModel: "審判モデル",
     judgeRoute: "審判フォールバックルート",

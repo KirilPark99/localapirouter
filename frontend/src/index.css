@@ -23,12 +23,44 @@ body,
 
 html {
   zoom: 1.35;
+  --shell-height: calc(100dvh / 1.35);
+  --shell-width: calc(100vw / 1.35);
+  height: var(--shell-height);
+  width: var(--shell-width);
+}
+
+.mobile-navigation {
+  height: var(--shell-height);
+  max-height: var(--shell-height);
+  max-width: calc(var(--shell-width) - 1rem);
+}
+
+/* Portaled dialogs retain the existing content scale, not the navigation scale. */
+.shared-modal {
+  --modal-scale: 0.75;
+  zoom: 0.75;
+  margin: auto;
+  max-height: calc(var(--shell-height) / var(--modal-scale) - 2rem);
+  max-width: min(var(--container-2xl, 42rem), calc(var(--shell-width) / var(--modal-scale) - 2rem));
+}
+.shared-modal.max-w-sm { max-width: min(24rem, calc(var(--shell-width) / var(--modal-scale) - 2rem)); }
+.shared-modal.max-w-md { max-width: min(28rem, calc(var(--shell-width) / var(--modal-scale) - 2rem)); }
+.shared-modal.max-w-lg { max-width: min(32rem, calc(var(--shell-width) / var(--modal-scale) - 2rem)); }
+.shared-modal.max-w-xl { max-width: min(36rem, calc(var(--shell-width) / var(--modal-scale) - 2rem)); }
+
+.language-popup {
+  inset-inline-end: 0;
+  width: min(20rem, calc(var(--shell-width) - 2rem));
+  max-height: min(380px, calc(var(--shell-height) - 5rem));
 }
 
 @supports not (zoom: 1) {
   html {
     font-size: 135%;
+    --shell-height: 100dvh;
+    --shell-width: 100vw;
   }
+  .shared-modal { --modal-scale: 1; }
 }
 
 /* Content area 25% smaller while navigation block remains at current zoom */

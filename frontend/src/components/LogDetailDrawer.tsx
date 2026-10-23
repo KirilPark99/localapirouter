@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import React, { useState, useEffect } from "react";
 import {
   X,
@@ -69,6 +70,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
   onClose,
   onReplayInPlayground,
 }) => {
+  const { tr } = useI18n();
   const [activeTab, setActiveTab] = useState<"overview" | "messages" | "waterfall" | "json">("overview");
   const [copiedId, setCopiedId] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
@@ -239,7 +241,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
               {/* Core Metrics Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="p-3 bg-slate-950/60 border border-slate-800 rounded-xl space-y-1">
-                  <div className="text-[10px] uppercase text-slate-400 font-semibold">Latency</div>
+                  <div className="text-[10px] uppercase text-slate-400 font-semibold">{tr("Latency")}</div>
                   <div className="text-base font-bold font-mono text-sky-300">
                     {log.latency_ms.toFixed(1)} ms
                   </div>
@@ -485,7 +487,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                         className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded hover:bg-slate-800 transition-colors cursor-pointer"
                       >
                         {copiedPrompt ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                        <span>{copiedPrompt ? "Copied" : "Copy"}</span>
+                        <span>{copiedPrompt ? "Copied" : tr("Copy")}</span>
                       </button>
                     </div>
                     <div className="p-3 text-xs font-mono whitespace-pre-wrap break-words text-slate-200 max-h-72 overflow-y-auto select-text">
@@ -557,7 +559,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                                     title="Copy candidate draft"
                                   >
                                     {copiedCandidateIdx === idx ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                                    <span>{copiedCandidateIdx === idx ? "Copied" : "Copy"}</span>
+                                    <span>{copiedCandidateIdx === idx ? "Copied" : tr("Copy")}</span>
                                   </button>
                                 )}
                                 <button
@@ -610,7 +612,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                             className="flex items-center gap-1 text-[11px] text-purple-300 hover:text-white px-2 py-0.5 rounded hover:bg-purple-900/40 transition-colors cursor-pointer"
                           >
                             {copiedDeliberation ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                            <span>{copiedDeliberation ? "Copied" : "Copy"}</span>
+                            <span>{copiedDeliberation ? "Copied" : tr("Copy")}</span>
                           </button>
                         </div>
                         <div className="p-3 font-mono whitespace-pre-wrap break-words text-purple-200 text-xs max-h-64 overflow-y-auto leading-relaxed select-text">
@@ -642,7 +644,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                         className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded hover:bg-slate-800 transition-colors cursor-pointer"
                       >
                         {copiedResponse ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                        <span>{copiedResponse ? "Copied" : "Copy"}</span>
+                        <span>{copiedResponse ? "Copied" : tr("Copy")}</span>
                       </button>
                     </div>
                     <div className="p-3 text-xs font-mono whitespace-pre-wrap break-words text-slate-200 max-h-72 overflow-y-auto select-text">
@@ -674,7 +676,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                   className="flex items-center gap-1 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg border border-slate-700 transition-colors"
                 >
                   {copiedJson ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-                  <span>{copiedJson ? "Copied!" : "Copy JSON"}</span>
+                  <span>{copiedJson ? tr("Copied!") : "Copy JSON"}</span>
                 </button>
               </div>
               <pre className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-[11px] font-mono text-slate-300 overflow-x-auto max-h-[500px]">
@@ -726,7 +728,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
               onClick={onClose}
               className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-medium transition-colors"
             >
-              Close
+              {tr("Close")}
             </button>
           </div>
         </div>

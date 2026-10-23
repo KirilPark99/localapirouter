@@ -25,7 +25,7 @@ const credential = { id: 17, provider_id: 1, provider_name: 'Google', name: 'Off
 const providers = [{ id: 1, name: 'Google', slug: 'google', auth_type: 'bearer', configuration: {} }, { id: 2, name: 'Other', slug: 'other', auth_type: 'none', configuration: {} }];
 const models = [{ provider_id: 1, canonical_slug: 'google/gemini-fixture' }, { provider_id: 1, canonical_slug: 'google/gemini-fixture' }, { provider_id: 2, canonical_slug: 'other/model' }];
 const usage = [{ rule_id: rules[0].id, active: true, start: '2026-10-08T00:00:00Z', end: '2026-10-09T00:00:00Z', used: { requests: 1, tokens: 30, usd: .00005 }, remaining: { requests: 3, tokens: 970, usd: .99995 } }];
-const server = await createServer({ root, configFile: false, cacheDir: scratch, server: { middlewareMode: true }, plugins: [{
+const server = await createServer({ root, configFile: false, cacheDir: scratch, server: { middlewareMode: true, ws: false }, plugins: [{
   name: 'credential-quota-regression-state', enforce: 'pre', transform(code, id) {
     if (!id.endsWith('/pages/CredentialsPage.tsx')) return;
     const replace = (anchor, value) => { assert.ok(code.includes(anchor), anchor); code = code.replace(anchor, value); };
@@ -40,14 +40,17 @@ const server = await createServer({ root, configFile: false, cacheDir: scratch, 
     return code;
   },
 }] });
+let translateUi;
 try {
+  ({ translateUi } = await server.ssrLoadModule('/src/i18n/ui.ts'));
   const { CredentialsPage } = await server.ssrLoadModule('/src/pages/CredentialsPage.tsx');
   const { I18nProvider } = await server.ssrLoadModule('/src/i18n/context.tsx');
   const render = () => renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(CredentialsPage)));
   let html = render();
   for (const label of ['Лимиты запросов, токенов и расходов', 'Добавить лимит', 'Весь ключ провайдера', 'Израсходовано', 'Осталось', 'Своя длительность', 'Интервал дат', 'локального кеша']) assert.ok(html.includes(label), label);
   const form = html.slice(html.indexOf('<form'), html.indexOf('</form>'));
-  assert.ok(form.indexOf('aria-label="Period quotas"') < form.indexOf('<select disabled=""'), 'Quota block must be first, before locked provider');
+  const quotaStart = form.indexOf(`aria-label="${translateUi('ru', 'Period quotas')}"`);
+  assert.ok(quotaStart >= 0 && quotaStart < form.indexOf('<select disabled=""'), 'Localized quota block must be first, before locked provider');
   assert.equal((html.match(/aria-label="Quota \d (requests|tokens|usd)"/g) || []).length, 9);
   assert.ok(!form.includes('value="profile"') && !form.includes('quota-profile-options'), 'No virtual-profile credential scopes');
   const catalog = form.match(/<datalist id="quota-model-options">(.*?)<\/datalist>/)[1];
@@ -127,12 +130,12 @@ console.log('PASS: actual credential create/edit/error/usage and shared-editor c
 // Module profiles share the credential quota editor; exercise only offline handlers.
 const moduleProfile = { id: 23, name: 'Module fixture', proxy_id: 8, priority: 2, weight: 3, group_name: 'Team', rpm_limit: 5, tpm_limit: 77, max_concurrency: 3, quota_rules: rules, notes: 'note', fields: { storage_state: 'masked••', data: { nested: [true, 4, null] }, count: 7, flag: false, list: [1, '•'], nullable: null } };
 const module = { provider_id: 1, manifest: { id: 'codex_cli', name: 'Codex', fields: [{ key: 'storage_state', type: 'password' }, { key: 'data', type: 'textarea', default: {} }, { key: 'count', type: 'number', default: 0 }, { key: 'flag', type: 'text', default: false }, { key: 'list', type: 'textarea', default: [] }, { key: 'nullable', type: 'textarea', default: null }] } };
-const moduleState = { console, JSON, Number, Date, Set, Object, selectedModule: module, quotaModels: models, editingProfile: null, savingProfile: false, oauthStarting: false, oauthRef: { current: null }, formName: '', formGroupName: '', formRpm: '', formTpm: '', formMaxConcurrency: '', formQuotas: [], formProxyId: undefined, formPriority: 1, formWeight: 1, formFields: {}, formProfileNotes: '', formError: null, isProfileModalOpen: false, catalogError: false, showPasswordFields: {}, quotaUsage: [], usageError: '', cancelOAuth() {}, updateOAuthSession() {}, setCallbackUrl() {}, fetchProfiles: async () => {}, fetchModules: async () => {} };
+const moduleState = { console, JSON, Number, Date, Set, Object, tr: (source, values) => translateUi('ru', source, values), selectedModuleId: { current: module.manifest.id }, profileLoad: { current: 0 }, profiles: [], profilesError: null, loadingProfiles: false, selectedModule: module, quotaModels: models, editingProfile: null, savingProfile: false, oauthStarting: false, oauthRef: { current: null }, formName: '', formGroupName: '', formRpm: '', formTpm: '', formMaxConcurrency: '', formQuotas: [], formProxyId: undefined, formPriority: 1, formWeight: 1, formFields: {}, formProfileNotes: '', formError: null, isProfileModalOpen: false, catalogError: false, showPasswordFields: {}, quotaUsage: [], usageError: '', cancelOAuth() {}, updateOAuthSession() {}, setCallbackUrl() {}, fetchProfiles: async () => {}, fetchModules: async () => {} };
 for (const name of Object.keys(moduleState)) if (!name.startsWith('set')) moduleState['set' + name[0].toUpperCase() + name.slice(1)] = value => { moduleState[name] = typeof value === 'function' ? value(moduleState[name]) : value; };
 let moduleCalls = [];
 moduleState.apiRequest = async (url, options = {}) => { moduleCalls.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : undefined }); return []; };
 vm.createContext(moduleState);
-vm.runInContext(extract('pages/ModulesPage.tsx', ['openCreateModal', 'openEditModal', 'handleSaveProfile', 'quotaCatalog', 'loadQuotaUsage']), moduleState);
+vm.runInContext(extract('pages/ModulesPage.tsx', ['selectModule', 'openCreateModal', 'openEditModal', 'handleSaveProfile', 'quotaCatalog', 'loadQuotaUsage']), moduleState);
 vm.runInContext(extract('components/QuotaEditor.tsx', ['changeQuota']), moduleState);
 assert.deepEqual(Array.from(moduleState.quotaCatalog.models), ['google/gemini-fixture']);
 moduleState.openEditModal(structuredClone(moduleProfile)); await new Promise(resolve => setImmediate(resolve));
@@ -175,6 +178,7 @@ moduleCalls = []; await moduleState.handleExportProfile(23); assert.equal(module
 confirmed = true; await moduleState.handleExportProfile(23); assert.equal(moduleCalls[0].url, '/api/admin/modules/codex_cli/profiles/23/export'); assert.ok(exportAlerts[0].includes('не зашифрованы'));
 console.log('PASS: module-profile actual create/edit/OAuth/export handlers, shared quota edits, provider-filtered catalog, exact masks/bullets and JSON types, pending/expiry/proxy guards, malformed JSON rejection; zero network.');
 
+language = 'ru';
 const moduleScratch = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'module-profile-render-'));
 let renderedOAuth = null;
 const renderedGrouping = { groups: ['OAuth', 'Empty'], assignments: { codex_cli: 'OAuth' }, revision: 3 };
@@ -182,7 +186,7 @@ const renderedModules = [
   { ...module, status: 'ready', profiles_count: 1, models_count: 2 },
   { manifest: { id: 'grok_builder_cli', name: 'Grok', fields: [] }, status: 'error', profiles_count: 0, models_count: 1 },
 ];
-const moduleServer = await createServer({ root, configFile: false, cacheDir: moduleScratch, server: { middlewareMode: true }, plugins: [{
+const moduleServer = await createServer({ root, configFile: false, cacheDir: moduleScratch, server: { middlewareMode: true, ws: false }, plugins: [{
   name: 'module-profile-offline-render', enforce: 'pre', transform(code, id) {
     if (!id.endsWith('/pages/ModulesPage.tsx')) return;
     const replace = (anchor, value) => { assert.ok(code.includes(anchor), anchor); code = code.replace(anchor, value); };
@@ -204,7 +208,7 @@ try {
   const { ModulesPage } = await moduleServer.ssrLoadModule('/src/pages/ModulesPage.tsx');
   const { I18nProvider } = await moduleServer.ssrLoadModule('/src/i18n/context.tsx');
   const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(ModulesPage)));
-  assert.ok(html.includes('aria-label="Period quotas"') && html.includes('module-profile-group') && html.includes('Параллельные запросы'));
+  assert.ok(html.includes(`aria-label="${translateUi('ru', 'Period quotas')}"`) && html.includes('module-profile-group') && html.includes('Параллельные запросы'));
   assert.ok(html.includes('<input type="password"') && html.includes('masked••'));
   assert.ok(html.includes('&quot;nested&quot;:[true,4,null]'), 'Structured fields render editable JSON, not object coercion');
   const catalog = html.match(/<datalist id="quota-model-options">(.*?)<\/datalist>/)[1];
@@ -261,6 +265,7 @@ const importCases = [
   { success: false, partial: true, errors: ['Model discovery failed: synthetic'], title: 'Import Completed with Warnings', applied: true },
   { success: true, partial: false, errors: [], title: 'Import Completed Successfully!', applied: true },
 ];
+language = 'en';
 for (const fixture of importCases) {
   result = { imported_providers: 0, updated_providers: 0, skipped_providers: 0, imported_credentials: 0, updated_credentials: 0, skipped_credentials: 0, imported_proxies: 0, discovery_triggered: false, ...fixture };
   const before = refreshes;
@@ -268,7 +273,7 @@ for (const fixture of importCases) {
   assert.equal(refreshes - before, fixture.applied ? 1 : 0);
   assert.equal(backupState.result, result); assert.equal(backupState.importing, false);
   const backupScratch = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'backup-result-render-'));
-  const backupServer = await createServer({ root, configFile: false, cacheDir: backupScratch, server: { middlewareMode: true }, plugins: [{
+  const backupServer = await createServer({ root, configFile: false, cacheDir: backupScratch, server: { middlewareMode: true, ws: false }, plugins: [{
     name: 'backup-result-offline-render', enforce: 'pre', transform(code, id) {
       if (!id.endsWith('/components/BackupModals.tsx')) return;
       const anchor = 'useState<BackupImportResponse | null>(null)';
@@ -278,7 +283,8 @@ for (const fixture of importCases) {
   }] });
   try {
     const { BackupImportModal } = await backupServer.ssrLoadModule('/src/components/BackupModals.tsx');
-    const html = renderToStaticMarkup(React.createElement(BackupImportModal, { isOpen: true, onClose() {}, onSuccess() {} }));
+    const { I18nProvider } = await backupServer.ssrLoadModule('/src/i18n/context.tsx');
+    const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(BackupImportModal, { isOpen: true, onClose() {}, onSuccess() {} })));
     for (const other of importCases) assert.equal(html.includes(other.title), other.title === fixture.title);
     assert.equal(html.includes('Configuration has been applied.'), fixture.applied);
     assert.equal(html.includes('The import was rolled back.'), !fixture.applied);
@@ -314,7 +320,8 @@ assert.deepEqual(Array.from(moduleCalls[0].body.fields.proxy_ids), [1, 2]);
 assert.equal('transport_mode' in moduleCalls[0].body.fields, false, 'Unchanged transport is not replayed');
 for (const mode of ['tor', 'proxy', 'mixed']) {
   const poolScratch = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'lingling-pool-render-'));
-  const poolServer = await createServer({ root, configFile: false, cacheDir: poolScratch, server: { middlewareMode: true }, plugins: [{
+  language = 'ru';
+  const poolServer = await createServer({ root, configFile: false, cacheDir: poolScratch, server: { middlewareMode: true, ws: false }, plugins: [{
     name: 'lingling-pool-offline-render', enforce: 'pre', transform(code, id) {
       if (!id.endsWith('/pages/ModulesPage.tsx')) return;
       const replace = (anchor, value) => { assert.ok(code.includes(anchor), anchor); code = code.replace(anchor, value); };
@@ -381,7 +388,7 @@ console.log('PASS: actual Codex/Grok/Antigravity/Qoder OAuth start handlers retu
 // Exercise the real module grouping handlers without touching module profiles or real APIs.
 let groupStore = structuredClone(renderedGrouping), groupCalls = [], groupFailure = false, groupConfirmed = true;
 const grouping = {
-  Object, Set, JSON, modules: renderedModules, moduleGrouping: structuredClone(groupStore),
+  Object, Set, JSON, tr: moduleState.tr, modules: renderedModules, moduleGrouping: structuredClone(groupStore),
   groupingLoaded: true, groupingSaving: false, groupingError: null, groupEditor: null, moduleGroupName: '',
   window: { confirm(message) { assert.ok(message.includes('профили не удаляются')); return groupConfirmed; } },
 };

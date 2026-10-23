@@ -80,7 +80,7 @@ export const TASK_TYPE_PRESETS = [
 ];
 
 export const JudgeRoutingPage: React.FC = () => {
-  const { t } = useI18n();
+  const { t , tr } = useI18n();
   const [profiles, setProfiles] = useState<JudgeProfile[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [credentials, setCredentials] = useState<Credential[]>([]);
@@ -121,6 +121,8 @@ export const JudgeRoutingPage: React.FC = () => {
 
   // Candidates list state in modal
   const [formCandidates, setFormCandidates] = useState<JudgeCandidate[]>([]);
+
+  const [editingCandidateIndex, setEditingCandidateIndex] = useState<number | null>(null);
 
   // Candidate adder state
   const [candType, setCandType] = useState<"model" | "profile">("model");
@@ -306,6 +308,7 @@ export const JudgeRoutingPage: React.FC = () => {
   }, [credentials, candProviderId]);
 
   const openCreateModal = () => {
+    handleCancelCandidateEdit();
     setEditingProfile(null);
     setFormName("");
     setFormSlug("");
@@ -355,6 +358,7 @@ export const JudgeRoutingPage: React.FC = () => {
   };
 
   const openEditModal = (p: JudgeProfile) => {
+    handleCancelCandidateEdit();
     setEditingProfile(p);
     setFormName(p.name);
     setFormSlug(p.slug);
@@ -498,7 +502,21 @@ export const JudgeRoutingPage: React.FC = () => {
       is_active: true,
     };
 
-    setFormCandidates([...formCandidates, newCand]);
+    if (editingCandidateIndex !== null) {
+      setFormCandidates(formCandidates.map((candidate, index) => index === editingCandidateIndex
+        ? { ...candidate, ...newCand, id: candidate.id, is_active: candidate.is_active, priority_order: index }
+        : candidate));
+    } else {
+      setFormCandidates([...formCandidates, newCand]);
+    }
+    handleCancelCandidateEdit();
+  };
+
+  const handleCancelCandidateEdit = () => {
+    setEditingCandidateIndex(null);
+    setCandType("model");
+    setCandCredTarget("all");
+    setCustomTagInput("");
     setCandLabel("");
     setCandTaskTypes([]);
     setCandDescription("");
@@ -570,10 +588,13 @@ export const JudgeRoutingPage: React.FC = () => {
       setCandCustomTemp("");
     }
 
-    setFormCandidates(formCandidates.filter((_, i) => i !== index));
+    setEditingCandidateIndex(index);
   };
 
   const handleRemoveCandidate = (index: number) => {
+    if (index === editingCandidateIndex) handleCancelCandidateEdit();
+    else if (editingCandidateIndex !== null && index < editingCandidateIndex) setEditingCandidateIndex(editingCandidateIndex - 1);
+    if (formCandidates[index]?.id === formFallbackCandidateId) setFormFallbackCandidateId(undefined);
     setFormCandidates(formCandidates.filter((_, i) => i !== index));
   };
 
@@ -585,8 +606,9 @@ export const JudgeRoutingPage: React.FC = () => {
     nextList[index] = nextList[targetIdx];
     nextList[targetIdx] = temp;
     // Update priority orders
-    nextList.forEach((c, idx) => (c.priority_order = idx));
-    setFormCandidates(nextList);
+    if (editingCandidateIndex === index) setEditingCandidateIndex(targetIdx);
+    else if (editingCandidateIndex === targetIdx) setEditingCandidateIndex(index);
+    setFormCandidates(nextList.map((c, idx) => ({ ...c, priority_order: idx })));
   };
 
   const toggleTaskTag = (tag: string) => {
@@ -606,6 +628,10 @@ export const JudgeRoutingPage: React.FC = () => {
   };
 
   const handleSaveProfile = async () => {
+    if (editingCandidateIndex !== null) {
+      alert(tr("Update or Cancel the candidate edit before saving the profile."));
+      return;
+    }
     if (formContextPreset === "custom" && (!Number.isInteger(Number(formContextLength)) || Number(formContextLength) <= 0)) {
       alert("Размер контекстного окна должен быть положительным целым числом");
       return;
@@ -856,7 +882,7 @@ export const JudgeRoutingPage: React.FC = () => {
             onClick={openCreateModal}
             className="px-3.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Plus size={14} /> Создать профиль
+            <Plus size={14} /> {tr("Create profile")}
           </button>
         </div>
       ) : (
@@ -913,7 +939,7 @@ export const JudgeRoutingPage: React.FC = () => {
                       title="Открыть и протестировать в Playground"
                     >
                       <MessageSquare size={13} />
-                      <span>Playground</span>
+                      <span>{tr("Playground")}</span>
                     </a>
                     <button
                       onClick={() => openTestModal(p)}
@@ -932,19 +958,19 @@ export const JudgeRoutingPage: React.FC = () => {
                       }`}
                     >
                       {p.enabled ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
-                      <span>{p.enabled ? "Активен" : "Отключен"}</span>
+                      <span>{p.enabled ? tr("Active") : "Отключен"}</span>
                     </button>
                     <button
                       onClick={() => openEditModal(p)}
                       className="p-1.5 text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-700 border border-white/[0.06] rounded-xl transition-colors cursor-pointer"
-                      title="Редактировать"
+                      title={tr("Edit")}
                     >
                       <Edit2 size={14} />
                     </button>
                     <button
                       onClick={() => handleDeleteProfile(p.id, p.name)}
                       className="p-1.5 text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 rounded-xl transition-colors cursor-pointer"
-                      title="Удалить"
+                      title={tr("Delete")}
                     >
                       <Trash2 size={14} />
                     </button>
@@ -1140,7 +1166,7 @@ export const JudgeRoutingPage: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block text-slate-400 font-medium mb-1">Таймаут (сек)</label>
+              <label className="block text-slate-400 font-medium mb-1">{tr("Timeout (seconds)")}</label>
               <input
                 type="number"
                 value={formTimeout}
@@ -1175,7 +1201,7 @@ export const JudgeRoutingPage: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-400 font-medium mb-1">Тип судьи</label>
+                <label className="block text-slate-400 font-medium mb-1">{tr("Judge Type")}</label>
                 <select
                   value={formJudgeType}
                   onChange={(e) => setFormJudgeType(e.target.value as any)}
@@ -1308,7 +1334,7 @@ export const JudgeRoutingPage: React.FC = () => {
               )}
 
               <div>
-                <label className="block text-slate-400 font-medium mb-1">Температура судьи</label>
+                <label className="block text-slate-400 font-medium mb-1">{tr("Judge Temperature")}</label>
                 <div className="flex gap-2">
                   <select
                     value={formJudgeTempPreset}
@@ -1461,7 +1487,7 @@ export const JudgeRoutingPage: React.FC = () => {
                         onClick={() => handleMoveCandidate(idx, "up")}
                         disabled={idx === 0}
                         className="p-1 hover:bg-slate-800 disabled:opacity-30 rounded text-slate-400 hover:text-white"
-                        title="Поднять выше"
+                        title={tr("Move up")}
                       >
                         <ArrowUp size={13} />
                       </button>
@@ -1470,7 +1496,7 @@ export const JudgeRoutingPage: React.FC = () => {
                         onClick={() => handleMoveCandidate(idx, "down")}
                         disabled={idx === formCandidates.length - 1}
                         className="p-1 hover:bg-slate-800 disabled:opacity-30 rounded text-slate-400 hover:text-white"
-                        title="Опустить ниже"
+                        title={tr("Move down")}
                       >
                         <ArrowDown size={13} />
                       </button>
@@ -1495,7 +1521,7 @@ export const JudgeRoutingPage: React.FC = () => {
             {/* Add Candidate Form Box */}
             <div className="p-3.5 bg-slate-900/90 border border-white/[0.07] rounded-xl space-y-3">
               <span className="font-semibold text-slate-300 text-xs flex items-center gap-1.5">
-                <Plus size={13} className="text-amber-400" /> Добавить кандидата
+                <Plus size={13} className="text-amber-400" /> {tr("Add Candidate")}
               </span>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -1529,7 +1555,7 @@ export const JudgeRoutingPage: React.FC = () => {
                 ) : (
                   <>
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Провайдер</label>
+                      <label className="block text-[11px] text-slate-400 mb-1">{tr("Provider")}</label>
                       <select
                         value={candProviderId}
                         onChange={(e) => {
@@ -1633,7 +1659,7 @@ export const JudgeRoutingPage: React.FC = () => {
                         <span>Уровень размышления (Reasoning Effort)</span>
                       </span>
                       {candThinkingPreset === "custom" && (
-                        <span className="text-[10px] text-purple-400 font-mono">Custom</span>
+                        <span className="text-[10px] text-purple-400 font-mono">{tr("Custom")}</span>
                       )}
                     </label>
                     <div className="space-y-1.5">
@@ -1765,8 +1791,11 @@ export const JudgeRoutingPage: React.FC = () => {
                   disabled={candType === "model" && (!candModelId || candModels.length === 0)}
                   className="btn-press px-4 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-md shadow-amber-500/10"
                 >
-                  <Plus size={14} /> Включить в пул кандидатов
+                  <Plus size={14} /> {editingCandidateIndex !== null ? tr("Update candidate") : "Включить в пул кандидатов"}
                 </button>
+                {editingCandidateIndex !== null && (
+                  <button type="button" onClick={handleCancelCandidateEdit} className="btn-press px-3 py-1.5 bg-slate-800 text-slate-200 rounded-xl text-xs">{tr("Cancel candidate edit")}</button>
+                )}
               </div>
             </div>
           </div>
@@ -1777,7 +1806,7 @@ export const JudgeRoutingPage: React.FC = () => {
               onClick={() => setIsModalOpen(false)}
               className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-medium"
             >
-              Отмена
+              {tr("Cancel")}
             </button>
             <button
               onClick={handleSaveProfile}

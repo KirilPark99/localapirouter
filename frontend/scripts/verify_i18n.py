@@ -1,6 +1,7 @@
 import os
 import re
 import sys
+import subprocess
 
 current_dir = os.path.dirname(os.path.abspath(__file__))
 frontend_dir = os.path.abspath(os.path.join(current_dir, ".."))
@@ -8,7 +9,7 @@ translations_dir = os.path.join(frontend_dir, "src/i18n/translations")
 languages = ["en", "zh", "hi", "es", "fr", "ar", "bn", "pt", "ru", "ja", "de", "uk", "be"]
 
 print("=" * 70)
-print("     COMPREHENSIVE MULTI-LANGUAGE & ALL PAGES VERIFICATION")
+print("     TRANSLATION KEY COVERAGE & OFFLINE REGRESSION CHECKS")
 print("=" * 70)
 
 # 1. Parse all 13 dictionaries with full recursive nesting support
@@ -77,6 +78,9 @@ for lang in languages:
     
     current_keys = set(all_langs_flat[lang].keys())
     missing = en_keys - current_keys
+    extra = current_keys - en_keys
+    if extra:
+        parity_errors.append(f"[{lang}] Unexpected keys: {sorted(extra)}")
     empty_keys = [k for k, v in all_langs_flat[lang].items() if not v or not v.strip()]
     
     if missing:
@@ -84,7 +88,7 @@ for lang in languages:
     if empty_keys:
         parity_errors.append(f"[{lang}] {len(empty_keys)} keys have empty strings: {empty_keys[:5]}")
         
-    if not missing and not empty_keys:
+    if not missing and not extra and not empty_keys:
         print(f"  ✅ [{lang:2s}]: 100% PARITY! (All {len(current_keys)} keys match English, 0 missing, 0 empty)")
 
 if parity_errors:
@@ -96,7 +100,7 @@ else:
     print("\n✅ KEY-FOR-KEY PARITY VERIFIED: All 13 languages have exact 100% key parity!")
 
 # 3. Verify All Pages & Components in the Project
-print("\n--- 3. VERIFYING ALL PROJECT PAGES & COMPONENTS AGAINST EACH LANGUAGE ---")
+print("\n--- 3. CHECKING DETECTED STATIC t.KEY REFERENCES ---")
 
 src_dir = os.path.join(frontend_dir, "src")
 pages_dir = os.path.join(src_dir, "pages")
@@ -159,7 +163,7 @@ if runtime_access_errors:
         print(f"  {err}")
     sys.exit(1)
 else:
-    print(f"\n✅ ALL {len(all_scanned_files)} PAGES AND COMPONENTS PASSED TEST IN ALL 13 LANGUAGES WITH 0 ERRORS!")
+    print(f"\n✅ Static key references checked in {len(all_scanned_files)} files across 13 dictionaries. This is not a runtime UI test.")
 
 # 4. Directionality and Metadata check
 print("\n--- 4. DIRECTIONALITY AND METADATA CHECKS ---")
@@ -177,5 +181,7 @@ for lang in languages:
 print("  ✅ All 12 other languages correctly configured with LTR (Left-to-Right) directionality.")
 
 print("\n" + "=" * 70)
-print("🎉 ALL TESTS PASSED! ZERO TRANSLATION ISSUES IN THE ENTIRE PROJECT!")
+subprocess.run(["node", os.path.join(current_dir, "check_ui_translations.mjs")], cwd=frontend_dir, check=True)
+print("PASS: checked dictionary keys, catalogue language/placeholder parity, and documented regressions.")
+print("Key coverage ≠ full content coverage. Hardcoded JSX, dynamic messages, and native-language quality require separate review.")
 print("=" * 70 + "\n")

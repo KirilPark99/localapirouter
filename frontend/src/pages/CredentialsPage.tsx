@@ -34,6 +34,7 @@ import { Credential, Provider, Proxy, CredentialTestResult, PeriodQuotaRule, Per
 import { StatusBadge } from "../components/StatusBadge";
 import { SubscriptionLimitsBadge } from "../components/SubscriptionLimitsBadge";
 import { Modal } from "../components/Modal";
+import { LoadError } from "../components/LoadError";
 import { NotesModal } from "../components/NotesModal";
 import { getCountryFlag } from "../utils/country";
 import { BackupExportModal, BackupImportModal } from "../components/BackupModals";
@@ -42,12 +43,13 @@ import { QuotaEditor, quotaSummary } from "../components/QuotaEditor";
 import { credentialQuotaTranslations } from "../i18n/quotaTranslations";
 
 export const CredentialsPage: React.FC = () => {
-  const { t, language } = useI18n();
+  const { t, language , tr } = useI18n();
   const q = credentialQuotaTranslations[language === "ru" ? "ru" : "en"];
   const [credentials, setCredentials] = useState<Credential[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [proxies, setProxies] = useState<Proxy[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -409,6 +411,7 @@ export const CredentialsPage: React.FC = () => {
 
   const loadData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [c, p, px] = await Promise.all([
         apiRequest<Credential[]>("/api/admin/credentials"),
@@ -437,8 +440,8 @@ export const CredentialsPage: React.FC = () => {
         setFormProviderId(p[0].id);
         setIsKeyless(p[0].auth_type === "none");
       }
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      setLoadError(err.message || t.common.error);
     } finally {
       setLoading(false);
     }
@@ -1129,6 +1132,8 @@ export const CredentialsPage: React.FC = () => {
     return s.size;
   }, [credentials, customFolders]);
 
+  if (loadError) return <LoadError message={loadError} onRetry={loadData} loading={loading} />;
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -1217,13 +1222,13 @@ export const CredentialsPage: React.FC = () => {
               onClick={expandAll}
               className="px-2.5 py-1 text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 rounded border border-slate-700 transition-colors cursor-pointer"
             >
-              Expand All
+              {tr("Expand All")}
             </button>
             <button
               onClick={collapseAll}
               className="px-2.5 py-1 text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 rounded border border-slate-700 transition-colors cursor-pointer"
             >
-              Collapse All
+              {tr("Collapse All")}
             </button>
           </div>
 
@@ -1359,7 +1364,7 @@ export const CredentialsPage: React.FC = () => {
               type="button"
               onClick={() => setActionMessage(null)}
               className="shrink-0 text-slate-400 hover:text-slate-200 p-1 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
-              aria-label="Close"
+              aria-label={tr("Close")}
             >
               <X size={15} />
             </button>
@@ -1405,7 +1410,7 @@ export const CredentialsPage: React.FC = () => {
                 className="glass-card card-specular rounded-2xl border border-white/[0.07] overflow-hidden shadow-xl transition-all"
               >
                 {/* Level 1: Provider Card Header */}
-                <div className="p-4 bg-slate-950/60 border-b border-white/[0.07] flex items-center justify-between gap-3">
+                <div className="p-4 bg-slate-950/60 border-b border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div
                     onClick={() => toggleProviderCollapse(provider.id)}
                     className="flex items-center gap-2.5 cursor-pointer select-none flex-1 min-w-0"
@@ -1434,7 +1439,7 @@ export const CredentialsPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="text-[11px] text-slate-300 bg-white/[0.05] border border-white/[0.08] px-2.5 py-0.5 rounded-full font-mono">
                       {totalProvCreds.length} {totalProvCreds.length === 1 ? "key" : "keys"}
                     </span>
@@ -1475,7 +1480,7 @@ export const CredentialsPage: React.FC = () => {
                         <CheckSquare size={13} />
                         <span>
                           {totalProvCreds.every((c) => selectedCredIds.includes(c.id))
-                            ? "Deselect All"
+                            ? tr("Deselect All")
                             : `Select All (${totalProvCreds.length})`}
                         </span>
                       </button>
@@ -1487,7 +1492,7 @@ export const CredentialsPage: React.FC = () => {
                       title={`Create new folder inside ${provider.name}`}
                     >
                       <FolderPlus size={13} />
-                      <span>New Folder</span>
+                      <span>{tr("New Folder")}</span>
                     </button>
 
                     <button
@@ -1791,7 +1796,7 @@ export const CredentialsPage: React.FC = () => {
                                       <th className="py-2.5 px-3.5">Masked Key</th>
                                       <th className="py-2.5 px-3.5">{t.credentials.proxy}</th>
                                       <th className="py-2.5 px-3.5">{t.common.status}</th>
-                                      <th className="py-2.5 px-3.5">Models</th>
+                                      <th className="py-2.5 px-3.5">{tr("Models")}</th>
                                       <th className="py-2.5 px-3.5 text-right">{t.common.actions}</th>
                                     </tr>
                                   </thead>
@@ -1912,7 +1917,7 @@ export const CredentialsPage: React.FC = () => {
                                               )}
                                               <SubscriptionLimitsBadge credentialId={c.id} moduleId={provider.configuration?.module_id} name={c.name} />
                                               <div className="text-[10px] text-slate-400">
-                                                Priority {c.priority} • Weight {c.weight}
+                                                {tr("Priority")} {c.priority} • Weight {c.weight}
                                                 {c.rpm_limit ? ` • ${c.rpm_limit} RPM` : ""}
                                               </div>
                                               <div className="mt-1 max-w-xs space-y-1 text-[11px] text-indigo-200 break-words" aria-label={q.title}>
@@ -2018,7 +2023,7 @@ export const CredentialsPage: React.FC = () => {
                                            size={11}
                                            className={testingId === c.id ? "animate-spin text-indigo-400" : ""}
                                          />
-                                         {testingId === c.id ? "Testing..." : t.common.test}
+                                         {testingId === c.id ? tr("Testing...") : t.common.test}
                                        </button>
                                        <button
                                          onClick={() => handleFetchModels(c.id)}
@@ -2030,7 +2035,7 @@ export const CredentialsPage: React.FC = () => {
                                            size={11}
                                            className={fetchingId === c.id ? "animate-spin" : ""}
                                          />
-                                         Models
+                                         {tr("Models")}
                                        </button>
                                        {c.status !== "HEALTHY" && (
                                          <button
@@ -2049,7 +2054,7 @@ export const CredentialsPage: React.FC = () => {
                                              ? "text-amber-400 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20"
                                              : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]"
                                          }`}
-                                         title={c.notes ? "Заметка" : "Добавить заметку"}
+                                         title={c.notes ? tr("Note") : tr("Add note")}
                                        >
                                          <StickyNote size={13} />
                                        </button>
@@ -2172,7 +2177,7 @@ export const CredentialsPage: React.FC = () => {
                     onClick={() => setFormGroupName("")}
                     className="text-[10px] text-slate-400 hover:text-rose-300 underline ml-1 cursor-pointer"
                   >
-                    Clear
+                    {tr("Clear")}
                   </button>
                 )}
               </div>
@@ -2345,7 +2350,7 @@ export const CredentialsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Weight</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">{tr("Weight")}</label>
               <input
                 type="number"
                 value={formWeight}
@@ -2354,7 +2359,7 @@ export const CredentialsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">RPM Limit</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">{tr("RPM Limit")}</label>
               <input
                 type="number"
                 value={formRpm}
@@ -2366,7 +2371,7 @@ export const CredentialsPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Заметки</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1">{tr("Notes")}</label>
             <textarea
               value={formNotes}
               onChange={(e) => setFormNotes(e.target.value)}
@@ -2486,7 +2491,7 @@ export const CredentialsPage: React.FC = () => {
 
       {/* Floating Bulk Action Bar */}
       {selectedCredIds.length > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-900/95 border border-indigo-500/60 shadow-2xl shadow-indigo-950/80 rounded-2xl px-4 py-3 backdrop-blur-md flex items-center gap-3 animate-in fade-in slide-in-from-bottom-5">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 w-max max-w-[94vw] max-h-[45vh] overflow-y-auto bg-slate-900/95 border border-indigo-500/60 shadow-2xl shadow-indigo-950/80 rounded-2xl px-4 py-3 backdrop-blur-md flex flex-wrap justify-center items-center gap-3 animate-in fade-in slide-in-from-bottom-5">
           <div className="flex items-center gap-2 pr-2 border-r border-slate-700/60">
             <div className="w-7 h-7 rounded-lg bg-indigo-600/30 border border-indigo-500/50 flex items-center justify-center text-indigo-300">
               <CheckSquare size={15} />
@@ -2703,7 +2708,7 @@ export const CredentialsPage: React.FC = () => {
               {isBulkSubmitting ? (
                 <>
                   <RefreshCw size={14} className="animate-spin" />
-                  <span>Saving...</span>
+                  <span>{tr("Saving...")}</span>
                 </>
               ) : (
                 <>

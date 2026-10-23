@@ -1,11 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from "react";
 import { Language, LanguageInfo, SUPPORTED_LANGUAGES, TranslationSchema } from "./types";
 import { translations } from "./translations";
+import { translateUi, UiValues } from "./ui";
 
 interface I18nContextType {
   language: Language;
   setLanguage: (lang: Language) => void;
   t: TranslationSchema;
+  tr: (source: string, values?: UiValues) => string;
   currentLanguage: LanguageInfo;
   languages: LanguageInfo[];
   dir: "ltr" | "rtl";
@@ -46,12 +48,15 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { ...selected, nav: { ...translations.en.nav, ...selected.nav, groups: { ...translations.en.nav.groups, ...selected.nav.groups } } };
   }, [language]);
 
+  const tr = useMemo(() => (source: string, values?: UiValues) => translateUi(language, source, values), [language]);
+
   return (
     <I18nContext.Provider
       value={{
         language,
         setLanguage,
         t,
+        tr,
         currentLanguage,
         languages: SUPPORTED_LANGUAGES,
         dir,

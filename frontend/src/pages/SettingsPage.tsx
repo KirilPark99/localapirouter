@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Settings,
   ShieldCheck,
@@ -23,7 +23,7 @@ import { useI18n } from "../i18n/context";
 import { LanguageSelector } from "../components/LanguageSelector";
 
 export const SettingsPage: React.FC = () => {
-  const { t } = useI18n();
+  const { t , tr } = useI18n();
   const [settings, setSettings] = useState<any>(null);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -34,22 +34,10 @@ export const SettingsPage: React.FC = () => {
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
   // Security & Guardrails State
-  const [secConfig, setSecConfig] = useState<any>({
-    injection_guard_enabled: true,
-    injection_mode: "warn",
-    injection_threshold: "high",
-    max_injection_scan_bytes: 16384,
-    credential_masking_enabled: false,
-    mask_inbound: true,
-    mask_outbound: true,
-    duckduckgo_fallback_enabled: true,
-    oidc_enabled: false,
-    oidc_disable_password_login: false,
-    oidc_issuer: "",
-    oidc_client_id: "",
-    oidc_client_secret: "",
-    oidc_allowed_emails: [],
-  });
+  const [secConfig, setSecConfig] = useState<any>(null);
+  const [securityLoading, setSecurityLoading] = useState(true);
+  const [securityError, setSecurityError] = useState<string | null>(null);
+  const securityLoad = useRef(0);
   const [allowedEmailsStr, setAllowedEmailsStr] = useState("");
   const [savingSec, setSavingSec] = useState(false);
 
@@ -62,20 +50,35 @@ export const SettingsPage: React.FC = () => {
   const [searchTestResult, setSearchTestResult] = useState<any>(null);
   const [testingSearch, setTestingSearch] = useState(false);
 
+  const loadSecurity = async () => {
+    const request = ++securityLoad.current;
+    setSecurityLoading(true);
+    setSecurityError(null);
+    setSecConfig(null);
+    try {
+      const data = await apiRequest("/api/admin/security/settings");
+      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid security settings response");
+      if (request !== securityLoad.current) return;
+      const emails = (data.oidc_allowed_emails || []).join(", ");
+      setSecConfig(data);
+      setAllowedEmailsStr(emails);
+    } catch (err: any) {
+      if (request === securityLoad.current) setSecurityError(err.message || "Failed to load security settings");
+    } finally {
+      if (request === securityLoad.current) setSecurityLoading(false);
+    }
+  };
+
   const loadSettings = async () => {
     try {
-      const [data, provs, secData] = await Promise.all([
+      const [data, provs] = await Promise.all([
         apiRequest("/api/admin/settings"),
         apiRequest<Provider[]>("/api/admin/providers").catch(() => []),
-        apiRequest("/api/admin/security/settings").catch(() => null),
+        loadSecurity(),
       ]);
       setSettings(data);
       setProviders(provs);
       setLogContent(data.log_request_content);
-      if (secData) {
-        setSecConfig(secData);
-        setAllowedEmailsStr((secData.oidc_allowed_emails || []).join(", "));
-      }
     } catch (err) {
       console.error(err);
     }
@@ -103,6 +106,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   const handleSaveSecurity = async () => {
+    if (!secConfig || securityLoading || securityError || savingSec) return;
     setSavingSec(true);
     try {
       const emails = allowedEmailsStr
@@ -226,7 +230,7 @@ export const SettingsPage: React.FC = () => {
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                Security & Guardrails
+                {tr("Security & Guardrails")}
                 <span className="text-[10px] font-mono uppercase bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-500/30">
                   OmniRoute Parity
                 </span>
@@ -238,19 +242,27 @@ export const SettingsPage: React.FC = () => {
           </div>
           <button
             onClick={handleSaveSecurity}
-            disabled={savingSec}
+            disabled={savingSec || securityLoading || !secConfig}
             className="btn-press px-4 py-2 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/30 transition-all cursor-pointer disabled:opacity-50"
           >
-            {savingSec ? "Saving..." : "Save Guardrails"}
+            {savingSec ? tr("Saving...") : tr("Save Guardrails")}
           </button>
         </div>
 
+        {securityLoading && <p role="status" className="text-xs text-slate-400">{tr("Loading security settings...")}</p>}
+        {securityError && (
+          <div role="alert" className="text-xs text-rose-300 space-y-2">
+            <p>{tr("Failed to load security settings")}: {securityError}. {tr("Saving is disabled.")}</p>
+            <button type="button" onClick={loadSecurity} className="btn-press px-3 py-1.5 rounded-lg bg-slate-800">{tr("Retry")}</button>
+          </div>
+        )}
+        {secConfig && <fieldset disabled={savingSec} className="space-y-6 min-w-0">
         {/* 1. Prompt Injection Guardrail */}
         <div className="space-y-3 bg-slate-950/40 rounded-xl p-4 border border-white/[0.05]">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ShieldAlert size={16} className="text-amber-400" />
-              <span className="text-xs font-semibold text-slate-200">Prompt-Injection Guard (Red-Team Suite)</span>
+              <span className="text-xs font-semibold text-slate-200">{tr("Prompt-Injection Guard (Red-Team Suite)")}</span>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
               <input
@@ -263,24 +275,24 @@ export const SettingsPage: React.FC = () => {
             </label>
           </div>
           <p className="text-[11px] text-slate-400">
-            Scans incoming prompts for system overrides, role hijacking, prompt leaks, fake tokens ([SYSTEM], &lt;|im_start|&gt;), and jailbreaks. Bounded to first 16 KB for maximum throughput.
+            {tr("Scans incoming prompts for system overrides, role hijacking, prompt leaks, fake tokens ([SYSTEM], <|im_start|>), and jailbreaks. Bounded to first 16 KB for maximum throughput.")}
           </p>
 
           <div className="grid grid-cols-2 gap-3 pt-1">
             <div>
-              <label className="block text-[11px] font-medium text-slate-400 mb-1">Enforcement Mode</label>
+              <label className="block text-[11px] font-medium text-slate-400 mb-1">{tr("Enforcement Mode")}</label>
               <select
                 value={secConfig.injection_mode}
                 onChange={(e) => setSecConfig({ ...secConfig, injection_mode: e.target.value })}
                 className="w-full px-3 py-1.5 bg-slate-900 border border-white/10 rounded-lg text-slate-200 text-xs focus:outline-none focus:border-indigo-500"
               >
-                <option value="warn">Warn (Add X-Guardrail-Warning Header)</option>
-                <option value="block">Block (Return HTTP 400 Bad Request)</option>
-                <option value="log">Log Only (Silent Telemetry)</option>
+                <option value="warn">{tr("Warn (Add X-Guardrail-Warning Header)")}</option>
+                <option value="block">{tr("Block (Return HTTP 400 Bad Request)")}</option>
+                <option value="log">{tr("Log Only (Silent Telemetry)")}</option>
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-slate-400 mb-1">Blocking Threshold</label>
+              <label className="block text-[11px] font-medium text-slate-400 mb-1">{tr("Blocking Threshold")}</label>
               <select
                 value={secConfig.injection_threshold}
                 onChange={(e) => setSecConfig({ ...secConfig, injection_threshold: e.target.value })}
@@ -296,7 +308,7 @@ export const SettingsPage: React.FC = () => {
           {/* Test Bench */}
           <div className="pt-2 border-t border-white/[0.05]">
             <div className="flex items-center gap-2 mb-1.5">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-slate-400">Live Test Prompt</span>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-slate-400">{tr("Live Test Prompt")}</span>
             </div>
             <div className="flex gap-2">
               <input
@@ -304,13 +316,13 @@ export const SettingsPage: React.FC = () => {
                 value={testPrompt}
                 onChange={(e) => setTestPrompt(e.target.value)}
                 className="flex-1 px-3 py-1.5 bg-slate-900/90 border border-white/10 rounded-lg text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-500"
-                placeholder="Enter test prompt..."
+                placeholder={tr("Enter test prompt...")}
               />
               <button
                 onClick={handleTestInjection}
                 className="px-3 py-1.5 bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-300 border border-indigo-500/30 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer"
               >
-                <Play size={12} /> Test
+                <Play size={12} /> {tr("Test")}
               </button>
             </div>
             {injectionTestResult && (
@@ -336,7 +348,7 @@ export const SettingsPage: React.FC = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <EyeOff size={16} className="text-emerald-400" />
-              <span className="text-xs font-semibold text-slate-200">Opt-In Credential-Masking Guardrail</span>
+              <span className="text-xs font-semibold text-slate-200">{tr("Opt-In Credential-Masking Guardrail")}</span>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
               <input
@@ -349,7 +361,7 @@ export const SettingsPage: React.FC = () => {
             </label>
           </div>
           <p className="text-[11px] text-slate-400">
-            Redacts leaked API keys and secrets in both directions (22+ strict patterns: OpenAI, Anthropic, Google, AWS, GitHub, Stripe, Private Keys, JWTs, DB URLs).
+            {tr("Redacts leaked API keys and secrets in both directions (22+ strict patterns: OpenAI, Anthropic, Google, AWS, GitHub, Stripe, Private Keys, JWTs, DB URLs).")}
           </p>
 
           <div className="flex items-center gap-6 pt-1">
@@ -360,7 +372,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setSecConfig({ ...secConfig, mask_inbound: e.target.checked })}
                 className="rounded border-slate-700 bg-slate-900 text-indigo-600 w-4 h-4 cursor-pointer"
               />
-              <span>Inbound (Mask messages before sending to LLM)</span>
+              <span>{tr("Inbound (Mask messages before sending to LLM)")}</span>
             </label>
             <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
               <input
@@ -384,18 +396,18 @@ export const SettingsPage: React.FC = () => {
                 value={testMaskText}
                 onChange={(e) => setTestMaskText(e.target.value)}
                 className="flex-1 px-3 py-1.5 bg-slate-900/90 border border-white/10 rounded-lg text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-500"
-                placeholder="Enter text with tokens..."
+                placeholder={tr("Enter text with tokens...")}
               />
               <button
                 onClick={handleTestMasking}
                 className="px-3 py-1.5 bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-300 border border-emerald-500/30 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer"
               >
-                <Play size={12} /> Redact
+                <Play size={12} /> {tr("Redact")}
               </button>
             </div>
             {maskTestResult && (
               <div className="mt-2 p-2.5 bg-slate-900/90 border border-white/10 rounded-lg text-[11px] font-mono space-y-1">
-                <div className="text-slate-400">Redactions applied: {maskTestResult.total_redactions}</div>
+                <div className="text-slate-400">{tr("Redactions applied:")} {maskTestResult.total_redactions}</div>
                 <div className="text-emerald-300 p-2 bg-black/40 rounded border border-emerald-500/20 break-all">
                   {maskTestResult.redacted_text}
                 </div>
@@ -409,7 +421,7 @@ export const SettingsPage: React.FC = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Search size={16} className="text-sky-400" />
-              <span className="text-xs font-semibold text-slate-200">Free DuckDuckGo Last-Resort Search</span>
+              <span className="text-xs font-semibold text-slate-200">{tr("Free DuckDuckGo Last-Resort Search")}</span>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
               <input
@@ -422,7 +434,7 @@ export const SettingsPage: React.FC = () => {
             </label>
           </div>
           <p className="text-[11px] text-slate-400">
-            Zero-cost, anonymous web search fallback using DuckDuckGo HTML Lite when paid search APIs (Serper, Brave, Tavily) are unavailable or run out of quota.
+            {tr("Zero-cost, anonymous web search fallback using DuckDuckGo HTML Lite when paid search APIs (Serper, Brave, Tavily) are unavailable or run out of quota.")}
           </p>
 
           {/* Test Search */}
@@ -432,7 +444,7 @@ export const SettingsPage: React.FC = () => {
               value={testSearchQuery}
               onChange={(e) => setTestSearchQuery(e.target.value)}
               className="flex-1 px-3 py-1.5 bg-slate-900/90 border border-white/10 rounded-lg text-xs font-mono text-slate-200 focus:outline-none focus:border-indigo-500"
-              placeholder="Search query..."
+              placeholder={tr("Search query...")}
             />
             <button
               onClick={handleTestSearch}
@@ -462,7 +474,7 @@ export const SettingsPage: React.FC = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <KeyRound size={16} className="text-violet-400" />
-              <span className="text-xs font-semibold text-slate-200">Optional OIDC Login Gate (SSO)</span>
+              <span className="text-xs font-semibold text-slate-200">{tr("Optional OIDC Login Gate (SSO)")}</span>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
               <input
@@ -475,7 +487,7 @@ export const SettingsPage: React.FC = () => {
             </label>
           </div>
           <p className="text-[11px] text-slate-400">
-            Authenticate dashboard administrators with OpenID Connect (Google, Keycloak, Okta, Authentik, Azure AD). Password login stays available unless explicitly disabled.
+            {tr("Authenticate dashboard administrators with OpenID Connect (Google, Keycloak, Okta, Authentik, Azure AD). Password login stays available unless explicitly disabled.")}
           </p>
 
           <label className="flex items-center gap-2.5 text-xs text-rose-300/90 cursor-pointer pt-1">
@@ -485,7 +497,7 @@ export const SettingsPage: React.FC = () => {
               onChange={(e) => setSecConfig({ ...secConfig, oidc_disable_password_login: e.target.checked })}
               className="rounded border-rose-500/40 bg-slate-900 text-rose-600 w-4 h-4 cursor-pointer"
             />
-            <span className="font-medium">Disable password login when OIDC is active (Enforce SSO only)</span>
+            <span className="font-medium">{tr("Disable password login when OIDC is active (Enforce SSO only)")}</span>
           </label>
 
           <div className="grid grid-cols-2 gap-3 pt-1">
@@ -500,7 +512,7 @@ export const SettingsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-slate-400 mb-1">Client ID</label>
+              <label className="block text-[11px] font-medium text-slate-400 mb-1">{tr("Client ID")}</label>
               <input
                 type="text"
                 value={secConfig.oidc_client_id || ""}
@@ -510,12 +522,12 @@ export const SettingsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-slate-400 mb-1">Client Secret</label>
+              <label className="block text-[11px] font-medium text-slate-400 mb-1">{tr("Client Secret")}</label>
               <input
                 type="password"
                 value={secConfig.oidc_client_secret || ""}
                 onChange={(e) => setSecConfig({ ...secConfig, oidc_client_secret: e.target.value })}
-                placeholder="Client Secret"
+                placeholder={tr("Client Secret")}
                 className="w-full px-3 py-1.5 bg-slate-900 border border-white/10 rounded-lg text-slate-200 text-xs font-mono focus:outline-none focus:border-violet-500"
               />
             </div>
@@ -531,6 +543,7 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
         </div>
+        </fieldset>}
       </div>
 
       {/* Security Status Box */}
@@ -542,10 +555,6 @@ export const SettingsPage: React.FC = () => {
         <p className="text-xs text-slate-300 leading-relaxed">
           {t.settings.encryptionDesc}
         </p>
-        <div className="flex items-center gap-2 text-xs font-mono text-emerald-400 font-medium">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          ROUTER_MASTER_KEY is Active and Verified
-        </div>
       </div>
 
       {/* Prompt Privacy Toggle */}
@@ -564,7 +573,7 @@ export const SettingsPage: React.FC = () => {
             onChange={(e) => handleTogglePrivacy(e.target.checked)}
             className="rounded border-slate-700 bg-slate-900 text-indigo-600 focus:ring-0 cursor-pointer w-4 h-4"
           />
-          <span>Store prompt and response content in request logs (Disabled by default)</span>
+          <span>{tr("Store prompt and response content in request logs (Disabled by default)")}</span>
         </label>
       </div>
 
@@ -575,7 +584,7 @@ export const SettingsPage: React.FC = () => {
           {t.settings.backupRestore}
         </h3>
         <p className="text-xs text-slate-300 leading-relaxed">
-          Export configured AI providers and upstream API keys to a portable JSON backup, or import to another MyAIrouter instance.
+          {tr("Export configured AI providers and upstream API keys to a portable JSON backup, or import to another MyAIrouter instance.")}
         </p>
         <div className="flex items-center gap-2.5 pt-1">
           <button
@@ -611,7 +620,7 @@ export const SettingsPage: React.FC = () => {
               required
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Minimum 12 characters"
+              placeholder={tr("Minimum 12 characters")}
               className="w-full px-3.5 py-2 bg-slate-950/70 border border-white/10 rounded-xl text-slate-100 text-xs focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/40 focus:outline-none transition-all"
             />
           </div>

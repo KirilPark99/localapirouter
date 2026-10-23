@@ -51,6 +51,9 @@ export const de: TranslationSchema = {
     temperature: "Temperatur",
   },
   nav: {
+    judge: "Bewertungs-Router",
+    modules: "Module",
+    compression: "Token-Komprimierung",
     dashboard: "Übersicht",
     analytics: "Statistiken",
     logs: "Anfrageprotokolle",
@@ -90,7 +93,7 @@ export const de: TranslationSchema = {
     loginBtn: "Anmelden",
     signingIn: "Anmeldung läuft...",
     loginFailed: "Ungültiger Benutzername oder Passwort",
-    defaultCredentialsNotice: "Use the administrator credentials configured on the server.",
+    defaultCredentialsNotice: "Verwenden Sie die auf dem Server konfigurierten Administrator-Zugangsdaten.",
   },
   dashboard: {
     title: "Systemübersicht",
@@ -199,7 +202,7 @@ export const de: TranslationSchema = {
     editFusion: "Fusion-Profil bearbeiten",
     fusionName: "Ensemble-Name",
     strategy: "Fusionsstrategie",
-    judge: "Richter-Modell/Route",
+    judge: "Bewertungsmodell oder Route",
     judgeType: "Richtertyp",
     judgeModel: "Richtermodell",
     judgeRoute: "Richter-Ausweichroute",

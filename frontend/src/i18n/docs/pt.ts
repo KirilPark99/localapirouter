@@ -22,46 +22,46 @@ export const pt: DocContent = {
           "title": "Comparação dos Modos de Roteamento",
           "table": {
             "headers": [
-              "Mode / Мод",
-              "Slug Prefix",
-              "Target / Цель",
-              "Strategy / Стратегия",
-              "Latency / Задержка"
+              "Modo",
+              "Prefixo do identificador",
+              "Destino",
+              "Estratégia",
+              "Latência"
             ],
             "rows": [
               [
-                "Direct Routing",
-                "none or provider/",
-                "Single Provider Model",
-                "Round-robin across healthy credentials",
-                "Lowest (single hop)"
+                "Roteamento direto",
+                "sem prefixo ou provider/",
+                "Modelo de um provedor",
+                "Rotação entre credenciais válidas",
+                "Mínima (um salto)"
               ],
               [
-                "Priority Fallback",
+                "Alternativa priorizada",
                 "route/*",
-                "Ordered Chain of Models/Profiles",
-                "Sequential try-next on 429 / 5xx error",
-                "Fast on 1st, robust on failure"
+                "Cadeia ordenada de modelos e perfis",
+                "Tenta o próximo candidato em erros 429 / 5xx",
+                "Rápido na primeira tentativa, resistente a falhas"
               ],
               [
-                "Model Fusion",
+                "Fusão de Modelos",
                 "fusion/*",
-                "Multi-Model Ensemble + Judge",
-                "Parallel execution with consensus synthesis",
-                "Higher (multi-model + judge deliberation)"
+                "Conjunto de modelos e avaliador",
+                "Execução paralela com síntese consensual",
+                "Maior (modelos e deliberação)"
               ],
               [
                 "Jev System One",
                 "direct, /v1/systemone, jev/*",
-                "Discrete Decision Primitives",
-                "Fast rubric & choice evaluation with calibrated probabilities",
-                "Ultra-low / Instant"
+                "Primitivas de decisão discretas",
+                "Avaliação rápida de critérios e opções com probabilidades calibradas",
+                "Muito baixa / instantânea"
               ]
             ]
           }
         }
       ],
-      "badge": "Core Architecture",
+      "badge": "Arquitetura central",
       "highlights": [
         "4 motores de roteamento: Direto, Fallback prioritário (aninhado), Fusão de modelos e Decisões Jev System One",
         "Compatibilidade total com OpenAI API (/v1/chat/completions) e Ollama (/api/tags)",
@@ -78,7 +78,7 @@ export const pt: DocContent = {
         {
           "title": "1. Início rápido com cURL",
           "code": {
-            "title": "cURL Chat Completion",
+            "title": "Resposta de chat com cURL",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
           }
@@ -86,7 +86,7 @@ export const pt: DocContent = {
         {
           "title": "2. Python OpenAI SDK",
           "code": {
-            "title": "Python Client (Streaming)",
+            "title": "Cliente Python (fluxo contínuo)",
             "lang": "python",
             "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"http://localhost:8000/v1\",\n    api_key=\"sk-router-YOUR_KEY\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
           }
@@ -94,13 +94,13 @@ export const pt: DocContent = {
         {
           "title": "3. Node.js / TypeScript",
           "code": {
-            "title": "TypeScript OpenAI Client",
+            "title": "Cliente OpenAI em TypeScript",
             "lang": "typescript",
             "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"http://localhost:8000/v1\",\n  apiKey: \"sk-router-YOUR_KEY\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
           }
         }
       ],
-      "badge": "2-Minute Setup"
+      "badge": "Configuração em 2 minutos"
     },
     {
       "id": "models",
@@ -112,30 +112,30 @@ export const pt: DocContent = {
           "title": "Hierarquia de Endereçamento",
           "table": {
             "headers": [
-              "Addressing Type / Тип",
-              "Example Request / Пример",
-              "Routing Behavior / Поведение"
+              "Tipo de endereçamento",
+              "Requisição de exemplo",
+              "Comportamento do roteamento"
             ],
             "rows": [
               [
-                "Canonical Slug",
+                "Identificador canônico",
                 "gemini-2.5-flash",
-                "Resolves to highest priority provider with healthy credentials"
+                "Seleciona o provedor de maior prioridade com credenciais válidas"
               ],
               [
-                "Provider-Qualified",
+                "Com provedor explícito",
                 "openrouter/meta-llama/llama-3.3-70b",
-                "Forces execution strictly via specified upstream provider"
+                "Força a execução apenas pelo provedor indicado"
               ],
               [
-                "Route Profile",
+                "Perfil de rota",
                 "route/coding-fallback",
-                "Executes multi-tier priority fallback chain on 429/5xx errors"
+                "Executa uma cadeia de alternativas priorizada em erros 429/5xx"
               ],
               [
-                "Fusion Profile",
+                "Perfil de fusão",
                 "fusion/code-jury",
-                "Parallel multi-model execution synthesized by a Judge LLM"
+                "Execução paralela de modelos com síntese por um modelo avaliador"
               ]
             ]
           }
@@ -152,7 +152,7 @@ export const pt: DocContent = {
           ]
         }
       ],
-      "badge": "Addressing"
+      "badge": "Endereçamento"
     },
     {
       "id": "ollama",
@@ -163,7 +163,7 @@ export const pt: DocContent = {
         {
           "title": "Integração com Ollama CLI",
           "code": {
-            "title": "Bash / Terminal",
+            "title": "Bash / terminal",
             "lang": "bash",
             "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST=http://localhost:8000\n\n# View all registered models, route profiles, and fusion profiles\nollama list\n\n# Execute queries directly through the OpenAI-compatible gateway\nollama run gemini-2.5-flash \"Write a Fibonacci function in Go\" "
           }
@@ -172,31 +172,31 @@ export const pt: DocContent = {
           "title": "Endpoints Ollama Suportados",
           "table": {
             "headers": [
-              "Endpoint / Эндпоинт",
-              "Method / Метод",
-              "Description / Описание"
+              "Endpoint",
+              "Método",
+              "Descrição"
             ],
             "rows": [
               [
                 "/api/tags",
                 "GET",
-                "Returns list of all active models and route profiles formatted as Ollama tags"
+                "Retorna todos os modelos ativos e perfis de rota como tags Ollama"
               ],
               [
                 "/api/show",
                 "POST",
-                "Returns detailed model parameters, template info, and context length"
+                "Retorna parâmetros detalhados do modelo, informações do template e tamanho do contexto"
               ],
               [
                 "/api/version",
                 "GET",
-                "Returns gateway compatibility version info"
+                "Retorna a versão de compatibilidade do gateway"
               ]
             ]
           }
         }
       ],
-      "badge": "Drop-in Ollama"
+      "badge": "Compatibilidade direta com Ollama"
     },
     {
       "id": "intelligence-ratings",
@@ -208,36 +208,36 @@ export const pt: DocContent = {
           "title": "Métricas de Benchmark",
           "table": {
             "headers": [
-              "Metric / Показатель",
-              "Range / Диапазон",
-              "Description / Значение"
+              "Métrica",
+              "Faixa",
+              "Significado"
             ],
             "rows": [
               [
-                "Quality Index",
+                "Índice de qualidade",
                 "0 — 100",
-                "Composite intelligence index based on coding, math, reasoning, and instruction following"
+                "Índice composto de programação, matemática, raciocínio e seguimento de instruções"
               ],
               [
-                "Output Speed",
+                "Velocidade de saída",
                 "10 — 300+ tok/s",
-                "Median streaming completion velocity measured on real workloads"
+                "Velocidade mediana de geração contínua em tarefas reais"
               ],
               [
-                "Context Window",
+                "Janela de contexto",
                 "4K — 2M+ tokens",
-                "Maximum active input context supported by the model architecture"
+                "Contexto de entrada máximo suportado pela arquitetura do modelo"
               ],
               [
-                "Pricing (1M tokens)",
+                "Preço por milhão de tokens",
                 "$0.05 — $60.00",
-                "Estimated blended cost per million prompt and completion tokens"
+                "Custo combinado estimado por milhão de tokens de entrada e saída"
               ]
             ]
           }
         }
       ],
-      "badge": "Benchmarks"
+      "badge": "Testes de desempenho"
     },
     {
       "id": "model-limits",
@@ -249,29 +249,29 @@ export const pt: DocContent = {
           "title": "Controle de Limites em Duas Camadas",
           "table": {
             "headers": [
-              "Layer / Уровень",
-              "Target / Объект",
-              "Configurable Parameters",
-              "Behavior on Limit"
+              "Camada",
+              "Alvo",
+              "Parâmetros configuráveis",
+              "Comportamento ao atingir o limite"
             ],
             "rows": [
               [
-                "Upstream Layer",
-                "Provider Credential",
-                "RPM limit, TPM limit, max concurrency",
-                "Skips busy key, routes to next available healthy key"
+                "Camada do provedor",
+                "Credencial do provedor",
+                "Limite RPM, limite TPM e concorrência máxima",
+                "Ignora a chave ocupada e usa a próxima chave válida disponível"
               ],
               [
-                "Client Router Layer",
-                "Router API Key",
-                "RPM, TPM, total requests quota, expiration",
-                "Returns HTTP 429 Too Many Requests to client app"
+                "Camada cliente do roteador",
+                "Chave API do roteador",
+                "RPM, TPM, cota total de requisições e expiração",
+                "Retorna HTTP 429 (requisições demais) ao aplicativo cliente"
               ]
             ]
           }
         }
       ],
-      "badge": "Quotas & RPM"
+      "badge": "Cotas e RPM"
     },
     {
       "id": "thinking-cot",
@@ -282,7 +282,7 @@ export const pt: DocContent = {
         {
           "title": "Exemplo de Parâmetro de Raciocínio",
           "code": {
-            "title": "cURL Reasoning Request",
+            "title": "Requisição de raciocínio com cURL",
             "lang": "bash",
             "content": "# Send standard reasoning_effort to any provider\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
           }
@@ -291,7 +291,7 @@ export const pt: DocContent = {
           "title": "Matriz de Tradução entre Provedores",
           "table": {
             "headers": [
-              "Standard Parameter",
+              "Parâmetro padrão",
               "Anthropic Claude",
               "Google Gemini",
               "Groq / DeepSeek"
@@ -325,7 +325,7 @@ export const pt: DocContent = {
           }
         }
       ],
-      "badge": "Reasoning Effort"
+      "badge": "Esforço de raciocínio"
     },
     {
       "id": "direct-routing",
@@ -336,13 +336,13 @@ export const pt: DocContent = {
         {
           "title": "Exemplo de Roteamento Direto",
           "code": {
-            "title": "Direct Routing Requests",
+            "title": "Requisições de roteamento direto",
             "lang": "bash",
             "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
           }
         }
       ],
-      "badge": "Low Latency"
+      "badge": "Baixa latência"
     },
     {
       "id": "priority-fallback",
@@ -354,36 +354,36 @@ export const pt: DocContent = {
           "title": "Mecânica do Fallback",
           "table": {
             "headers": [
-              "Feature / Возможность",
-              "Configuration / Настройка",
-              "Benefit / Преимущество"
+              "Recurso",
+              "Configuração",
+              "Vantagem"
             ],
             "rows": [
               [
-                "Candidate Sequence",
-                "Ordered list (Candidate 1 -> 2 -> 3)",
-                "Ensures primary low-cost models are tried first before expensive fallbacks"
+                "Ordem dos candidatos",
+                "Lista ordenada (candidato 1 -> 2 -> 3)",
+                "Tenta primeiro modelos econômicos antes de alternativas caras"
               ],
               [
-                "Nested Profiles",
+                "Perfis aninhados",
                 "candidate_type: 'profile'",
-                "Allows sharing base queues (e.g. embed route/standard inside route/premium)"
+                "Permite compartilhar filas base, como route/standard dentro de route/premium"
               ],
               [
-                "Credential Groups",
+                "Grupos de credenciais",
                 "credential_group: 'folder_name' or 'all'",
-                "Restricts fallback candidate to team keys or enables full provider pool"
+                "Restringe a alternativa às chaves da equipe ou usa todo o conjunto do provedor"
               ],
               [
-                "Overrides",
+                "Substituições",
                 "temperature, context_length, reasoning",
-                "Fine-tunes behavior per fallback step independently of request"
+                "Ajusta cada etapa alternativa independentemente da requisição"
               ]
             ]
           }
         }
       ],
-      "badge": "Nested Chains"
+      "badge": "Cadeias aninhadas"
     },
     {
       "id": "fusion",
@@ -394,7 +394,7 @@ export const pt: DocContent = {
         {
           "title": "Exemplo de Deliberação em Streaming",
           "code": {
-            "title": "SSE Fusion Stream",
+            "title": "Fluxo de fusão SSE",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
           }
@@ -403,31 +403,31 @@ export const pt: DocContent = {
           "title": "Estratégias de Avaliação do Juiz",
           "table": {
             "headers": [
-              "Strategy / Стратегия",
+              "Estratégia",
               "ID",
-              "Operation / Принцип работы"
+              "Funcionamento"
             ],
             "rows": [
               [
-                "Best-of-N",
+                "Melhor de N",
                 "best_of_n",
-                "Compares all candidate drafts and selects the highest scoring complete response"
+                "Compara todos os rascunhos e escolhe a resposta completa mais bem avaliada"
               ],
               [
-                "Consensus",
+                "Consenso",
                 "consensus",
-                "Synthesizes a unified response combining best points and resolving discrepancies"
+                "Sintetiza uma resposta unificada combinando os melhores pontos e resolvendo divergências"
               ],
               [
-                "Critique & Rewrite",
+                "Crítica e reescrita",
                 "critique_and_rewrite",
-                "Critiques weaknesses in each draft and writes a superior comprehensive answer"
+                "Analisa as fraquezas de cada rascunho e escreve uma resposta completa melhor"
               ]
             ]
           }
         }
       ],
-      "badge": "AI Ensembles"
+      "badge": "Conjuntos de IA"
     },
     {
       "id": "jev-systemone",
@@ -439,29 +439,29 @@ export const pt: DocContent = {
           "title": "Primitivas de Decisão e Rubricas",
           "table": {
             "headers": [
-              "Primitive / Примитив",
-              "Type / Тип",
-              "Output Structure",
-              "Description & Usage / Назначение"
+              "Primitiva",
+              "Tipo",
+              "Estrutura de saída",
+              "Descrição e uso"
             ],
             "rows": [
               [
                 "choice",
-                "Categorical / Категориальный",
+                "Categórico",
                 "probabilities: {option: float}, choice: string",
-                "Calculates calibrated probability distribution across discrete options (e.g. intent routing, priority triage, sentiment)."
+                "Calcula probabilidades calibradas entre opções discretas, como intenção, prioridade e sentimento."
               ],
               [
                 "score",
-                "Quantitative / Числовой",
+                "Numérico",
                 "score: float, confidence: float",
-                "Computes a numerical score within a defined rubric range (e.g. risk score 0.0-1.0, quality rating 1-5)."
+                "Calcula uma pontuação em uma faixa definida, como risco 0.0-1.0 ou qualidade 1-5."
               ],
               [
                 "noul",
-                "Binary / Булево",
+                "Booleano",
                 "value: bool, confidence: float",
-                "Evaluates a strict boolean assertion or safety guardrail condition with associated confidence."
+                "Avalia uma afirmação booleana ou condição de segurança com sua confiança."
               ]
             ]
           }
@@ -469,7 +469,7 @@ export const pt: DocContent = {
         {
           "title": "Especificação da API REST (POST /v1/systemone)",
           "code": {
-            "title": "System One Decision Request",
+            "title": "Requisição de decisão System One",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
           }
@@ -494,7 +494,7 @@ export const pt: DocContent = {
           ]
         }
       ],
-      "badge": "⚡ System One Decisions",
+      "badge": "⚡ Decisões System One",
       "highlights": [
         "Motor de decisões System One: Classificação instantânea e avaliação por rubricas com probabilidades calibradas",
         "3 primitivas de decisão: Choice (distribuição categórica), Score (métrica quantitativa) e Noul (afirmação binária)",
@@ -513,82 +513,82 @@ export const pt: DocContent = {
           "title": "Matriz de Recursos dos Provedores",
           "table": {
             "headers": [
-              "Provider",
+              "Provedor",
               "ID",
-              "Default Base URL",
-              "Keyless",
-              "Streaming"
+              "URL base padrão",
+              "Sem chave",
+              "Transmissão contínua"
             ],
             "rows": [
               [
                 "OpenAI",
                 "openai",
                 "https://api.openai.com/v1",
-                "No",
-                "Yes (SSE)"
+                "Não",
+                "Sim (SSE)"
               ],
               [
                 "Google Gemini",
                 "gemini",
                 "https://generativelanguage.googleapis.com",
-                "No",
-                "Yes (SSE)"
+                "Não",
+                "Sim (SSE)"
               ],
               [
                 "Anthropic",
                 "anthropic",
                 "https://api.anthropic.com/v1",
-                "No",
-                "Yes (SSE)"
+                "Não",
+                "Sim (SSE)"
               ],
               [
                 "Groq",
                 "groq",
                 "https://api.groq.com/openai/v1",
-                "No",
-                "Yes (SSE)"
+                "Não",
+                "Sim (SSE)"
               ],
               [
-                "Ollama (Local)",
+                "Ollama (local)",
                 "ollama",
                 "http://localhost:11434",
-                "Yes",
-                "Yes (SSE/NDJSON)"
+                "Sim",
+                "Sim (SSE/NDJSON)"
               ],
               [
                 "DeepSeek",
                 "deepseek",
                 "https://api.deepseek.com",
-                "No",
-                "Yes (SSE)"
+                "Não",
+                "Sim (SSE)"
               ],
               [
                 "Cerebras",
                 "cerebras",
                 "https://api.cerebras.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "Não",
+                "Sim (SSE)"
               ],
               [
                 "OpenRouter",
                 "openrouter",
                 "https://openrouter.ai/api/v1",
-                "No",
-                "Yes (SSE)"
+                "Não",
+                "Sim (SSE)"
               ],
               [
                 "Mistral AI",
                 "mistral",
                 "https://api.mistral.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "Não",
+                "Sim (SSE)"
               ],
               [
                 "xAI (Grok)",
                 "xai",
                 "https://api.x.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "Não",
+                "Sim (SSE)"
               ]
             ]
           }
@@ -596,13 +596,13 @@ export const pt: DocContent = {
         {
           "title": "Configurando Ollama Local em Modo Keyless",
           "code": {
-            "title": "Add Ollama via API or UI",
+            "title": "Adicionar Ollama pela API ou interface",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -d '{\n    \"provider\": \"ollama\",\n    \"name\": \"Local Workstation Ollama\",\n    \"api_key\": \"keyless\",\n    \"base_url\": \"http://127.0.0.1:11434\",\n    \"is_active\": true\n  }'"
           }
         }
       ],
-      "badge": "Multi-Provider",
+      "badge": "Vários provedores",
       "highlights": [
         "Suporte total a OpenAI, Anthropic, Gemini, Groq, DeepSeek, Cerebras, Mistral, xAI, OpenRouter",
         "Modo Keyless: conecte o Ollama local (http://localhost:11434) sem necessidade de chaves falsas",
@@ -619,13 +619,13 @@ export const pt: DocContent = {
         {
           "title": "Disparando Verificação de Integridade",
           "code": {
-            "title": "Health Check Endpoint",
+            "title": "Endpoint de verificação de saúde",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials/cred_abc123/health-check \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\"\n\n# Response:\n# {\n#   \"status\": \"healthy\",\n#   \"latency_ms\": 142.5,\n#   \"checked_at\": \"2026-09-13T14:15:00Z\"\n# }"
           }
         }
       ],
-      "badge": "Encrypted Vault",
+      "badge": "Cofre criptografado",
       "highlights": [
         "Criptografia simétrica AES-128-CBC Fernet: chaves criptografadas antes da gravação",
         "Mascaramento de chaves: os segredos nunca são exibidos na interface (ex: sk-ant...7a9f)",
@@ -643,47 +643,47 @@ export const pt: DocContent = {
           "title": "Parâmetros da Chave do Cliente",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Default",
-              "Description"
+              "Campo",
+              "Tipo",
+              "Padrão",
+              "Descrição"
             ],
             "rows": [
               [
                 "name",
                 "string",
-                "Required",
-                "Human-readable label for the client or application"
+                "Obrigatório",
+                "Rótulo legível do cliente ou aplicativo"
               ],
               [
                 "rate_limit_rpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum allowed HTTP requests per 60-second window"
+                "null (sem limite)",
+                "Máximo de requisições HTTP por janela de 60 segundos"
               ],
               [
                 "rate_limit_tpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum total tokens allowed per 60-second window"
+                "null (sem limite)",
+                "Total máximo de tokens por janela de 60 segundos"
               ],
               [
                 "allowed_models",
                 "string[]",
-                "null (all models)",
-                "Array of model slugs permitted for inference"
+                "null (todos os modelos)",
+                "Lista de identificadores de modelos permitidos para inferência"
               ],
               [
                 "expires_at",
-                "ISO string",
-                "null (never)",
-                "UTC timestamp after which requests return HTTP 401"
+                "String ISO",
+                "null (nunca)",
+                "Data UTC após a qual as requisições retornam HTTP 401"
               ]
             ]
           }
         }
       ],
-      "badge": "Access Governance",
+      "badge": "Gestão de acesso",
       "highlights": [
         "Hash unidirecional SHA-256: chaves secretas nunca são salvas em texto simples no banco",
         "Limitação de taxa: controle granular de requisições por minuto (RPM) e tokens por minuto (TPM)",
@@ -700,13 +700,13 @@ export const pt: DocContent = {
         {
           "title": "Exemplos de Formato de Proxy",
           "code": {
-            "title": "Supported Proxy URI Formats",
+            "title": "Formatos URI de proxy suportados",
             "lang": "bash",
             "content": "# Standard HTTP proxy:\nhttp://proxy.corporate.internal:8080\n\n# Authenticated HTTP proxy:\nhttp://username:<PROXY_PASSWORD>@us-east.proxy-vendor.com:3128\n\n# Authenticated SOCKS5 proxy:\nsocks5://proxyuser:<PROXY_PASSWORD>@sg-node.vpn-provider.net:1080"
           }
         }
       ],
-      "badge": "Egress & Geo",
+      "badge": "Tráfego de saída e geografia",
       "highlights": [
         "Suporte completo a protocolos: HTTP, HTTPS e SOCKS5 (socks5://user:pass@host:port)",
         "Tags de país: atribua códigos ISO (US, DE, SG, JP) para cumprir requisitos regionais",
@@ -723,13 +723,13 @@ export const pt: DocContent = {
         {
           "title": "Exportando Backup via API",
           "code": {
-            "title": "Encrypted Backup Endpoint",
+            "title": "Endpoint de backup criptografado",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/system/backup \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\": \"<BACKUP_PASSPHRASE>\"}' \\\n  -o router_backup_2026-09-13.enc"
           }
         }
       ],
-      "badge": "Disaster Recovery",
+      "badge": "Recuperação de desastres",
       "highlights": [
         "Derivação de chaves PBKDF2 HMAC-SHA256 com salt aleatório e autenticação AES-256-GCM",
         "Snapshot completo: modelos, credenciais, perfis de rota, júris de fusão, proxies e chaves API",
@@ -747,66 +747,66 @@ export const pt: DocContent = {
           "title": "Esquema da Entrada de Log",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Description"
+              "Campo",
+              "Tipo",
+              "Descrição"
             ],
             "rows": [
               [
                 "id",
                 "string (UUID)",
-                "Unique identifier for the inference request transaction"
+                "Identificador único da requisição de inferência"
               ],
               [
                 "timestamp",
                 "ISO 8601",
-                "UTC start time when client request was received"
+                "Hora UTC do recebimento da requisição"
               ],
               [
                 "client_key_id",
                 "string",
-                "ID of the authorizing client API key (or 'master' / 'anon')"
+                "ID da chave API autorizadora, ou 'master' / 'anon'"
               ],
               [
                 "model_requested",
                 "string",
-                "Raw model parameter received in the client payload"
+                "Parâmetro model original recebido do cliente"
               ],
               [
                 "model_resolved",
                 "string",
-                "Canonical model slug and provider that fulfilled the request"
+                "Identificador canônico do modelo e provedor que atendeu à requisição"
               ],
               [
                 "status_code",
                 "integer",
-                "Final HTTP response status returned to client (e.g. 200, 429, 502)"
+                "Status HTTP final retornado ao cliente, como 200, 429, 502"
               ],
               [
                 "latency_ms",
                 "float",
-                "Total end-to-end response duration in milliseconds"
+                "Duração total da resposta em milissegundos"
               ],
               [
                 "prompt_tokens",
                 "integer",
-                "Token count of input messages"
+                "Número de tokens das mensagens de entrada"
               ],
               [
                 "completion_tokens",
                 "integer",
-                "Token count of generated response (including reasoning)"
+                "Tokens da resposta, incluindo raciocínio"
               ],
               [
                 "cost_usd",
                 "float",
-                "Calculated monetary cost based on upstream token tariffs"
+                "Custo calculado conforme as tarifas de tokens do provedor"
               ]
             ]
           }
         }
       ],
-      "badge": "Observability",
+      "badge": "Observabilidade",
       "highlights": [
         "Contabilidade tripla de tokens: rastreamento independente de prompt, completion e raciocínio",
         "Inspetor Waterfall: detalhamento visual passo a passo de cada salto, timeout e tentativa de fallback",
@@ -824,36 +824,36 @@ export const pt: DocContent = {
           "title": "Ciclo de Vida do FSM",
           "table": {
             "headers": [
-              "Transition",
-              "Condition",
-              "Action Taken"
+              "Transição",
+              "Condição",
+              "Ação realizada"
             ],
             "rows": [
               [
                 "CLOSED -> OPEN",
-                "5 consecutive failures (5xx / Timeout)",
-                "Trip circuit breaker; mark credential unavailable; start 30s timer"
+                "5 falhas consecutivas (5xx / tempo limite)",
+                "Abrir o circuito, marcar a credencial indisponível e iniciar espera de 30 s"
               ],
               [
                 "OPEN -> HALF-OPEN",
-                "Cooldown timer (30s) expires",
-                "Allow 1 probe request through to verify upstream availability"
+                "Termina a espera de 30 s",
+                "Permitir uma requisição de teste para verificar o provedor"
               ],
               [
                 "HALF-OPEN -> CLOSED",
-                "Probe succeeds with HTTP 200",
-                "Reset failure count to 0; restore credential to active rotation pool"
+                "Teste bem-sucedido com HTTP 200",
+                "Zerar falhas e devolver a credencial ao conjunto ativo"
               ],
               [
                 "HALF-OPEN -> OPEN",
-                "Probe fails or times out",
-                "Restart 30s cooldown timer; keep credential isolated"
+                "O teste falha ou excede o tempo",
+                "Reiniciar a espera de 30 s e manter a credencial isolada"
               ]
             ]
           }
         }
       ],
-      "badge": "Resilience Engine",
+      "badge": "Motor de resiliência",
       "highlights": [
         "3 estados operacionais: CLOSED (saudável), OPEN (isolado, tráfego desviado), HALF-OPEN (testando recuperação)",
         "Condição de disparo: ativa-se após 5 erros 5xx consecutivos ou tempos limite de rede",
@@ -871,89 +871,89 @@ export const pt: DocContent = {
           "title": "Tabela de Endpoints Públicos e Administrativos",
           "table": {
             "headers": [
-              "Method",
-              "Path",
-              "Auth Scheme",
-              "Purpose"
+              "Método",
+              "Caminho",
+              "Esquema de autenticação",
+              "Finalidade"
             ],
             "rows": [
               [
                 "POST",
                 "/v1/chat/completions",
                 "Bearer sk-router-...",
-                "OpenAI-compatible text & vision chat completion (streaming supported)"
+                "Chat de texto e visão compatível com OpenAI, com streaming"
               ],
               [
                 "POST",
                 "/v1/systemone",
                 "Bearer sk-router-...",
-                "Jev System One decision engine: evaluate state against discrete criteria (choice, score, noul)"
+                "Motor Jev System One: avalia estados com critérios discretos (choice, score, noul)"
               ],
               [
                 "POST",
                 "/v1/decisions",
                 "Bearer sk-router-...",
-                "Alias for /v1/systemone decision evaluation endpoint"
+                "Alias do endpoint de avaliação /v1/systemone"
               ],
               [
                 "GET",
                 "/v1/models",
                 "Bearer sk-router-...",
-                "List all active models, aliases, fallback routes, and fusion juries"
+                "Lista modelos ativos, aliases, rotas alternativas e júris de fusão"
               ],
               [
                 "GET",
                 "/api/tags",
-                "Optional / None",
-                "Ollama protocol: enumerate locally installed and routed models"
+                "Opcional / nenhuma",
+                "Protocolo Ollama: lista modelos locais e roteados"
               ],
               [
                 "POST",
                 "/api/show",
-                "Optional / None",
-                "Ollama protocol: inspect model architecture, parameters, and license"
+                "Opcional / nenhuma",
+                "Protocolo Ollama: inspeciona arquitetura, parâmetros e licença"
               ],
               [
                 "GET",
                 "/api/version",
-                "None",
-                "Ollama protocol: returns Ollama compatibility version tag"
+                "Nenhum",
+                "Protocolo Ollama: retorna a tag de versão compatível"
               ],
               [
                 "GET",
                 "/api/v1/credentials",
-                "Admin Session / Token",
-                "List encrypted upstream provider credentials with health metrics"
+                "Sessão de administrador / token",
+                "Lista credenciais criptografadas dos provedores com métricas de saúde"
               ],
               [
                 "POST",
                 "/api/v1/routes",
-                "Admin Session / Token",
-                "Create or update Priority Fallback route policies"
+                "Sessão de administrador / token",
+                "Cria ou atualiza políticas de rotas alternativas priorizadas"
               ],
               [
                 "POST",
                 "/api/v1/fusion",
-                "Admin Session / Token",
-                "Create or update Model Fusion jury configurations"
+                "Sessão de administrador / token",
+                "Cria ou atualiza configurações de júris de fusão"
               ],
               [
                 "GET",
                 "/api/v1/system/stats",
-                "Admin Session / Token",
-                "Retrieve real-time token volume, latency distributions, and costs"
+                "Sessão de administrador / token",
+                "Obtém volume de tokens, distribuição de latência e custos em tempo real"
               ],
               [
                 "POST",
                 "/api/v1/system/backup",
-                "Admin Session / Token",
-                "Generate encrypted passphrase-protected JSON backup archive"
+                "Sessão de administrador / token",
+                "Gera um arquivo JSON de backup criptografado e protegido por frase secreta"
               ]
             ]
           }
         }
       ],
-      "badge": "REST Reference",
+      "badge": "Referência REST",
       "highlights": [
         "Entrada OpenAI: /v1/chat/completions, /v1/models (compatibilidade direta com qualquer SDK)",
         "Decisões Jev System One: /v1/systemone, /v1/decisions (avaliação discreta e probabilidades calibradas)",
@@ -973,64 +973,64 @@ export const pt: DocContent = {
           "table": {
             "headers": [
               "Status",
-              "Error Name",
-              "Likely Cause",
-              "Resolution"
+              "Nome do erro",
+              "Causa provável",
+              "Solução"
             ],
             "rows": [
               [
                 "400",
-                "Bad Request",
-                "Malformed JSON body or invalid parameter type",
-                "Verify JSON syntax and data types against API specification"
+                "Requisição inválida",
+                "Corpo JSON malformado ou tipo de parâmetro inválido",
+                "Verifique a sintaxe JSON e os tipos conforme a especificação da API"
               ],
               [
                 "401",
-                "Unauthorized",
-                "Missing or invalid Bearer sk-router-... API key",
-                "Generate a valid client API key in Admin UI and pass in Authorization header"
+                "Não autenticado",
+                "Chave API Bearer sk-router-... ausente ou inválida",
+                "Gere uma chave API válida na interface administrativa e envie no cabeçalho Authorization"
               ],
               [
                 "403",
-                "Forbidden",
-                "Client key exists but requested model is not whitelisted",
-                "Add the requested model to allowed_models in client key settings"
+                "Acesso proibido",
+                "A chave existe, mas o modelo solicitado não é permitido",
+                "Adicione o modelo a allowed_models nas configurações da chave cliente"
               ],
               [
                 "404",
-                "Not Found",
-                "Requested model slug does not exist in router database",
-                "Check /v1/models or create a model mapping / fallback route in router"
+                "Não encontrado",
+                "O identificador do modelo não existe no banco do roteador",
+                "Verifique /v1/models ou crie um mapeamento de modelo ou rota alternativa"
               ],
               [
                 "422",
-                "Unprocessable Entity",
-                "Pydantic validation failed on payload fields",
-                "Inspect error response details to locate offending field and type mismatch"
+                "Dados não processáveis",
+                "A validação Pydantic dos campos falhou",
+                "Veja os detalhes do erro para identificar o campo e o tipo incorretos"
               ],
               [
                 "429",
-                "Rate Limit Exceeded",
-                "Client exceeded configured RPM or TPM quota, or upstream 429",
-                "Reduce request concurrency or increase RPM/TPM thresholds in client key settings"
+                "Limite de requisições excedido",
+                "O cliente excedeu a cota RPM ou TPM, ou o provedor retornou 429",
+                "Reduza as requisições simultâneas ou aumente os limites RPM/TPM da chave"
               ],
               [
                 "502",
-                "Bad Gateway",
-                "All upstream provider candidates failed or returned errors",
-                "Verify upstream API keys, network connectivity, and proxy settings in router"
+                "Erro de gateway",
+                "Todos os provedores candidatos falharam ou retornaram erros",
+                "Verifique as chaves API, a rede e as configurações de proxy do roteador"
               ],
               [
                 "504",
-                "Gateway Timeout",
-                "Upstream provider took longer than timeout threshold",
-                "Increase model timeout limit or configure fallback route to faster provider (Groq/Cerebras)"
+                "Tempo limite do gateway excedido",
+                "O provedor excedeu o tempo limite",
+                "Aumente o tempo limite ou configure uma rota alternativa para um provedor mais rápido (Groq/Cerebras)"
               ]
             ]
           }
         }
       ],
-      "badge": "Troubleshooting",
+      "badge": "Solução de problemas",
       "highlights": [
         "Esquema de erro padrão OpenAI: {\"error\": {\"message\": \"...\", \"type\": \"...\", \"code\": \"...\"}}",
         "Distinção clara: diferencia erros do cliente (4xx) de falhas nos provedores upstream (502/504)",
@@ -1048,59 +1048,59 @@ export const pt: DocContent = {
           "title": "Principais Variáveis de Ambiente",
           "table": {
             "headers": [
-              "Variable",
-              "Default",
-              "Required",
-              "Description"
+              "Variável",
+              "Padrão",
+              "Obrigatório",
+              "Descrição"
             ],
             "rows": [
               [
                 "ROUTER_MASTER_KEY",
-                "(generated on first run)",
-                "Recommended",
-                "32-byte Base64 key for Fernet symmetric encryption of all API secrets"
+                "(gerada na primeira execução)",
+                "Recomendado",
+                "Chave Base64 de 32 bytes para criptografar todos os segredos API com Fernet"
               ],
               [
                 "DATABASE_URL",
                 "sqlite+aiosqlite:///./router.db",
-                "No",
-                "Async SQLAlchemy connection string (e.g. postgresql+asyncpg://user:pass@host/db)"
+                "Não",
+                "String de conexão assíncrona SQLAlchemy, como postgresql+asyncpg://user:pass@host/db"
               ],
               [
                 "ROUTER_HOST",
                 "0.0.0.0",
-                "No",
-                "Network interface IP to bind the HTTP server listener"
+                "Não",
+                "IP da interface onde o servidor HTTP escuta"
               ],
               [
                 "ROUTER_PORT",
                 "8000",
-                "No",
-                "TCP port on which the router receives inference and admin traffic"
+                "Não",
+                "Porta TCP para tráfego de inferência e administração"
               ],
               [
                 "LOG_LEVEL",
                 "INFO",
-                "No",
-                "Logging verbosity: DEBUG, INFO, WARNING, ERROR, CRITICAL"
+                "Não",
+                "Nível de registro: DEBUG, INFO, WARNING, ERROR, CRITICAL"
               ],
               [
                 "DEFAULT_TIMEOUT",
                 "60.0",
-                "No",
-                "Default timeout in seconds for upstream provider requests before fallback"
+                "Não",
+                "Espera padrão em segundos antes de usar outro provedor"
               ],
               [
                 "CORS_ORIGINS",
                 "*",
-                "No",
-                "Allowed origins for Cross-Origin Resource Sharing headers"
+                "Não",
+                "Origens permitidas para cabeçalhos CORS"
               ],
               [
                 "OLLAMA_BASE_URL",
                 "http://localhost:11434",
-                "No",
-                "Target host URL for discovering and routing to local Ollama models"
+                "Não",
+                "URL do host para descobrir e rotear modelos Ollama locais"
               ]
             ]
           }
@@ -1114,7 +1114,7 @@ export const pt: DocContent = {
           }
         }
       ],
-      "badge": "Deployment",
+      "badge": "Implantação",
       "highlights": [
         "ROUTER_MASTER_KEY: Chave base64 de 32 bytes crítica para criptografar credenciais em repouso",
         "DATABASE_URL: Mude do SQLite padrão para PostgreSQL para alta concorrência",

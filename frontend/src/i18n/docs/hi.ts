@@ -22,46 +22,46 @@ export const hi: DocContent = {
           "title": "रूटिंग मोड की तुलना",
           "table": {
             "headers": [
-              "Mode / Мод",
-              "Slug Prefix",
-              "Target / Цель",
-              "Strategy / Стратегия",
-              "Latency / Задержка"
+              "मोड",
+              "स्लग उपसर्ग",
+              "लक्ष्य",
+              "रणनीति",
+              "विलंबता"
             ],
             "rows": [
               [
-                "Direct Routing",
-                "none or provider/",
-                "Single Provider Model",
-                "Round-robin across healthy credentials",
-                "Lowest (single hop)"
+                "प्रत्यक्ष रूटिंग",
+                "बिना उपसर्ग या provider/",
+                "एक प्रदाता का मॉडल",
+                "वैध क्रेडेंशियल में क्रमिक चक्र",
+                "न्यूनतम (एक चरण)"
               ],
               [
-                "Priority Fallback",
+                "प्राथमिकता फ़ॉलबैक",
                 "route/*",
-                "Ordered Chain of Models/Profiles",
-                "Sequential try-next on 429 / 5xx error",
-                "Fast on 1st, robust on failure"
+                "मॉडल और प्रोफ़ाइल की क्रमबद्ध शृंखला",
+                "429 / 5xx पर क्रम से अगला विकल्प आज़माता है",
+                "पहले प्रयास में तेज़, विफलता पर मज़बूत"
               ],
               [
-                "Model Fusion",
+                "मॉडल फ़्यूज़न",
                 "fusion/*",
-                "Multi-Model Ensemble + Judge",
-                "Parallel execution with consensus synthesis",
-                "Higher (multi-model + judge deliberation)"
+                "मॉडल समूह और निर्णायक",
+                "समानांतर निष्पादन और सहमति संयोजन",
+                "अधिक (कई मॉडल और निर्णायक तर्क)"
               ],
               [
                 "Jev System One",
                 "direct, /v1/systemone, jev/*",
-                "Discrete Decision Primitives",
-                "Fast rubric & choice evaluation with calibrated probabilities",
-                "Ultra-low / Instant"
+                "असतत निर्णय मूलतत्व",
+                "अंशांकित संभावनाओं के साथ मानदंडों और विकल्पों का तेज़ मूल्यांकन",
+                "अत्यंत कम / तत्काल"
               ]
             ]
           }
         }
       ],
-      "badge": "Core Architecture",
+      "badge": "मुख्य संरचना",
       "highlights": [
         "4 रूटिंग इंजन: डायरेक्ट, प्रायोरिटी फॉलबैक (नेस्टेड), मॉडल फ्यूजन और जेव (Jev) सिस्टम वन डिसीजन",
         "ओपनएआई एपीआई (/v1/chat/completions) और ओलामा (/api/tags) के साथ पूर्ण कम्पैटिबिलिटी",
@@ -78,7 +78,7 @@ export const hi: DocContent = {
         {
           "title": "1. cURL क्विकस्टार्ट",
           "code": {
-            "title": "cURL Chat Completion",
+            "title": "cURL से चैट उत्तर",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
           }
@@ -86,7 +86,7 @@ export const hi: DocContent = {
         {
           "title": "2. पायथन ओपनएआई एसडीके",
           "code": {
-            "title": "Python Client (Streaming)",
+            "title": "Python क्लाइंट (स्ट्रीमिंग)",
             "lang": "python",
             "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"http://localhost:8000/v1\",\n    api_key=\"sk-router-YOUR_KEY\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
           }
@@ -94,13 +94,13 @@ export const hi: DocContent = {
         {
           "title": "3. Node.js / TypeScript",
           "code": {
-            "title": "TypeScript OpenAI Client",
+            "title": "TypeScript में OpenAI क्लाइंट",
             "lang": "typescript",
             "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"http://localhost:8000/v1\",\n  apiKey: \"sk-router-YOUR_KEY\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
           }
         }
       ],
-      "badge": "2-Minute Setup"
+      "badge": "2 मिनट में सेटअप"
     },
     {
       "id": "models",
@@ -112,30 +112,30 @@ export const hi: DocContent = {
           "title": "एड्रेसिंग पदानुक्रम",
           "table": {
             "headers": [
-              "Addressing Type / Тип",
-              "Example Request / Пример",
-              "Routing Behavior / Поведение"
+              "पता प्रकार",
+              "अनुरोध उदाहरण",
+              "रूटिंग व्यवहार"
             ],
             "rows": [
               [
-                "Canonical Slug",
+                "मानक स्लग",
                 "gemini-2.5-flash",
-                "Resolves to highest priority provider with healthy credentials"
+                "वैध क्रेडेंशियल वाला सर्वोच्च प्राथमिकता प्रदाता चुनता है"
               ],
               [
-                "Provider-Qualified",
+                "प्रदाता सहित",
                 "openrouter/meta-llama/llama-3.3-70b",
-                "Forces execution strictly via specified upstream provider"
+                "केवल निर्दिष्ट प्रदाता से निष्पादन कराता है"
               ],
               [
-                "Route Profile",
+                "रूट प्रोफ़ाइल",
                 "route/coding-fallback",
-                "Executes multi-tier priority fallback chain on 429/5xx errors"
+                "429/5xx त्रुटियों पर बहुस्तरीय प्राथमिकता फ़ॉलबैक चलाता है"
               ],
               [
-                "Fusion Profile",
+                "फ़्यूज़न प्रोफ़ाइल",
                 "fusion/code-jury",
-                "Parallel multi-model execution synthesized by a Judge LLM"
+                "कई मॉडल समानांतर चलते हैं और निर्णायक मॉडल उत्तर संयोजित करता है"
               ]
             ]
           }
@@ -152,7 +152,7 @@ export const hi: DocContent = {
           ]
         }
       ],
-      "badge": "Addressing"
+      "badge": "पता निर्धारण"
     },
     {
       "id": "ollama",
@@ -163,7 +163,7 @@ export const hi: DocContent = {
         {
           "title": "ओलामा सीएलआई इंटीग्रेशन",
           "code": {
-            "title": "Bash / Terminal",
+            "title": "Bash / टर्मिनल",
             "lang": "bash",
             "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST=http://localhost:8000\n\n# View all registered models, route profiles, and fusion profiles\nollama list\n\n# Execute queries directly through the OpenAI-compatible gateway\nollama run gemini-2.5-flash \"Write a Fibonacci function in Go\" "
           }
@@ -172,31 +172,31 @@ export const hi: DocContent = {
           "title": "समर्थित ओलामा एंडपॉइंट्स",
           "table": {
             "headers": [
-              "Endpoint / Эндпоинт",
-              "Method / Метод",
-              "Description / Описание"
+              "एंडपॉइंट",
+              "विधि",
+              "विवरण"
             ],
             "rows": [
               [
                 "/api/tags",
                 "GET",
-                "Returns list of all active models and route profiles formatted as Ollama tags"
+                "सभी सक्रिय मॉडल और रूट प्रोफ़ाइल Ollama टैग प्रारूप में लौटाता है"
               ],
               [
                 "/api/show",
                 "POST",
-                "Returns detailed model parameters, template info, and context length"
+                "मॉडल के विस्तृत पैरामीटर, टेम्पलेट जानकारी और संदर्भ लंबाई लौटाता है"
               ],
               [
                 "/api/version",
                 "GET",
-                "Returns gateway compatibility version info"
+                "गेटवे की संगतता संस्करण जानकारी लौटाता है"
               ]
             ]
           }
         }
       ],
-      "badge": "Drop-in Ollama"
+      "badge": "सीधी Ollama संगतता"
     },
     {
       "id": "intelligence-ratings",
@@ -208,36 +208,36 @@ export const hi: DocContent = {
           "title": "बेंचमार्क मेट्रिक्स",
           "table": {
             "headers": [
-              "Metric / Показатель",
-              "Range / Диапазон",
-              "Description / Значение"
+              "मेट्रिक",
+              "सीमा",
+              "अर्थ"
             ],
             "rows": [
               [
-                "Quality Index",
+                "गुणवत्ता सूचकांक",
                 "0 — 100",
-                "Composite intelligence index based on coding, math, reasoning, and instruction following"
+                "कोडिंग, गणित, तर्क और निर्देश पालन पर आधारित संयुक्त बुद्धिमत्ता सूचकांक"
               ],
               [
-                "Output Speed",
+                "आउटपुट गति",
                 "10 — 300+ tok/s",
-                "Median streaming completion velocity measured on real workloads"
+                "वास्तविक कार्यभार पर मापी गई स्ट्रीमिंग गति का मध्यक"
               ],
               [
-                "Context Window",
-                "4K — 2M+ tokens",
-                "Maximum active input context supported by the model architecture"
+                "संदर्भ विंडो",
+                "4K — 2M+ टोकन",
+                "मॉडल संरचना द्वारा समर्थित अधिकतम इनपुट संदर्भ"
               ],
               [
-                "Pricing (1M tokens)",
+                "प्रति दस लाख टोकन मूल्य",
                 "$0.05 — $60.00",
-                "Estimated blended cost per million prompt and completion tokens"
+                "प्रति दस लाख इनपुट और आउटपुट टोकन की अनुमानित संयुक्त लागत"
               ]
             ]
           }
         }
       ],
-      "badge": "Benchmarks"
+      "badge": "बेंचमार्क"
     },
     {
       "id": "model-limits",
@@ -249,29 +249,29 @@ export const hi: DocContent = {
           "title": "डुअल-लेयर लिमिट एनफोर्समेंट",
           "table": {
             "headers": [
-              "Layer / Уровень",
-              "Target / Объект",
-              "Configurable Parameters",
-              "Behavior on Limit"
+              "स्तर",
+              "लक्षित वस्तु",
+              "कॉन्फ़िगर करने योग्य पैरामीटर",
+              "सीमा पर व्यवहार"
             ],
             "rows": [
               [
-                "Upstream Layer",
-                "Provider Credential",
-                "RPM limit, TPM limit, max concurrency",
-                "Skips busy key, routes to next available healthy key"
+                "प्रदाता स्तर",
+                "प्रदाता क्रेडेंशियल",
+                "RPM सीमा, TPM सीमा, अधिकतम समवर्ती अनुरोध",
+                "व्यस्त कुंजी छोड़कर अगली उपलब्ध स्वस्थ कुंजी चुनता है"
               ],
               [
-                "Client Router Layer",
-                "Router API Key",
-                "RPM, TPM, total requests quota, expiration",
-                "Returns HTTP 429 Too Many Requests to client app"
+                "क्लाइंट राउटर स्तर",
+                "राउटर API कुंजी",
+                "RPM, TPM, कुल अनुरोध कोटा, समाप्ति",
+                "क्लाइंट ऐप को HTTP 429 (बहुत अधिक अनुरोध) लौटाता है"
               ]
             ]
           }
         }
       ],
-      "badge": "Quotas & RPM"
+      "badge": "कोटा और RPM"
     },
     {
       "id": "thinking-cot",
@@ -282,7 +282,7 @@ export const hi: DocContent = {
         {
           "title": "रीजनिंग पैरामीटर का उदाहरण",
           "code": {
-            "title": "cURL Reasoning Request",
+            "title": "cURL से तर्क अनुरोध",
             "lang": "bash",
             "content": "# Send standard reasoning_effort to any provider\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
           }
@@ -291,7 +291,7 @@ export const hi: DocContent = {
           "title": "प्रोवाइडर ट्रांसलेशन मैट्रिक्स",
           "table": {
             "headers": [
-              "Standard Parameter",
+              "मानक पैरामीटर",
               "Anthropic Claude",
               "Google Gemini",
               "Groq / DeepSeek"
@@ -325,7 +325,7 @@ export const hi: DocContent = {
           }
         }
       ],
-      "badge": "Reasoning Effort"
+      "badge": "तर्क प्रयास"
     },
     {
       "id": "direct-routing",
@@ -336,13 +336,13 @@ export const hi: DocContent = {
         {
           "title": "डायरेक्ट रूटिंग कोड उदाहरण",
           "code": {
-            "title": "Direct Routing Requests",
+            "title": "प्रत्यक्ष रूटिंग अनुरोध",
             "lang": "bash",
             "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
           }
         }
       ],
-      "badge": "Low Latency"
+      "badge": "कम विलंबता"
     },
     {
       "id": "priority-fallback",
@@ -354,36 +354,36 @@ export const hi: DocContent = {
           "title": "फॉलबैक कार्यप्रणाली",
           "table": {
             "headers": [
-              "Feature / Возможность",
-              "Configuration / Настройка",
-              "Benefit / Преимущество"
+              "सुविधा",
+              "कॉन्फ़िगरेशन",
+              "लाभ"
             ],
             "rows": [
               [
-                "Candidate Sequence",
-                "Ordered list (Candidate 1 -> 2 -> 3)",
-                "Ensures primary low-cost models are tried first before expensive fallbacks"
+                "विकल्प क्रम",
+                "क्रमबद्ध सूची (विकल्प 1 -> 2 -> 3)",
+                "महँगे विकल्पों से पहले सस्ते मुख्य मॉडल आज़माता है"
               ],
               [
-                "Nested Profiles",
+                "नेस्टेड प्रोफ़ाइल",
                 "candidate_type: 'profile'",
-                "Allows sharing base queues (e.g. embed route/standard inside route/premium)"
+                "मूल कतार साझा करता है, जैसे route/premium में route/standard"
               ],
               [
-                "Credential Groups",
+                "क्रेडेंशियल समूह",
                 "credential_group: 'folder_name' or 'all'",
-                "Restricts fallback candidate to team keys or enables full provider pool"
+                "फ़ॉलबैक को टीम कुंजियों तक सीमित करता है या पूरा प्रदाता पूल चुनता है"
               ],
               [
-                "Overrides",
+                "ओवरराइड",
                 "temperature, context_length, reasoning",
-                "Fine-tunes behavior per fallback step independently of request"
+                "अनुरोध से स्वतंत्र हर फ़ॉलबैक चरण का व्यवहार समायोजित करता है"
               ]
             ]
           }
         }
       ],
-      "badge": "Nested Chains"
+      "badge": "नेस्टेड शृंखलाएँ"
     },
     {
       "id": "fusion",
@@ -394,7 +394,7 @@ export const hi: DocContent = {
         {
           "title": "स्ट्रीमिंग डेलिबरेशन का उदाहरण",
           "code": {
-            "title": "SSE Fusion Stream",
+            "title": "SSE फ़्यूज़न स्ट्रीम",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
           }
@@ -403,31 +403,31 @@ export const hi: DocContent = {
           "title": "जज कार्य रणनीतियाँ",
           "table": {
             "headers": [
-              "Strategy / Стратегия",
+              "रणनीति",
               "ID",
-              "Operation / Принцип работы"
+              "कार्यप्रणाली"
             ],
             "rows": [
               [
-                "Best-of-N",
+                "N में सर्वश्रेष्ठ",
                 "best_of_n",
-                "Compares all candidate drafts and selects the highest scoring complete response"
+                "सभी मसौदे की तुलना कर सर्वोच्च अंक वाला पूरा उत्तर चुनता है"
               ],
               [
-                "Consensus",
+                "सहमति",
                 "consensus",
-                "Synthesizes a unified response combining best points and resolving discrepancies"
+                "श्रेष्ठ बिंदुओं को जोड़कर और मतभेद सुलझाकर एक उत्तर बनाता है"
               ],
               [
-                "Critique & Rewrite",
+                "समीक्षा और पुनर्लेखन",
                 "critique_and_rewrite",
-                "Critiques weaknesses in each draft and writes a superior comprehensive answer"
+                "हर मसौदे की कमियाँ जाँचकर बेहतर विस्तृत उत्तर लिखता है"
               ]
             ]
           }
         }
       ],
-      "badge": "AI Ensembles"
+      "badge": "AI समूह"
     },
     {
       "id": "jev-systemone",
@@ -439,29 +439,29 @@ export const hi: DocContent = {
           "title": "निर्णय प्रिमिटिव और मूल्यांकन रूब्रिक्स",
           "table": {
             "headers": [
-              "Primitive / Примитив",
-              "Type / Тип",
-              "Output Structure",
-              "Description & Usage / Назначение"
+              "मूलतत्व",
+              "प्रकार",
+              "आउटपुट संरचना",
+              "विवरण और उपयोग"
             ],
             "rows": [
               [
                 "choice",
-                "Categorical / Категориальный",
+                "श्रेणीबद्ध",
                 "probabilities: {option: float}, choice: string",
-                "Calculates calibrated probability distribution across discrete options (e.g. intent routing, priority triage, sentiment)."
+                "मंशा, प्राथमिकता और भावना जैसे अलग विकल्पों की अंशांकित संभावनाएँ निकालता है।"
               ],
               [
                 "score",
-                "Quantitative / Числовой",
+                "संख्यात्मक",
                 "score: float, confidence: float",
-                "Computes a numerical score within a defined rubric range (e.g. risk score 0.0-1.0, quality rating 1-5)."
+                "तय सीमा में संख्यात्मक अंक निकालता है, जैसे जोखिम 0.0-1.0 और गुणवत्ता 1-5।"
               ],
               [
                 "noul",
-                "Binary / Булево",
+                "बूलियन",
                 "value: bool, confidence: float",
-                "Evaluates a strict boolean assertion or safety guardrail condition with associated confidence."
+                "बूलियन कथन या सुरक्षा शर्त को विश्वास स्तर के साथ जाँचता है।"
               ]
             ]
           }
@@ -469,7 +469,7 @@ export const hi: DocContent = {
         {
           "title": "REST एपीआई विशिष्टता (POST /v1/systemone)",
           "code": {
-            "title": "System One Decision Request",
+            "title": "System One निर्णय अनुरोध",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
           }
@@ -494,7 +494,7 @@ export const hi: DocContent = {
           ]
         }
       ],
-      "badge": "⚡ System One Decisions",
+      "badge": "⚡ System One निर्णय",
       "highlights": [
         "सिस्टम वन डिसीजन इंजन: कैलिब्रेटेड प्रायिकताओं के साथ त्वरित वर्गीकरण और मानक मूल्यांकन",
         "3 निर्णय प्रिमिटिव: Choice (श्रेणीबद्ध वितरण), Score (मात्रात्मक स्कोर) और Noul (बूलियन निर्णय)",
@@ -513,82 +513,82 @@ export const hi: DocContent = {
           "title": "प्रदाता क्षमता मैट्रिक्स",
           "table": {
             "headers": [
-              "Provider",
+              "प्रदाता",
               "ID",
-              "Default Base URL",
-              "Keyless",
-              "Streaming"
+              "डिफ़ॉल्ट बेस URL",
+              "बिना कुंजी",
+              "स्ट्रीमिंग"
             ],
             "rows": [
               [
                 "OpenAI",
                 "openai",
                 "https://api.openai.com/v1",
-                "No",
-                "Yes (SSE)"
+                "नहीं",
+                "हाँ (SSE)"
               ],
               [
                 "Google Gemini",
                 "gemini",
                 "https://generativelanguage.googleapis.com",
-                "No",
-                "Yes (SSE)"
+                "नहीं",
+                "हाँ (SSE)"
               ],
               [
                 "Anthropic",
                 "anthropic",
                 "https://api.anthropic.com/v1",
-                "No",
-                "Yes (SSE)"
+                "नहीं",
+                "हाँ (SSE)"
               ],
               [
                 "Groq",
                 "groq",
                 "https://api.groq.com/openai/v1",
-                "No",
-                "Yes (SSE)"
+                "नहीं",
+                "हाँ (SSE)"
               ],
               [
-                "Ollama (Local)",
+                "Ollama (स्थानीय)",
                 "ollama",
                 "http://localhost:11434",
-                "Yes",
-                "Yes (SSE/NDJSON)"
+                "हाँ",
+                "हाँ (SSE/NDJSON)"
               ],
               [
                 "DeepSeek",
                 "deepseek",
                 "https://api.deepseek.com",
-                "No",
-                "Yes (SSE)"
+                "नहीं",
+                "हाँ (SSE)"
               ],
               [
                 "Cerebras",
                 "cerebras",
                 "https://api.cerebras.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "नहीं",
+                "हाँ (SSE)"
               ],
               [
                 "OpenRouter",
                 "openrouter",
                 "https://openrouter.ai/api/v1",
-                "No",
-                "Yes (SSE)"
+                "नहीं",
+                "हाँ (SSE)"
               ],
               [
                 "Mistral AI",
                 "mistral",
                 "https://api.mistral.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "नहीं",
+                "हाँ (SSE)"
               ],
               [
                 "xAI (Grok)",
                 "xai",
                 "https://api.x.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "नहीं",
+                "हाँ (SSE)"
               ]
             ]
           }
@@ -596,13 +596,13 @@ export const hi: DocContent = {
         {
           "title": "स्थानीय ओलामा की-लेस मोड को कॉन्फ़िगर करना",
           "code": {
-            "title": "Add Ollama via API or UI",
+            "title": "API या इंटरफ़ेस से Ollama जोड़ें",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -d '{\n    \"provider\": \"ollama\",\n    \"name\": \"Local Workstation Ollama\",\n    \"api_key\": \"keyless\",\n    \"base_url\": \"http://127.0.0.1:11434\",\n    \"is_active\": true\n  }'"
           }
         }
       ],
-      "badge": "Multi-Provider",
+      "badge": "कई प्रदाता",
       "highlights": [
         "OpenAI, Anthropic, Gemini, Groq, DeepSeek, Cerebras, Mistral, xAI, OpenRouter का पूर्ण समर्थन",
         "की-लेस मोड: फर्जी एपीआई की के बिना स्थानीय ओलामा (http://localhost:11434) को कनेक्ट करें",
@@ -619,13 +619,13 @@ export const hi: DocContent = {
         {
           "title": "स्वास्थ्य सत्यापन शुरू करना",
           "code": {
-            "title": "Health Check Endpoint",
+            "title": "स्वास्थ्य जाँच एंडपॉइंट",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials/cred_abc123/health-check \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\"\n\n# Response:\n# {\n#   \"status\": \"healthy\",\n#   \"latency_ms\": 142.5,\n#   \"checked_at\": \"2026-09-13T14:15:00Z\"\n# }"
           }
         }
       ],
-      "badge": "Encrypted Vault",
+      "badge": "एन्क्रिप्टेड भंडार",
       "highlights": [
         "AES-128-CBC फ़र्नेट एन्क्रिप्शन: SQLite में सहेजने से पहले कुंजियों को एन्क्रिप्ट किया जाता है",
         "की मास्किंग: मूल रहस्य कभी भी UI या लॉग में प्रदर्शित नहीं होते (उदा. sk-ant...7a9f)",
@@ -643,47 +643,47 @@ export const hi: DocContent = {
           "title": "क्लाइंट कुंजी पैरामीटर संदर्भ",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Default",
-              "Description"
+              "फ़ील्ड",
+              "प्रकार",
+              "डिफ़ॉल्ट",
+              "विवरण"
             ],
             "rows": [
               [
                 "name",
                 "string",
-                "Required",
-                "Human-readable label for the client or application"
+                "आवश्यक",
+                "क्लाइंट या ऐप का पढ़ने योग्य नाम"
               ],
               [
                 "rate_limit_rpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum allowed HTTP requests per 60-second window"
+                "null (असीमित)",
+                "हर 60 सेकंड में अनुमत अधिकतम HTTP अनुरोध"
               ],
               [
                 "rate_limit_tpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum total tokens allowed per 60-second window"
+                "null (असीमित)",
+                "हर 60 सेकंड में अनुमत अधिकतम कुल टोकन"
               ],
               [
                 "allowed_models",
                 "string[]",
-                "null (all models)",
-                "Array of model slugs permitted for inference"
+                "null (सभी मॉडल)",
+                "अनुमान के लिए अनुमत मॉडल स्लग की सूची"
               ],
               [
                 "expires_at",
-                "ISO string",
-                "null (never)",
-                "UTC timestamp after which requests return HTTP 401"
+                "ISO स्ट्रिंग",
+                "null (कभी नहीं)",
+                "UTC समय जिसके बाद अनुरोध HTTP 401 लौटाते हैं"
               ]
             ]
           }
         }
       ],
-      "badge": "Access Governance",
+      "badge": "पहुँच प्रबंधन",
       "highlights": [
         "SHA-256 वन-वे हैश: गुप्त कुंजियों को डेटाबेस में कभी भी सादे पाठ में संग्रहीत नहीं किया जाता",
         "दर सीमा: प्रति मिनट अनुरोध (RPM) और प्रति मिनट टोकन (TPM) पर बारीक नियंत्रण",
@@ -700,13 +700,13 @@ export const hi: DocContent = {
         {
           "title": "प्रॉक्सी प्रारूप उदाहरण",
           "code": {
-            "title": "Supported Proxy URI Formats",
+            "title": "समर्थित प्रॉक्सी URI प्रारूप",
             "lang": "bash",
             "content": "# Standard HTTP proxy:\nhttp://proxy.corporate.internal:8080\n\n# Authenticated HTTP proxy:\nhttp://username:<PROXY_PASSWORD>@us-east.proxy-vendor.com:3128\n\n# Authenticated SOCKS5 proxy:\nsocks5://proxyuser:<PROXY_PASSWORD>@sg-node.vpn-provider.net:1080"
           }
         }
       ],
-      "badge": "Egress & Geo",
+      "badge": "आउटबाउंड और भूगोल",
       "highlights": [
         "पूर्ण प्रोटोकॉल समर्थन: HTTP, HTTPS, और SOCKS5 (socks5://user:pass@host:port)",
         "देश / भू-टैग: क्षेत्रीय आवश्यकताओं को पूरा करने के लिए ISO कोड (US, DE, SG) निर्दिष्ट करें",
@@ -723,13 +723,13 @@ export const hi: DocContent = {
         {
           "title": "एपीआई के माध्यम से बैकअप निर्यात करें",
           "code": {
-            "title": "Encrypted Backup Endpoint",
+            "title": "एन्क्रिप्टेड बैकअप एंडपॉइंट",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/system/backup \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\": \"<BACKUP_PASSPHRASE>\"}' \\\n  -o router_backup_2026-09-13.enc"
           }
         }
       ],
-      "badge": "Disaster Recovery",
+      "badge": "आपदा पुनर्प्राप्ति",
       "highlights": [
         "यादृच्छिक 16-बाइट सॉल्ट और AES-256-GCM टैग के साथ PBKDF2 HMAC-SHA256 कुंजी व्युत्पत्ति",
         "पूर्ण सिस्टम स्नैपशॉट: मॉडल, क्रेडेंशियल, रूट प्रोफ़ाइल, फ़्यूज़न जूरी, प्रॉक्सी, एपीआई कुंजियाँ",
@@ -747,66 +747,66 @@ export const hi: DocContent = {
           "title": "लॉग प्रविष्टि स्कीमा",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Description"
+              "फ़ील्ड",
+              "प्रकार",
+              "विवरण"
             ],
             "rows": [
               [
                 "id",
                 "string (UUID)",
-                "Unique identifier for the inference request transaction"
+                "अनुमान अनुरोध का अद्वितीय पहचानकर्ता"
               ],
               [
                 "timestamp",
                 "ISO 8601",
-                "UTC start time when client request was received"
+                "क्लाइंट अनुरोध मिलने का UTC समय"
               ],
               [
                 "client_key_id",
                 "string",
-                "ID of the authorizing client API key (or 'master' / 'anon')"
+                "अनुमति देने वाली क्लाइंट API कुंजी का ID या 'master' / 'anon'"
               ],
               [
                 "model_requested",
                 "string",
-                "Raw model parameter received in the client payload"
+                "क्लाइंट पेलोड में मिला मूल model पैरामीटर"
               ],
               [
                 "model_resolved",
                 "string",
-                "Canonical model slug and provider that fulfilled the request"
+                "अनुरोध पूरा करने वाले मॉडल का मानक स्लग और प्रदाता"
               ],
               [
                 "status_code",
                 "integer",
-                "Final HTTP response status returned to client (e.g. 200, 429, 502)"
+                "क्लाइंट को लौटाया अंतिम HTTP स्टेटस, जैसे 200, 429, 502"
               ],
               [
                 "latency_ms",
                 "float",
-                "Total end-to-end response duration in milliseconds"
+                "कुल आरंभ से अंत तक उत्तर समय, मिलीसेकंड में"
               ],
               [
                 "prompt_tokens",
                 "integer",
-                "Token count of input messages"
+                "इनपुट संदेशों में टोकन की संख्या"
               ],
               [
                 "completion_tokens",
                 "integer",
-                "Token count of generated response (including reasoning)"
+                "उत्तर के टोकन की संख्या, तर्क सहित"
               ],
               [
                 "cost_usd",
                 "float",
-                "Calculated monetary cost based on upstream token tariffs"
+                "प्रदाता की टोकन दरों पर आधारित गणना की गई लागत"
               ]
             ]
           }
         }
       ],
-      "badge": "Observability",
+      "badge": "अवलोकनीयता",
       "highlights": [
         "तीन-स्तरीय टोकन लेखांकन: प्रॉम्प्ट, पूर्णता और तर्क टोकन स्वतंत्र रूप से ट्रैक किए गए",
         "वॉटरफॉल फेलओवर इंस्पेक्टर: प्रत्येक हॉप, टाइमआउट और पुनः प्रयास का दृश्य विवरण",
@@ -824,36 +824,36 @@ export const hi: DocContent = {
           "title": "FSM स्थिति जीवनचक्र",
           "table": {
             "headers": [
-              "Transition",
-              "Condition",
-              "Action Taken"
+              "परिवर्तन",
+              "शर्त",
+              "की गई कार्रवाई"
             ],
             "rows": [
               [
                 "CLOSED -> OPEN",
-                "5 consecutive failures (5xx / Timeout)",
-                "Trip circuit breaker; mark credential unavailable; start 30s timer"
+                "लगातार 5 विफलताएँ (5xx / समय समाप्त)",
+                "सर्किट ब्रेकर खोलें, क्रेडेंशियल अनुपलब्ध करें, 30 सेकंड का टाइमर शुरू करें"
               ],
               [
                 "OPEN -> HALF-OPEN",
-                "Cooldown timer (30s) expires",
-                "Allow 1 probe request through to verify upstream availability"
+                "प्रतीक्षा अवधि (30 सेकंड) समाप्त",
+                "प्रदाता की उपलब्धता जाँचने के लिए एक परीक्षण अनुरोध दें"
               ],
               [
                 "HALF-OPEN -> CLOSED",
-                "Probe succeeds with HTTP 200",
-                "Reset failure count to 0; restore credential to active rotation pool"
+                "परीक्षण HTTP 200 के साथ सफल",
+                "विफलता गिनती 0 करें और क्रेडेंशियल सक्रिय पूल में लौटाएँ"
               ],
               [
                 "HALF-OPEN -> OPEN",
-                "Probe fails or times out",
-                "Restart 30s cooldown timer; keep credential isolated"
+                "परीक्षण विफल या समय समाप्त",
+                "30 सेकंड प्रतीक्षा फिर शुरू करें और क्रेडेंशियल अलग रखें"
               ]
             ]
           }
         }
       ],
-      "badge": "Resilience Engine",
+      "badge": "लचीलापन इंजन",
       "highlights": [
         "3 परिचालन अवस्थाएँ: CLOSED (स्वस्थ), OPEN (विफल, ट्रैफ़िक डायवर्ट), HALF-OPEN (पुनर्प्राप्ति परीक्षण)",
         "ट्रिप शर्त: लगातार 5 बार 5xx त्रुटियों या नेटवर्क टाइमआउट के बाद स्वचालित रूप से ट्रिप होता है",
@@ -871,89 +871,89 @@ export const hi: DocContent = {
           "title": "सार्वजनिक और व्यवस्थापक एंडपॉइंट्स तालिका",
           "table": {
             "headers": [
-              "Method",
-              "Path",
-              "Auth Scheme",
-              "Purpose"
+              "विधि",
+              "पथ",
+              "प्रमाणीकरण योजना",
+              "उद्देश्य"
             ],
             "rows": [
               [
                 "POST",
                 "/v1/chat/completions",
                 "Bearer sk-router-...",
-                "OpenAI-compatible text & vision chat completion (streaming supported)"
+                "OpenAI-संगत टेक्स्ट और विज़न चैट उत्तर, स्ट्रीमिंग सहित"
               ],
               [
                 "POST",
                 "/v1/systemone",
                 "Bearer sk-router-...",
-                "Jev System One decision engine: evaluate state against discrete criteria (choice, score, noul)"
+                "Jev System One निर्णय इंजन: अलग मानदंडों पर स्थिति का मूल्यांकन (choice, score, noul)"
               ],
               [
                 "POST",
                 "/v1/decisions",
                 "Bearer sk-router-...",
-                "Alias for /v1/systemone decision evaluation endpoint"
+                "निर्णय मूल्यांकन endpoint /v1/systemone का उपनाम"
               ],
               [
                 "GET",
                 "/v1/models",
                 "Bearer sk-router-...",
-                "List all active models, aliases, fallback routes, and fusion juries"
+                "सभी सक्रिय मॉडल, उपनाम, फ़ॉलबैक रूट और फ़्यूज़न समूह सूचीबद्ध करें"
               ],
               [
                 "GET",
                 "/api/tags",
-                "Optional / None",
-                "Ollama protocol: enumerate locally installed and routed models"
+                "वैकल्पिक / कोई नहीं",
+                "Ollama प्रोटोकॉल: स्थानीय और रूट किए गए मॉडल दिखाता है"
               ],
               [
                 "POST",
                 "/api/show",
-                "Optional / None",
-                "Ollama protocol: inspect model architecture, parameters, and license"
+                "वैकल्पिक / कोई नहीं",
+                "Ollama प्रोटोकॉल: मॉडल संरचना, पैरामीटर और लाइसेंस जाँचता है"
               ],
               [
                 "GET",
                 "/api/version",
-                "None",
-                "Ollama protocol: returns Ollama compatibility version tag"
+                "कोई नहीं",
+                "Ollama प्रोटोकॉल: संगत संस्करण टैग लौटाता है"
               ],
               [
                 "GET",
                 "/api/v1/credentials",
-                "Admin Session / Token",
-                "List encrypted upstream provider credentials with health metrics"
+                "व्यवस्थापक सत्र / टोकन",
+                "एन्क्रिप्टेड प्रदाता क्रेडेंशियल और स्वास्थ्य मेट्रिक दिखाएँ"
               ],
               [
                 "POST",
                 "/api/v1/routes",
-                "Admin Session / Token",
-                "Create or update Priority Fallback route policies"
+                "व्यवस्थापक सत्र / टोकन",
+                "प्राथमिकता फ़ॉलबैक रूट नीतियाँ बनाएँ या अपडेट करें"
               ],
               [
                 "POST",
                 "/api/v1/fusion",
-                "Admin Session / Token",
-                "Create or update Model Fusion jury configurations"
+                "व्यवस्थापक सत्र / टोकन",
+                "मॉडल फ़्यूज़न समूह कॉन्फ़िगरेशन बनाएँ या अपडेट करें"
               ],
               [
                 "GET",
                 "/api/v1/system/stats",
-                "Admin Session / Token",
-                "Retrieve real-time token volume, latency distributions, and costs"
+                "व्यवस्थापक सत्र / टोकन",
+                "रीयल-टाइम टोकन मात्रा, विलंबता वितरण और लागत पाएँ"
               ],
               [
                 "POST",
                 "/api/v1/system/backup",
-                "Admin Session / Token",
-                "Generate encrypted passphrase-protected JSON backup archive"
+                "व्यवस्थापक सत्र / टोकन",
+                "पासफ़्रेज़ से सुरक्षित एन्क्रिप्टेड JSON बैकअप बनाएँ"
               ]
             ]
           }
         }
       ],
-      "badge": "REST Reference",
+      "badge": "REST संदर्भ",
       "highlights": [
         "OpenAI इनपुट: /v1/chat/completions, /v1/models (पूर्ण क्लाइंट संगतता)",
         "Jev System One डिसीजन: /v1/systemone, /v1/decisions (असतत निर्णय मूल्यांकन)",
@@ -972,65 +972,65 @@ export const hi: DocContent = {
           "title": "HTTP स्थिति कोड कैटलॉग",
           "table": {
             "headers": [
-              "Status",
-              "Error Name",
-              "Likely Cause",
-              "Resolution"
+              "स्थिति",
+              "त्रुटि नाम",
+              "संभावित कारण",
+              "समाधान"
             ],
             "rows": [
               [
                 "400",
-                "Bad Request",
-                "Malformed JSON body or invalid parameter type",
-                "Verify JSON syntax and data types against API specification"
+                "गलत अनुरोध",
+                "विकृत JSON बॉडी या अमान्य पैरामीटर प्रकार",
+                "API विनिर्देश के अनुसार JSON सिंटैक्स और डेटा प्रकार जाँचें"
               ],
               [
                 "401",
-                "Unauthorized",
-                "Missing or invalid Bearer sk-router-... API key",
-                "Generate a valid client API key in Admin UI and pass in Authorization header"
+                "अनधिकृत",
+                "Bearer sk-router-... API कुंजी अनुपस्थित या अमान्य है",
+                "व्यवस्थापक इंटरफ़ेस में वैध क्लाइंट API कुंजी बनाएँ और Authorization हेडर में भेजें"
               ],
               [
                 "403",
-                "Forbidden",
-                "Client key exists but requested model is not whitelisted",
-                "Add the requested model to allowed_models in client key settings"
+                "निषिद्ध",
+                "क्लाइंट कुंजी मौजूद है लेकिन माँगा गया मॉडल अनुमत नहीं है",
+                "क्लाइंट कुंजी की सेटिंग में allowed_models में मॉडल जोड़ें"
               ],
               [
                 "404",
-                "Not Found",
-                "Requested model slug does not exist in router database",
-                "Check /v1/models or create a model mapping / fallback route in router"
+                "नहीं मिला",
+                "माँगा गया मॉडल स्लग राउटर डेटाबेस में नहीं है",
+                "/v1/models जाँचें या मॉडल मैपिंग / फ़ॉलबैक रूट बनाएँ"
               ],
               [
                 "422",
-                "Unprocessable Entity",
-                "Pydantic validation failed on payload fields",
-                "Inspect error response details to locate offending field and type mismatch"
+                "असंसाधनीय डेटा",
+                "पेलोड फ़ील्ड का Pydantic सत्यापन विफल",
+                "गलत फ़ील्ड और प्रकार की असंगति खोजने के लिए त्रुटि विवरण देखें"
               ],
               [
                 "429",
-                "Rate Limit Exceeded",
-                "Client exceeded configured RPM or TPM quota, or upstream 429",
-                "Reduce request concurrency or increase RPM/TPM thresholds in client key settings"
+                "अनुरोध सीमा पार",
+                "क्लाइंट ने RPM या TPM कोटा पार किया, या प्रदाता ने 429 लौटाया",
+                "समवर्ती अनुरोध घटाएँ या क्लाइंट कुंजी में RPM/TPM सीमाएँ बढ़ाएँ"
               ],
               [
                 "502",
-                "Bad Gateway",
-                "All upstream provider candidates failed or returned errors",
-                "Verify upstream API keys, network connectivity, and proxy settings in router"
+                "गेटवे त्रुटि",
+                "सभी संभावित प्रदाता विफल हुए या त्रुटि लौटाई",
+                "प्रदाता API कुंजियाँ, नेटवर्क और राउटर प्रॉक्सी सेटिंग जाँचें"
               ],
               [
                 "504",
-                "Gateway Timeout",
-                "Upstream provider took longer than timeout threshold",
-                "Increase model timeout limit or configure fallback route to faster provider (Groq/Cerebras)"
+                "गेटवे समय समाप्त",
+                "प्रदाता ने समय सीमा के भीतर उत्तर नहीं दिया",
+                "मॉडल समय सीमा बढ़ाएँ या तेज़ प्रदाता (Groq/Cerebras) के लिए फ़ॉलबैक बनाएँ"
               ]
             ]
           }
         }
       ],
-      "badge": "Troubleshooting",
+      "badge": "समस्या निवारण",
       "highlights": [
         "मानक OpenAI त्रुटि स्कीमा: {\"error\": {\"message\": \"...\", \"type\": \"...\", \"code\": \"...\"}}",
         "स्पष्ट अंतर: क्लाइंट त्रुटियों (4xx) को अपस्ट्रीम प्रदाता विफलताओं (502/504) से अलग करता है",
@@ -1048,59 +1048,59 @@ export const hi: DocContent = {
           "title": "मुख्य पर्यावरण चर",
           "table": {
             "headers": [
-              "Variable",
-              "Default",
-              "Required",
-              "Description"
+              "चर",
+              "डिफ़ॉल्ट",
+              "आवश्यक",
+              "विवरण"
             ],
             "rows": [
               [
                 "ROUTER_MASTER_KEY",
-                "(generated on first run)",
-                "Recommended",
-                "32-byte Base64 key for Fernet symmetric encryption of all API secrets"
+                "(पहली बार चलाने पर बनता है)",
+                "अनुशंसित",
+                "सभी API सीक्रेट के Fernet सममित एन्क्रिप्शन की 32-बाइट Base64 कुंजी"
               ],
               [
                 "DATABASE_URL",
                 "sqlite+aiosqlite:///./router.db",
-                "No",
-                "Async SQLAlchemy connection string (e.g. postgresql+asyncpg://user:pass@host/db)"
+                "नहीं",
+                "असिंक्रोनस SQLAlchemy कनेक्शन स्ट्रिंग, जैसे postgresql+asyncpg://user:pass@host/db"
               ],
               [
                 "ROUTER_HOST",
                 "0.0.0.0",
-                "No",
-                "Network interface IP to bind the HTTP server listener"
+                "नहीं",
+                "HTTP सर्वर सुनने के लिए नेटवर्क इंटरफ़ेस IP"
               ],
               [
                 "ROUTER_PORT",
                 "8000",
-                "No",
-                "TCP port on which the router receives inference and admin traffic"
+                "नहीं",
+                "अनुमान और व्यवस्थापन ट्रैफ़िक का TCP पोर्ट"
               ],
               [
                 "LOG_LEVEL",
                 "INFO",
-                "No",
-                "Logging verbosity: DEBUG, INFO, WARNING, ERROR, CRITICAL"
+                "नहीं",
+                "लॉग विवरण स्तर: DEBUG, INFO, WARNING, ERROR, CRITICAL"
               ],
               [
                 "DEFAULT_TIMEOUT",
                 "60.0",
-                "No",
-                "Default timeout in seconds for upstream provider requests before fallback"
+                "नहीं",
+                "फ़ॉलबैक से पहले प्रदाता की डिफ़ॉल्ट प्रतीक्षा, सेकंड में"
               ],
               [
                 "CORS_ORIGINS",
                 "*",
-                "No",
-                "Allowed origins for Cross-Origin Resource Sharing headers"
+                "नहीं",
+                "CORS हेडर के लिए अनुमत मूल"
               ],
               [
                 "OLLAMA_BASE_URL",
                 "http://localhost:11434",
-                "No",
-                "Target host URL for discovering and routing to local Ollama models"
+                "नहीं",
+                "स्थानीय Ollama मॉडल खोजने और रूट करने के लिए होस्ट URL"
               ]
             ]
           }
@@ -1114,7 +1114,7 @@ export const hi: DocContent = {
           }
         }
       ],
-      "badge": "Deployment",
+      "badge": "परिनियोजन",
       "highlights": [
         "ROUTER_MASTER_KEY: डेटाबेस में सभी क्रेडेंशियल को एन्क्रिप्ट करने के लिए महत्वपूर्ण 32-बाइट कुंजी",
         "DATABASE_URL: डिफ़ॉल्ट SQLite से उच्च-समवर्ती PostgreSQL पर स्विच करें",

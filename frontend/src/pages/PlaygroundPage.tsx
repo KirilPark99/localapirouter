@@ -199,7 +199,7 @@ interface ChatMessageItem {
 }
 
 export const PlaygroundPage: React.FC = () => {
-  const { t, language } = useI18n();
+  const { t, language , tr } = useI18n();
   const audioLabel = language === "ru" ? "Аудио (STT)" : "Audio (STT)";
   const audioHelp = language === "ru"
     ? "Загрузите аудиофайл для распознавания речи. Groq: whisper-large-v3 и whisper-large-v3-turbo. Только прямые аудиомодели, без профилей маршрутизации."
@@ -463,12 +463,12 @@ export const PlaygroundPage: React.FC = () => {
     });
   }, [allTargets, targetTypeFilter, targetSearch, mode]);
 
-  // Auto-sync targetA when category filter changes or search filters out the currently selected target
+  // Search/category narrow the choices, not the selected request target.
   useEffect(() => {
-    if (!filteredTargets.some((t) => t.id === targetA)) {
-      setTargetA(filteredTargets[0]?.id || "");
+    if (!allTargets.some((t) => t.id === targetA)) {
+      setTargetA(allTargets[0]?.id || "");
     }
-  }, [filteredTargets, targetA]);
+  }, [allTargets, targetA]);
 
   useEffect(() => {
     if (!allTargets.some((t) => t.id === targetB)) setTargetB(allTargets[0]?.id || "");
@@ -1273,9 +1273,9 @@ main();`;
         </div>
 
         {/* Mode Selector & Action Buttons */}
-        <div className="flex items-center gap-2.5 self-stretch sm:self-auto">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5 self-stretch sm:self-auto">
           {/* Mode Switcher */}
-          <div className="flex bg-slate-950/80 p-1 rounded-xl border border-white/[0.07] text-xs">
+          <div className="flex min-w-0 max-w-full flex-wrap bg-slate-950/80 p-1 rounded-xl border border-white/[0.07] text-xs">
             <button
               onClick={() => setMode("chat")}
               className={`btn-press flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold transition-all ${
@@ -1285,7 +1285,7 @@ main();`;
               }`}
             >
               <MessageSquare size={13} />
-              Chat
+              {tr("Chat")}
             </button>
             <button
               onClick={() => setMode("single")}
@@ -1296,7 +1296,7 @@ main();`;
               }`}
             >
               <Terminal size={13} />
-              Single
+              {tr("Single")}
             </button>
             <button
               onClick={() => setMode("compare")}
@@ -1307,7 +1307,7 @@ main();`;
               }`}
             >
               <Columns size={13} />
-              Compare (x2)
+              {tr("Compare (x2)")}
             </button>
             <button
               onClick={() => setMode("jev")}
@@ -1332,10 +1332,10 @@ main();`;
           {mode !== "audio" && <button
             onClick={() => setShowCodeModal(true)}
             className="btn-press flex items-center gap-1.5 px-3 py-1.5 bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 rounded-xl text-xs font-semibold border border-white/[0.08] transition-all shadow-xs"
-            title="Export code (cURL / Python / Node.js)"
+            title={tr("Export code (cURL / Python / Node.js)")}
           >
             <Code size={13} className="text-indigo-400" />
-            Code
+            {tr("Code")}
           </button>}
         </div>
       </div>
@@ -1349,7 +1349,7 @@ main();`;
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
                 <Boxes size={14} className="text-indigo-400" />
-                {mode === "compare" ? "Target Model A" : t.playground.selectModel}
+                {mode === "compare" ? `${t.playground.selectModel} A` : t.playground.selectModel}
               </label>
               <span className="text-[10px] text-slate-400 font-mono">
                 {getTargetInfo(targetA)?.type.toUpperCase() || "DIRECT"}
@@ -1369,63 +1369,39 @@ main();`;
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setTargetTypeFilter("models");
-                  const firstModel = allTargets.find((t) => t.type === "model");
-                  if (firstModel && (!targetA || targetA.startsWith("route/") || targetA.startsWith("fusion/") || targetA.startsWith("judge/") || targetA.startsWith("smart/"))) {
-                    setTargetA(firstModel.id);
-                  }
-                }}
+                onClick={() => setTargetTypeFilter("models")}
                 className={`btn-press py-1.5 rounded-lg text-center transition-all ${
                   targetTypeFilter === "models" ? "bg-slate-800 text-slate-100 font-bold shadow-xs" : "hover:text-slate-200"
                 }`}
               >
-                Models
+                {t.nav.models}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setTargetTypeFilter("routes");
-                  const firstRoute = allTargets.find((t) => t.type === "route");
-                  if (firstRoute && (!targetA || !targetA.startsWith("route/"))) {
-                    setTargetA(firstRoute.id);
-                  }
-                }}
+                onClick={() => setTargetTypeFilter("routes")}
                 className={`btn-press py-1.5 rounded-lg text-center transition-all ${
                   targetTypeFilter === "routes" ? "bg-slate-800 text-slate-100 font-bold shadow-xs" : "hover:text-slate-200"
                 }`}
               >
-                Routes
+                {tr("Routes")}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setTargetTypeFilter("fusion");
-                  const firstFusion = allTargets.find((t) => t.type === "fusion");
-                  if (firstFusion && (!targetA || !targetA.startsWith("fusion/"))) {
-                    setTargetA(firstFusion.id);
-                  }
-                }}
+                onClick={() => setTargetTypeFilter("fusion")}
                 className={`btn-press py-1.5 rounded-lg text-center transition-all ${
                   targetTypeFilter === "fusion" ? "bg-purple-900/60 text-purple-200 font-bold shadow-xs border border-purple-700/50" : "hover:text-slate-200"
                 }`}
               >
-                Fusion
+                {tr("Fusion")}
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setTargetTypeFilter("judge");
-                  const firstJudge = allTargets.find((t) => t.type === "judge");
-                  if (firstJudge && (!targetA || (!targetA.startsWith("judge/") && !targetA.startsWith("smart/")))) {
-                    setTargetA(firstJudge.id);
-                  }
-                }}
+                onClick={() => setTargetTypeFilter("judge")}
                 className={`btn-press py-1.5 rounded-lg text-center transition-all ${
                   targetTypeFilter === "judge" ? "bg-amber-900/60 text-amber-200 font-bold shadow-xs border border-amber-700/50" : "hover:text-slate-200"
                 }`}
               >
-                Judge
+                {tr("Judge")}
               </button>
             </div>}
 
@@ -1434,7 +1410,7 @@ main();`;
               <Search size={12} className="absolute left-2.5 top-2.5 text-slate-500" />
               <input
                 type="text"
-                placeholder={t.common.search + "..."}
+                placeholder={t.common.search}
                 value={targetSearch}
                 onChange={(e) => setTargetSearch(e.target.value)}
                 className="w-full pl-7 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
@@ -1456,6 +1432,9 @@ main();`;
               className="w-full px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-lg text-slate-100 text-xs font-mono focus:border-indigo-500 focus:outline-none truncate"
             >
               {!targetA && <option value="">{t.common.none}</option>}
+              {targetA && !filteredTargets.some((item) => item.id === targetA) && (
+                <option value={targetA}>{tr("Selected: {name}", { name: allTargets.find(item => item.id === targetA)?.name || targetA })}</option>
+              )}
               {filteredTargets.map((item) => (
                 <option key={item.id} value={item.id}>
                   [{item.type === "route" ? "ROUTE" : item.type === "fusion" ? "FUSION" : item.type === "judge" ? "JUDGE" : item.group}] {item.name}
@@ -1467,7 +1446,7 @@ main();`;
             {/* Active Selected Target Badge */}
             <div className="flex items-center justify-between text-[11px] px-2 py-1 bg-slate-950/80 rounded-lg border border-slate-800/80">
               <span className="text-slate-400 font-mono truncate mr-2">
-                Selected: <span className="text-slate-200 font-semibold">{targetA || t.common.none}</span>
+                {tr("Selected: {name}", { name: "" })}<span className="text-slate-200 font-semibold">{targetA || t.common.none}</span>
               </span>
               <span
                 className={`text-[9px] uppercase px-1.5 py-0.5 rounded font-bold shrink-0 ${
@@ -1497,7 +1476,7 @@ main();`;
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-purple-200 flex items-center gap-1.5">
                   <Brain size={15} className="text-purple-400" />
-                  Reasoning Effort (reasoning_effort)
+                  {tr("Reasoning Effort (CoT)")} (reasoning_effort)
                 </label>
                 <span className="text-[10px] bg-purple-500/20 text-purple-300 px-1.5 py-0.5 rounded font-mono font-medium border border-purple-500/30">
                   reasoning_effort
@@ -1505,7 +1484,7 @@ main();`;
               </div>
 
               <p className="text-[11px] text-slate-400 leading-tight">
-                Controls compute effort allocated to Chain of Thought reasoning, beyond max output token limits.
+                {tr("Controls compute effort allocated to Chain of Thought reasoning, beyond max output token limits.")}
               </p>
 
               {/* Effort Buttons */}
@@ -1518,9 +1497,9 @@ main();`;
                       ? "bg-purple-600 text-white font-semibold shadow-xs"
                       : "hover:bg-slate-800 text-slate-400"
                   }`}
-                  title="Model default (typically medium)"
+                  title={tr("Model default (typically medium)")}
                 >
-                  Auto
+                  {tr("Auto")}
                 </button>
                 <button
                   type="button"
@@ -1530,9 +1509,9 @@ main();`;
                       ? "bg-purple-600 text-white font-semibold shadow-xs"
                       : "hover:bg-slate-800 text-slate-400"
                   }`}
-                  title="Low effort: fast response, basic checks"
+                  title={tr("Low effort: fast response, basic checks")}
                 >
-                  Low
+                  {tr("Low")}
                 </button>
                 <button
                   type="button"
@@ -1542,9 +1521,9 @@ main();`;
                       ? "bg-purple-600 text-white font-semibold shadow-xs"
                       : "hover:bg-slate-800 text-slate-400"
                   }`}
-                  title="Medium effort: balanced depth and latency"
+                  title={tr("Medium effort: balanced depth and latency")}
                 >
-                  Medium
+                  {tr("Medium")}
                 </button>
                 <button
                   type="button"
@@ -1554,9 +1533,9 @@ main();`;
                       ? "bg-purple-600 text-white font-semibold shadow-xs"
                       : "hover:bg-slate-800 text-slate-400"
                   }`}
-                  title="High effort: deep analysis for complex reasoning"
+                  title={tr("High effort: deep analysis for complex reasoning")}
                 >
-                  High
+                  {tr("High")}
                 </button>
                 <button
                   type="button"
@@ -1566,9 +1545,9 @@ main();`;
                       ? "bg-rose-900/70 text-rose-200 font-semibold shadow-xs"
                       : "hover:bg-slate-800 text-slate-400"
                   }`}
-                  title="Disable reasoning (reasoning_effort: none)"
+                  title={tr("Disable reasoning (reasoning_effort: none)")}
                 >
-                  Off
+                  {tr("Off")}
                 </button>
                 <button
                   type="button"
@@ -1624,7 +1603,7 @@ main();`;
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-purple-200 flex items-center gap-1.5">
                   <Columns size={14} className="text-purple-400" />
-                  Target Model B (Comparison)
+                  {t.playground.selectModel} B
                 </label>
                 <span className="text-[10px] text-purple-300 font-mono">
                   {getTargetInfo(targetB)?.type.toUpperCase() || "DIRECT"}
@@ -1664,7 +1643,7 @@ main();`;
                           thinkingEffortB === eff ? "bg-purple-600 text-white font-semibold" : "text-slate-400 hover:text-slate-200"
                         }`}
                       >
-                        {eff === "auto" ? "Auto" : eff === "off" ? "Off" : eff === "custom" ? "Custom" : eff.toUpperCase()}
+                        {eff === "auto" ? tr("Auto") : eff === "off" ? tr("Off") : eff === "custom" ? tr("Custom") : eff.toUpperCase()}
                       </button>
                     ))}
                   </div>
@@ -1689,14 +1668,14 @@ main();`;
           <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 space-y-2.5 shadow-sm">
             <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
               <ShieldCheck size={14} className="text-emerald-400" />
-              Authorization / Router API Key
+              Authorization / {tr("Router API Keys")}
             </label>
             <select
               value={selectedKey}
               onChange={(e) => setSelectedKey(e.target.value)}
               className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-slate-200 text-xs focus:border-indigo-500 focus:outline-none truncate"
             >
-              <option value="">Admin Session (Full Access)</option>
+              <option value="">{tr("Admin Session (Full Access)")}</option>
               {keys.map((k) => (
                 <option key={k.id} value={k.id}>
                   {k.name} ({k.key_prefix}...) — {k.permissions.join(", ")}
@@ -1704,7 +1683,7 @@ main();`;
               ))}
             </select>
             <p className="text-[10px] text-slate-400 leading-tight">
-              Select a Router API Key to verify its assigned model whitelist and permissions.
+              {tr("Select a Router API Key to verify its assigned model whitelist and permissions.")}
             </p>
           </div>
 
@@ -1788,7 +1767,7 @@ main();`;
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                     <SlidersHorizontal size={14} className="text-indigo-400" />
-                    Generation Parameters
+                    {tr("Generation Parameters")}
                   </label>
                 </div>
 
@@ -1809,16 +1788,16 @@ main();`;
                     className="w-full accent-indigo-500"
                   />
                   <div className="flex justify-between text-[10px] text-slate-500 pt-0.5">
-                    <span>0.0 Precise</span>
-                    <span>0.7 Balanced</span>
-                    <span>1.5+ Creative</span>
+                    <span>0.0 {tr("Precise")}</span>
+                    <span>0.7 {tr("Balanced")}</span>
+                    <span>1.5+ {tr("Creative")}</span>
                   </div>
                 </div>
 
                 {/* Max Tokens & Top P */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] text-slate-300 mb-1">Max Tokens</label>
+                    <label className="block text-[11px] text-slate-300 mb-1">{tr("Max Tokens")}</label>
                     <input
                       type="number"
                       value={maxTokens}
@@ -1867,7 +1846,7 @@ main();`;
               <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 space-y-2 shadow-sm">
                 <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                   <Sparkles size={13} className="text-amber-400" />
-                  Quick Presets
+                  {tr("Quick Presets")}
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {presets.map((p, i) => (
@@ -1883,7 +1862,7 @@ main();`;
                       }}
                       className="px-2 py-1 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-md text-[11px] text-slate-300 hover:text-slate-100 transition-colors"
                     >
-                      {p.label}
+                      {tr(p.label)}
                     </button>
                   ))}
                 </div>
@@ -1900,7 +1879,7 @@ main();`;
               {/* Chat Header Bar */}
               <div className="px-5 py-3 border-b border-white/[0.06] flex items-center justify-between bg-slate-950/40">
                 <div className="flex items-center gap-2 text-xs">
-                  <span className="font-bold text-slate-200">Conversation</span>
+                  <span className="font-bold text-slate-200">{tr("Conversation")}</span>
                   <span className="text-slate-600">/</span>
                   <span className="font-mono text-indigo-300 font-semibold">{targetA}</span>
                   {supportsThinkingA && (
@@ -1983,7 +1962,7 @@ main();`;
                         ) : parsedMsg.thought ? (
                           <div className="text-[11px] text-amber-300/90 italic font-sans flex items-center gap-1.5 pt-1">
                             <AlertCircle size={12} className="shrink-0 text-amber-400" />
-                            <span>Generation stopped at reasoning stage (token budget reached). Increase Max Tokens or disable Thinking (Off).</span>
+                            <span>{tr("Generation stopped at reasoning stage (token budget reached). Increase Max Tokens or disable Thinking (Off).")}</span>
                           </div>
                         ) : null}
 
@@ -2016,7 +1995,7 @@ main();`;
                           <summary className="cursor-pointer font-bold flex items-center justify-between text-purple-300 select-none">
                             <span className="flex items-center gap-1.5">
                               <Brain size={13} className="text-purple-400" />
-                              Reasoning...
+                              {tr("Reasoning...")}
                             </span>
                           </summary>
                           <div className="mt-2 pl-3 border-l-2 border-purple-500/40 whitespace-pre-wrap font-mono text-[10px] text-purple-200/90 max-h-96 overflow-y-auto">
@@ -2034,7 +2013,7 @@ main();`;
                       ) : !parsedA.thought ? (
                         <div className="flex items-center gap-2 text-indigo-400 animate-pulse text-[11px]">
                           <RefreshCw size={12} className="animate-spin" />
-                          Routing and waiting for response...
+                          {tr("Routing and waiting for response...")}
                         </div>
                       ) : null}
                     </div>
@@ -2061,7 +2040,7 @@ main();`;
                       handleChatSubmit(e);
                     }
                   }}
-                  placeholder="Type a message... (Enter to send, Shift+Enter for newline)"
+                  placeholder={tr("Type a message... (Enter to send, Shift+Enter for newline)")}
                   className="flex-1 px-3.5 py-2.5 bg-slate-900/80 border border-white/[0.08] rounded-xl text-slate-100 text-xs placeholder-slate-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20 focus:outline-none resize-none transition-all"
                 />
                 {loadingA ? (
@@ -2129,7 +2108,7 @@ main();`;
                       className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"
                     >
                       <Square size={13} fill="currentColor" />
-                      Stop Generation
+                      {tr("Stop Generation")}
                     </button>
                   ) : (
                     <button
@@ -2149,7 +2128,7 @@ main();`;
                 <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-3 text-xs text-slate-400">
                   <span className="flex items-center gap-1.5 font-medium text-slate-300">
                     <Terminal size={14} className="text-indigo-400" />
-                    Response Output
+                    {tr("Response Output")}
                   </span>
                   {responseMetaA && (
                     <div className="flex items-center gap-3 font-mono text-[11px]">
@@ -2197,7 +2176,7 @@ main();`;
                             <span>Chain of Thought</span>
                           </span>
                           <span className="text-[10px] text-purple-400/70 font-mono">
-                            {loadingA && !parsedA.mainContent ? "Reasoning..." : "Completed"}
+                            {loadingA && !parsedA.mainContent ? tr("Reasoning...") : "Completed"}
                           </span>
                         </summary>
                         <div className="mt-2.5 pl-3 border-l-2 border-purple-500/40 whitespace-pre-wrap font-mono text-[11px] text-purple-200/90 max-h-96 overflow-y-auto leading-relaxed">
@@ -2215,7 +2194,7 @@ main();`;
                       ) : !loadingA && parsedA.thought ? (
                         <div className="text-amber-300/90 italic font-sans flex items-center gap-1.5 py-1">
                           <AlertCircle size={13} className="shrink-0 text-amber-400" />
-                          <span>Generation stopped at reasoning stage (token budget reached). Increase Max Tokens or disable Thinking (Off).</span>
+                          <span>{tr("Generation stopped at reasoning stage (token budget reached). Increase Max Tokens or disable Thinking (Off).")}</span>
                         </div>
                       ) : null}
                       {loadingA && (
@@ -2270,7 +2249,7 @@ main();`;
                       className="px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded text-xs font-semibold flex items-center gap-1"
                     >
                       <Square size={12} fill="currentColor" />
-                      Stop Both
+                      {tr("Stop Both")}
                     </button>
                   ) : (
                     <button
@@ -2279,7 +2258,7 @@ main();`;
                       className="px-4 py-1 bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-900/60 text-white rounded text-xs font-semibold flex items-center gap-1 shadow-xs"
                     >
                       <Send size={12} />
-                      Run Comparison
+                      {tr("Run Comparison")}
                     </button>
                   )}
                 </div>
@@ -2368,7 +2347,7 @@ main();`;
                   {responseMetaA && (
                     <div className="pt-2 border-t border-slate-800 text-[10px] text-slate-400 flex justify-between">
                       <span>Mode: {responseMetaA.mode}</span>
-                      <span>Tokens: {responseMetaA.usage?.total_tokens ?? responseMetaA.token_count ?? "Unavailable"}</span>
+                      <span>Tokens: {responseMetaA.usage?.total_tokens ?? responseMetaA.token_count ?? tr("Unavailable")}</span>
                     </div>
                   )}
                 </div>
@@ -2446,7 +2425,7 @@ main();`;
                   {responseMetaB && (
                     <div className="pt-2 border-t border-slate-800 text-[10px] text-slate-400 flex justify-between">
                       <span>Mode: {responseMetaB.mode}</span>
-                      <span>Tokens: {responseMetaB.usage?.total_tokens ?? responseMetaB.token_count ?? "Unavailable"}</span>
+                      <span>Tokens: {responseMetaB.usage?.total_tokens ?? responseMetaB.token_count ?? tr("Unavailable")}</span>
                     </div>
                   )}
                 </div>
@@ -2587,7 +2566,7 @@ main();`;
                       State Context (Document, Log, Ticket, or Payload)
                     </label>
                     <span className="text-[10px] text-slate-500 font-mono">
-                      {jevState.length} chars
+                      {jevState.length} {tr("chars")}
                     </span>
                   </div>
                   <textarea
@@ -3077,7 +3056,7 @@ main();`;
                           className="absolute top-2.5 right-2.5 p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs flex items-center gap-1 z-10"
                         >
                           {copiedJevJson ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
-                          {copiedJevJson ? "Copied" : "Copy"}
+                          {copiedJevJson ? "Copied" : tr("Copy")}
                         </button>
                         <pre className="p-3 bg-slate-950 border border-white/[0.08] rounded-xl text-xs font-mono text-violet-200 overflow-x-auto max-h-[380px]">
                           {JSON.stringify(jevResponse, null, 2)}

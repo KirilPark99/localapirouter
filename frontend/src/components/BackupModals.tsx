@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import React, { useState, useRef } from "react";
 import {
   Download,
@@ -46,6 +47,7 @@ export const BackupExportModal: React.FC<BackupExportModalProps> = ({
   onClose,
   providers,
 }) => {
+  const { tr } = useI18n();
   const [selectedProviderIds, setSelectedProviderIds] = useState<number[]>(() =>
     providers.map((p) => p.id)
   );
@@ -127,7 +129,8 @@ export const BackupExportModal: React.FC<BackupExportModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Export Configuration (Keys + Providers)"
+      title={tr("Export Configuration (Keys + Providers)")}
+      busy={isExporting}
       maxWidth="lg"
     >
       <div className="space-y-4 text-xs">
@@ -161,7 +164,7 @@ export const BackupExportModal: React.FC<BackupExportModalProps> = ({
                 onClick={selectAll}
                 className="text-indigo-400 hover:text-indigo-300 transition-colors"
               >
-                Select all
+                {tr("Select all")}
               </button>
               <span className="text-slate-600">|</span>
               <button
@@ -223,7 +226,7 @@ export const BackupExportModal: React.FC<BackupExportModalProps> = ({
           <div>
             <div className="font-medium text-slate-200 flex items-center gap-1.5">
               <Network size={14} className="text-cyan-400" />
-              Include proxy configurations
+              {tr("Include proxy configurations")}
             </div>
             <div className="text-[11px] text-slate-400">
               Saves linked and configured proxies alongside credentials
@@ -235,7 +238,7 @@ export const BackupExportModal: React.FC<BackupExportModalProps> = ({
         <div className="p-3 bg-slate-950/60 border border-slate-800/80 rounded-xl space-y-2.5">
           <div className="font-medium text-slate-200 flex items-center gap-1.5">
             <Lock size={14} className="text-amber-400" />
-            Encrypted backup (required)
+            {tr("Encrypted backup (required)")}
           </div>
           <div className="relative">
             <input
@@ -256,7 +259,7 @@ export const BackupExportModal: React.FC<BackupExportModalProps> = ({
             </button>
           </div>
           <p className="text-[10px] text-amber-300/80">
-            Keep this passphrase safe: it is required when importing the backup.
+            {tr("Keep this passphrase safe: it is required when importing the backup.")}
           </p>
         </div>
 
@@ -265,9 +268,10 @@ export const BackupExportModal: React.FC<BackupExportModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            disabled={isExporting}
             className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium rounded-lg transition-colors cursor-pointer"
           >
-            Cancel
+            {tr("Cancel")}
           </button>
           <button
             type="button"
@@ -280,7 +284,7 @@ export const BackupExportModal: React.FC<BackupExportModalProps> = ({
             ) : (
               <Download size={14} />
             )}
-            <span>{isExporting ? "Generating..." : "Download file (.json)"}</span>
+            <span>{isExporting ? "Generating..." : tr("Download file (.json)")}</span>
           </button>
         </div>
       </div>
@@ -303,6 +307,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
   onClose,
   onSuccess,
 }) => {
+  const { tr } = useI18n();
   const [file, setFile] = useState<File | null>(null);
   const [fileContent, setFileContent] = useState<any>(null);
   const [isEncrypted, setIsEncrypted] = useState(false);
@@ -349,7 +354,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
     processSelectedFile(selected);
   };
 
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+  const handleDrop = (e: React.DragEvent<HTMLButtonElement>) => {
     e.preventDefault();
     const dropped = e.dataTransfer.files?.[0];
     if (!dropped) return;
@@ -444,7 +449,8 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Import Configuration (Keys + Providers)"
+      title={tr("Import Configuration (Keys + Providers)")}
+      busy={isImporting || isLoadingPreview}
       maxWidth="xl"
     >
       <div className="space-y-4 text-xs">
@@ -464,12 +470,12 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
               </div>
               <div>
                 <h4 className="text-sm font-bold">
-                  {importResult.success ? "Import Completed Successfully!" : importResult.partial ? "Import Completed with Warnings" : "Import Failed"}
+                  {importResult.success ? tr("Import Completed Successfully!") : importResult.partial ? tr("Import Completed with Warnings") : tr("Import Failed")}
                 </h4>
                 <p className="text-xs mt-0.5">
                   {importResult.success || importResult.partial
                     ? "Configuration has been applied. All keys are encrypted with this server's local master key."
-                    : "Configuration was not applied. The import was rolled back."}
+                    : tr("Configuration was not applied. The import was rolled back.")}
                 </p>
               </div>
             </div>
@@ -528,7 +534,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                 onClick={onClose}
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
               >
-                {importResult.success || importResult.partial ? "Close & Refresh" : "Close"}
+                {importResult.success || importResult.partial ? tr("Close & Refresh") : tr("Close")}
               </button>
             </div>
           </div>
@@ -537,38 +543,34 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
             {/* STEP 1: FILE PICKER */}
             {!previewData && (
               <div className="space-y-3">
-                <div
+                <input ref={fileInputRef} type="file" accept=".json" onChange={handleFileChange} className="hidden" disabled={isLoadingPreview || isImporting} />
+                <button
+                  type="button"
+                  disabled={isLoadingPreview || isImporting}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={handleDrop}
                   onClick={() => fileInputRef.current?.click()}
-                  className="p-8 border-2 border-dashed border-slate-700 hover:border-indigo-500 bg-slate-950/40 hover:bg-slate-900/40 rounded-xl flex flex-col items-center justify-center gap-3 text-center cursor-pointer transition-colors"
+                  className="w-full p-8 border-2 border-dashed border-slate-700 hover:border-indigo-500 bg-slate-950/40 hover:bg-slate-900/40 rounded-xl flex flex-col items-center justify-center gap-3 text-center cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-indigo-400"
                 >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".json"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
                   <div className="w-12 h-12 rounded-xl bg-indigo-950/60 border border-indigo-800/60 flex items-center justify-center text-indigo-400">
                     <FileUp size={24} />
                   </div>
                   <div>
                     <div className="font-semibold text-slate-200 text-sm">
-                      {file ? file.name : "Select or drag & drop backup file"}
+                      {file ? file.name : tr("Select or drag & drop backup file")}
                     </div>
                     <div className="text-slate-400 text-xs mt-0.5">
                       Supports encrypted MyAIrouter configuration backups (.json), not module-profile JSON or full SQLite snapshots
                     </div>
                   </div>
-                </div>
+                </button>
 
                 {/* Password input if file is encrypted */}
                 {isEncrypted && (
                   <div className="p-3 bg-amber-950/40 border border-amber-800/60 rounded-xl space-y-2.5">
                     <div className="flex items-center gap-2 text-amber-300 font-semibold">
                       <Lock size={15} />
-                      File is password protected
+                      {tr("File is password protected")}
                     </div>
                     <div className="relative">
                       <input
@@ -593,7 +595,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                       className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-medium rounded-lg transition-colors cursor-pointer"
                     >
                       {isLoadingPreview && <RefreshCw size={13} className="animate-spin" />}
-                      <span>Decrypt & Inspect</span>
+                      <span>{tr("Decrypt & Inspect")}</span>
                     </button>
                   </div>
                 )}
@@ -619,14 +621,14 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                     onClick={resetState}
                     className="text-slate-400 hover:text-slate-200 text-[11px] underline"
                   >
-                    Choose different file
+                    {tr("Choose different file")}
                   </button>
                 </div>
 
                 {/* Stat Badges */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div className="p-2.5 bg-slate-900 border border-slate-800 rounded-lg">
-                    <div className="text-[10px] text-slate-400 uppercase font-semibold">Providers</div>
+                    <div className="text-[10px] text-slate-400 uppercase font-semibold">{tr("Providers")}</div>
                     <div className="text-base font-bold text-slate-100 mt-0.5">
                       {previewData.total_providers}
                     </div>
@@ -636,7 +638,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                   </div>
 
                   <div className="p-2.5 bg-slate-900 border border-slate-800 rounded-lg">
-                    <div className="text-[10px] text-slate-400 uppercase font-semibold">API Keys</div>
+                    <div className="text-[10px] text-slate-400 uppercase font-semibold">{tr("API Keys")}</div>
                     <div className="text-base font-bold text-slate-100 mt-0.5">
                       {previewData.total_credentials}
                     </div>
@@ -711,7 +713,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                     />
                     <div>
                       <span className="text-slate-200 font-medium">
-                        Update existing provider settings
+                        {tr("Update existing provider settings")}
                       </span>
                       <p className="text-[10px] text-slate-400">
                         Updates base_url, endpoints and merges group folders
@@ -728,7 +730,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                     />
                     <div>
                       <span className="text-slate-200 font-medium">
-                        Skip duplicate credentials
+                        {tr("Skip duplicate credentials")}
                       </span>
                       <p className="text-[10px] text-slate-400">
                         Prevents creating identical API keys for the same provider
@@ -745,7 +747,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                     />
                     <div>
                       <span className="text-slate-200 font-medium">
-                        Automatically run Model Discovery
+                        {tr("Automatically run Model Discovery")}
                       </span>
                       <p className="text-[10px] text-slate-400">
                         Immediately fetches available models for new keys into the catalog
@@ -759,9 +761,10 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                   <button
                     type="button"
                     onClick={resetState}
+                    disabled={isImporting}
                     className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium rounded-lg transition-colors cursor-pointer"
                   >
-                    Back
+                    {tr("Back")}
                   </button>
                   <button
                     type="button"
@@ -774,7 +777,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                     ) : (
                       <Upload size={14} />
                     )}
-                    <span>{isImporting ? "Importing..." : "Import to Server"}</span>
+                    <span>{isImporting ? "Importing..." : tr("Import to Server")}</span>
                   </button>
                 </div>
               </div>

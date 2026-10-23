@@ -96,9 +96,9 @@ export interface TranslationSchema {
     models: string;
     routing: string;
     fusion: string;
-    judge?: string;
-    modules?: string;
-    compression?: string;
+    judge: string;
+    modules: string;
+    compression: string;
     keys: string;
     proxies: string;
     playground: string;

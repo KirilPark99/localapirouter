@@ -4,12 +4,13 @@ import { apiRequest } from "../api/client";
 import { Provider, ProviderCreate } from "../types";
 import { StatusBadge } from "../components/StatusBadge";
 import { Modal } from "../components/Modal";
+import { LoadError } from "../components/LoadError";
 import { NotesModal } from "../components/NotesModal";
 import { BackupExportModal, BackupImportModal } from "../components/BackupModals";
 import { useI18n } from "../i18n/context";
 
 export const ProvidersPage: React.FC = () => {
-  const { t } = useI18n();
+  const { t , tr } = useI18n();
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -178,12 +179,12 @@ export const ProvidersPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-slate-100">{t.providers.title}</h2>
           <p className="text-xs text-slate-400">{t.providers.subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setIsExportModalOpen(true)}
             className="btn-press flex items-center gap-1.5 px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 text-xs font-medium rounded-xl shadow-xs transition-colors border border-white/[0.08] cursor-pointer"
@@ -211,11 +212,9 @@ export const ProvidersPage: React.FC = () => {
       </div>
 
       {loadError && (
-        <div role="alert" className="text-sm text-rose-300">
-          {loadError} <button onClick={loadProviders} disabled={loading} className="underline">Retry</button>
-        </div>
+        <LoadError message={loadError} onRetry={loadProviders} loading={loading} />
       )}
-      <div className="glass-card card-specular rounded-2xl border border-white/[0.07] overflow-hidden shadow-xl">
+      <div className="glass-card card-specular rounded-2xl border border-white/[0.07] overflow-x-auto shadow-xl">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="border-b border-white/[0.06] bg-white/[0.02] text-slate-400 font-semibold uppercase tracking-wider text-[10px] font-mono">
@@ -282,7 +281,7 @@ export const ProvidersPage: React.FC = () => {
                         ? "text-amber-400 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20"
                         : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]"
                     }`}
-                    title={p.notes ? "Заметка" : "Добавить заметку"}
+                    title={p.notes ? tr("Note") : tr("Add note")}
                   >
                     <StickyNote size={14} />
                   </button>
@@ -316,7 +315,7 @@ export const ProvidersPage: React.FC = () => {
         <form onSubmit={handleSave} className="space-y-4">
           {!editingProvider && (
             <div>
-              <label className="block text-[11px] font-medium text-slate-400 mb-1.5">Presets / Templates:</label>
+              <label className="block text-[11px] font-medium text-slate-400 mb-1.5">{tr("Presets / Templates")}:</label>
               <div className="flex flex-wrap gap-1.5">
                 {[
                   {

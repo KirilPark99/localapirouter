@@ -22,46 +22,46 @@ export const bn: DocContent = {
           "title": "রাউটিং মোডের তুলনা",
           "table": {
             "headers": [
-              "Mode / Мод",
-              "Slug Prefix",
-              "Target / Цель",
-              "Strategy / Стратегия",
-              "Latency / Задержка"
+              "ধরন",
+              "স্লাগের উপসর্গ",
+              "লক্ষ্য",
+              "কৌশল",
+              "বিলম্ব"
             ],
             "rows": [
               [
-                "Direct Routing",
-                "none or provider/",
-                "Single Provider Model",
-                "Round-robin across healthy credentials",
-                "Lowest (single hop)"
+                "সরাসরি রুটিং",
+                "উপসর্গ ছাড়া বা provider/",
+                "এক প্রদানকারীর মডেল",
+                "বৈধ পরিচয়তথ্যে পর্যায়ক্রমিক ঘূর্ণন",
+                "সর্বনিম্ন (এক ধাপ)"
               ],
               [
-                "Priority Fallback",
+                "অগ্রাধিকারভিত্তিক ফলব্যাক",
                 "route/*",
-                "Ordered Chain of Models/Profiles",
-                "Sequential try-next on 429 / 5xx error",
-                "Fast on 1st, robust on failure"
+                "মডেল ও প্রোফাইলের সাজানো শৃঙ্খল",
+                "429 / 5xx ত্রুটিতে ক্রমান্বয়ে পরের বিকল্প চেষ্টা করে",
+                "প্রথম চেষ্টায় দ্রুত, ব্যর্থতায় স্থিতিশীল"
               ],
               [
-                "Model Fusion",
+                "মডেল ফিউশন",
                 "fusion/*",
-                "Multi-Model Ensemble + Judge",
-                "Parallel execution with consensus synthesis",
-                "Higher (multi-model + judge deliberation)"
+                "মডেল দল ও মূল্যায়নকারী",
+                "সমান্তরাল চালনা ও ঐকমত্যভিত্তিক সমন্বয়",
+                "বেশি (একাধিক মডেল ও মূল্যায়ন)"
               ],
               [
                 "Jev System One",
                 "direct, /v1/systemone, jev/*",
-                "Discrete Decision Primitives",
-                "Fast rubric & choice evaluation with calibrated probabilities",
-                "Ultra-low / Instant"
+                "পৃথক সিদ্ধান্তের আদিম উপাদান",
+                "ক্যালিব্রেট করা সম্ভাবনাসহ মানদণ্ড ও বিকল্পের দ্রুত মূল্যায়ন",
+                "অতি কম / তাৎক্ষণিক"
               ]
             ]
           }
         }
       ],
-      "badge": "Core Architecture",
+      "badge": "মূল গঠন",
       "highlights": [
         "৪টি রাউটিং ইঞ্জিন: ডাইরেক্ট, প্রায়োরিটি ফলব্যাক (নেস্টেড), মডেল ফিউশন এবং জেভ (Jev) সিস্টেম ওয়ান ডিসিশন",
         "OpenAI API (/v1/chat/completions) এবং Ollama (/api/tags) এর সাথে সম্পূর্ণ সামঞ্জস্য",
@@ -78,7 +78,7 @@ export const bn: DocContent = {
         {
           "title": "1. cURL কুইকস্টার্ট",
           "code": {
-            "title": "cURL Chat Completion",
+            "title": "cURL দিয়ে চ্যাট উত্তর",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
           }
@@ -86,7 +86,7 @@ export const bn: DocContent = {
         {
           "title": "2. পাইথন ওপেনএআই এসডিকে",
           "code": {
-            "title": "Python Client (Streaming)",
+            "title": "Python ক্লায়েন্ট (স্ট্রিমিং)",
             "lang": "python",
             "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"http://localhost:8000/v1\",\n    api_key=\"sk-router-YOUR_KEY\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
           }
@@ -94,13 +94,13 @@ export const bn: DocContent = {
         {
           "title": "3. Node.js / TypeScript",
           "code": {
-            "title": "TypeScript OpenAI Client",
+            "title": "TypeScript-এ OpenAI ক্লায়েন্ট",
             "lang": "typescript",
             "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"http://localhost:8000/v1\",\n  apiKey: \"sk-router-YOUR_KEY\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
           }
         }
       ],
-      "badge": "2-Minute Setup"
+      "badge": "২ মিনিটে সেটআপ"
     },
     {
       "id": "models",
@@ -112,30 +112,30 @@ export const bn: DocContent = {
           "title": "অ্যাড্রেসিং হায়ারার্কি",
           "table": {
             "headers": [
-              "Addressing Type / Тип",
-              "Example Request / Пример",
-              "Routing Behavior / Поведение"
+              "ঠিকানার ধরন",
+              "অনুরোধের উদাহরণ",
+              "রুটিং আচরণ"
             ],
             "rows": [
               [
-                "Canonical Slug",
+                "মানক স্লাগ",
                 "gemini-2.5-flash",
-                "Resolves to highest priority provider with healthy credentials"
+                "বৈধ পরিচয়তথ্যসহ সর্বোচ্চ অগ্রাধিকারের প্রদানকারী বেছে নেয়"
               ],
               [
-                "Provider-Qualified",
+                "প্রদানকারী নির্দিষ্ট",
                 "openrouter/meta-llama/llama-3.3-70b",
-                "Forces execution strictly via specified upstream provider"
+                "শুধু নির্দিষ্ট প্রদানকারীর মাধ্যমে চালায়"
               ],
               [
-                "Route Profile",
+                "রুট প্রোফাইল",
                 "route/coding-fallback",
-                "Executes multi-tier priority fallback chain on 429/5xx errors"
+                "429/5xx ত্রুটিতে বহুস্তরের অগ্রাধিকারভিত্তিক ফলব্যাক চালায়"
               ],
               [
-                "Fusion Profile",
+                "ফিউশন প্রোফাইল",
                 "fusion/code-jury",
-                "Parallel multi-model execution synthesized by a Judge LLM"
+                "একাধিক মডেল সমান্তরালে চলে, মূল্যায়ন মডেল ফল একত্র করে"
               ]
             ]
           }
@@ -152,7 +152,7 @@ export const bn: DocContent = {
           ]
         }
       ],
-      "badge": "Addressing"
+      "badge": "ঠিকানা নির্ধারণ"
     },
     {
       "id": "ollama",
@@ -163,7 +163,7 @@ export const bn: DocContent = {
         {
           "title": "ওলামা সিএলআই ইন্টিগ্রেশন",
           "code": {
-            "title": "Bash / Terminal",
+            "title": "Bash / টার্মিনাল",
             "lang": "bash",
             "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST=http://localhost:8000\n\n# View all registered models, route profiles, and fusion profiles\nollama list\n\n# Execute queries directly through the OpenAI-compatible gateway\nollama run gemini-2.5-flash \"Write a Fibonacci function in Go\" "
           }
@@ -172,31 +172,31 @@ export const bn: DocContent = {
           "title": "সমর্থিত ওলামা এন্ডপয়েন্ট",
           "table": {
             "headers": [
-              "Endpoint / Эндпоинт",
-              "Method / Метод",
-              "Description / Описание"
+              "এন্ডপয়েন্ট",
+              "পদ্ধতি",
+              "বিবরণ"
             ],
             "rows": [
               [
                 "/api/tags",
                 "GET",
-                "Returns list of all active models and route profiles formatted as Ollama tags"
+                "সব সক্রিয় মডেল ও রুট প্রোফাইল Ollama ট্যাগের বিন্যাসে ফেরত দেয়"
               ],
               [
                 "/api/show",
                 "POST",
-                "Returns detailed model parameters, template info, and context length"
+                "মডেলের বিস্তারিত পরামিতি, টেমপ্লেটের তথ্য ও প্রসঙ্গের দৈর্ঘ্য ফেরত দেয়"
               ],
               [
                 "/api/version",
                 "GET",
-                "Returns gateway compatibility version info"
+                "গেটওয়ের সামঞ্জস্য সংস্করণের তথ্য ফেরত দেয়"
               ]
             ]
           }
         }
       ],
-      "badge": "Drop-in Ollama"
+      "badge": "সরাসরি Ollama সামঞ্জস্য"
     },
     {
       "id": "intelligence-ratings",
@@ -208,36 +208,36 @@ export const bn: DocContent = {
           "title": "বেঞ্চমার্ক মেট্রিক্স",
           "table": {
             "headers": [
-              "Metric / Показатель",
-              "Range / Диапазон",
-              "Description / Значение"
+              "পরিমাপ",
+              "সীমা",
+              "অর্থ"
             ],
             "rows": [
               [
-                "Quality Index",
+                "মানের সূচক",
                 "0 — 100",
-                "Composite intelligence index based on coding, math, reasoning, and instruction following"
+                "কোডিং, গণিত, যুক্তি ও নির্দেশ পালনের ভিত্তিতে যৌগিক বুদ্ধিমত্তার সূচক"
               ],
               [
-                "Output Speed",
+                "আউটপুটের গতি",
                 "10 — 300+ tok/s",
-                "Median streaming completion velocity measured on real workloads"
+                "বাস্তব কাজের চাপে মাপা স্ট্রিমিং তৈরির গতির মধ্যক"
               ],
               [
-                "Context Window",
-                "4K — 2M+ tokens",
-                "Maximum active input context supported by the model architecture"
+                "প্রসঙ্গ উইন্ডো",
+                "4K — 2M+ টোকেন",
+                "মডেলের গঠন সমর্থিত সর্বোচ্চ ইনপুট প্রসঙ্গ"
               ],
               [
-                "Pricing (1M tokens)",
+                "প্রতি দশ লাখ টোকেনের দাম",
                 "$0.05 — $60.00",
-                "Estimated blended cost per million prompt and completion tokens"
+                "প্রতি দশ লাখ ইনপুট ও আউটপুট টোকেনের আনুমানিক যৌথ খরচ"
               ]
             ]
           }
         }
       ],
-      "badge": "Benchmarks"
+      "badge": "কর্মক্ষমতার পরীক্ষা"
     },
     {
       "id": "model-limits",
@@ -249,29 +249,29 @@ export const bn: DocContent = {
           "title": "দ্বৈত-স্তর লিমিট প্রয়োগ",
           "table": {
             "headers": [
-              "Layer / Уровень",
-              "Target / Объект",
-              "Configurable Parameters",
-              "Behavior on Limit"
+              "স্তর",
+              "লক্ষ্যবস্তু",
+              "কনফিগারযোগ্য পরামিতি",
+              "সীমায় পৌঁছালে আচরণ"
             ],
             "rows": [
               [
-                "Upstream Layer",
-                "Provider Credential",
-                "RPM limit, TPM limit, max concurrency",
-                "Skips busy key, routes to next available healthy key"
+                "প্রদানকারী স্তর",
+                "প্রদানকারীর পরিচয়তথ্য",
+                "RPM সীমা, TPM সীমা, সর্বোচ্চ সমসাময়িক অনুরোধ",
+                "ব্যস্ত কী এড়িয়ে পরবর্তী সচল ও উপলব্ধ কী ব্যবহার করে"
               ],
               [
-                "Client Router Layer",
-                "Router API Key",
-                "RPM, TPM, total requests quota, expiration",
-                "Returns HTTP 429 Too Many Requests to client app"
+                "ক্লায়েন্ট রাউটার স্তর",
+                "রাউটারের API কী",
+                "RPM, TPM, মোট অনুরোধের কোটা, মেয়াদ",
+                "ক্লায়েন্ট অ্যাপে HTTP 429 (অতিরিক্ত অনুরোধ) ফেরত দেয়"
               ]
             ]
           }
         }
       ],
-      "badge": "Quotas & RPM"
+      "badge": "কোটা ও RPM"
     },
     {
       "id": "thinking-cot",
@@ -282,7 +282,7 @@ export const bn: DocContent = {
         {
           "title": "রিজনিং প্যারামিটারের উদাহরণ",
           "code": {
-            "title": "cURL Reasoning Request",
+            "title": "cURL দিয়ে যুক্তির অনুরোধ",
             "lang": "bash",
             "content": "# Send standard reasoning_effort to any provider\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
           }
@@ -291,7 +291,7 @@ export const bn: DocContent = {
           "title": "প্রোভাইডার ট্রান্সলেশন ম্যাট্রিক্স",
           "table": {
             "headers": [
-              "Standard Parameter",
+              "মানক পরামিতি",
               "Anthropic Claude",
               "Google Gemini",
               "Groq / DeepSeek"
@@ -325,7 +325,7 @@ export const bn: DocContent = {
           }
         }
       ],
-      "badge": "Reasoning Effort"
+      "badge": "যুক্তির মাত্রা"
     },
     {
       "id": "direct-routing",
@@ -336,13 +336,13 @@ export const bn: DocContent = {
         {
           "title": "ডাইরেক্ট রাউটিং কোড উদাহরণ",
           "code": {
-            "title": "Direct Routing Requests",
+            "title": "সরাসরি রুটিং অনুরোধ",
             "lang": "bash",
             "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
           }
         }
       ],
-      "badge": "Low Latency"
+      "badge": "কম বিলম্ব"
     },
     {
       "id": "priority-fallback",
@@ -354,36 +354,36 @@ export const bn: DocContent = {
           "title": "ফলব্যাক কাজের পদ্ধতি",
           "table": {
             "headers": [
-              "Feature / Возможность",
-              "Configuration / Настройка",
-              "Benefit / Преимущество"
+              "বৈশিষ্ট্য",
+              "কনফিগারেশন",
+              "সুবিধা"
             ],
             "rows": [
               [
-                "Candidate Sequence",
-                "Ordered list (Candidate 1 -> 2 -> 3)",
-                "Ensures primary low-cost models are tried first before expensive fallbacks"
+                "বিকল্পের ক্রম",
+                "সাজানো তালিকা (বিকল্প 1 -> 2 -> 3)",
+                "ব্যয়বহুল বিকল্পের আগে কম খরচের মূল মডেল চেষ্টা করে"
               ],
               [
-                "Nested Profiles",
+                "নেস্ট করা প্রোফাইল",
                 "candidate_type: 'profile'",
-                "Allows sharing base queues (e.g. embed route/standard inside route/premium)"
+                "মূল সারি ভাগ করা যায়, যেমন route/premium-এর ভেতরে route/standard"
               ],
               [
-                "Credential Groups",
+                "পরিচয়তথ্যের গ্রুপ",
                 "credential_group: 'folder_name' or 'all'",
-                "Restricts fallback candidate to team keys or enables full provider pool"
+                "ফলব্যাককে দলের কীতে সীমিত রাখে বা পুরো প্রদানকারী পুল ব্যবহার করে"
               ],
               [
-                "Overrides",
+                "ওভাররাইড",
                 "temperature, context_length, reasoning",
-                "Fine-tunes behavior per fallback step independently of request"
+                "অনুরোধ থেকে আলাদা করে প্রতিটি ফলব্যাক ধাপের আচরণ ঠিক করে"
               ]
             ]
           }
         }
       ],
-      "badge": "Nested Chains"
+      "badge": "নেস্ট করা শৃঙ্খল"
     },
     {
       "id": "fusion",
@@ -394,7 +394,7 @@ export const bn: DocContent = {
         {
           "title": "স্ট্রিমিং ডিলিবারেশন উদাহরণ",
           "code": {
-            "title": "SSE Fusion Stream",
+            "title": "SSE ফিউশন স্ট্রিম",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
           }
@@ -403,31 +403,31 @@ export const bn: DocContent = {
           "title": "জাজ কার্যকৌশল",
           "table": {
             "headers": [
-              "Strategy / Стратегия",
+              "কৌশল",
               "ID",
-              "Operation / Принцип работы"
+              "কার্যপদ্ধতি"
             ],
             "rows": [
               [
-                "Best-of-N",
+                "N-এর মধ্যে সেরা",
                 "best_of_n",
-                "Compares all candidate drafts and selects the highest scoring complete response"
+                "সব খসড়া তুলনা করে সর্বোচ্চ নম্বরের পূর্ণ উত্তর বেছে নেয়"
               ],
               [
-                "Consensus",
+                "ঐকমত্য",
                 "consensus",
-                "Synthesizes a unified response combining best points and resolving discrepancies"
+                "সেরা দিক একত্র করে ও অমিল মিটিয়ে সমন্বিত উত্তর তৈরি করে"
               ],
               [
-                "Critique & Rewrite",
+                "সমালোচনা ও পুনর্লিখন",
                 "critique_and_rewrite",
-                "Critiques weaknesses in each draft and writes a superior comprehensive answer"
+                "প্রতিটি খসড়ার দুর্বলতা বিশ্লেষণ করে উন্নত পূর্ণ উত্তর লেখে"
               ]
             ]
           }
         }
       ],
-      "badge": "AI Ensembles"
+      "badge": "AI দল"
     },
     {
       "id": "jev-systemone",
@@ -439,29 +439,29 @@ export const bn: DocContent = {
           "title": "ডিসিশন প্রিমিটিভ ও মূল্যায়ন রুব্রিক্স",
           "table": {
             "headers": [
-              "Primitive / Примитив",
-              "Type / Тип",
-              "Output Structure",
-              "Description & Usage / Назначение"
+              "আদিম উপাদান",
+              "ধরন",
+              "আউটপুটের গঠন",
+              "বিবরণ ও ব্যবহার"
             ],
             "rows": [
               [
                 "choice",
-                "Categorical / Категориальный",
+                "শ্রেণিভিত্তিক",
                 "probabilities: {option: float}, choice: string",
-                "Calculates calibrated probability distribution across discrete options (e.g. intent routing, priority triage, sentiment)."
+                "অভিপ্রায়, অগ্রাধিকার ও অনুভূতির মতো পৃথক বিকল্পের ক্যালিব্রেট করা সম্ভাবনা গণনা করে।"
               ],
               [
                 "score",
-                "Quantitative / Числовой",
+                "সংখ্যাভিত্তিক",
                 "score: float, confidence: float",
-                "Computes a numerical score within a defined rubric range (e.g. risk score 0.0-1.0, quality rating 1-5)."
+                "নির্ধারিত সীমায় সংখ্যাভিত্তিক স্কোর গণনা করে, যেমন ঝুঁকি 0.0-1.0 বা মান 1-5।"
               ],
               [
                 "noul",
-                "Binary / Булево",
+                "বুলিয়ান",
                 "value: bool, confidence: float",
-                "Evaluates a strict boolean assertion or safety guardrail condition with associated confidence."
+                "বুলিয়ান দাবি বা নিরাপত্তার শর্ত আস্থার মাত্রাসহ মূল্যায়ন করে।"
               ]
             ]
           }
@@ -469,7 +469,7 @@ export const bn: DocContent = {
         {
           "title": "REST এপিআই স্পেসিফিকেশন (POST /v1/systemone)",
           "code": {
-            "title": "System One Decision Request",
+            "title": "System One সিদ্ধান্তের অনুরোধ",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
           }
@@ -494,7 +494,7 @@ export const bn: DocContent = {
           ]
         }
       ],
-      "badge": "⚡ System One Decisions",
+      "badge": "⚡ System One সিদ্ধান্ত",
       "highlights": [
         "সিস্টেম ওয়ান ডিসিশন ইঞ্জিন: ক্যালিব্রেটেড সম্ভাব্যতা সহ সাব-সেকেন্ড ক্লাসিফিকেশন এবং রুব্রিক মূল্যায়ন",
         "৩টি ডিসিশন প্রিমিটিভ: Choice (ক্যাটেগরিক্যাল সম্ভাবনা বণ্টন), Score (সংখ্যাসূচক স্কোর) এবং Noul (বুলিয়ান সিদ্ধান্ত)",
@@ -513,82 +513,82 @@ export const bn: DocContent = {
           "title": "প্রদানকারী সক্ষমতা ম্যাট্রিক্স",
           "table": {
             "headers": [
-              "Provider",
+              "প্রোভাইডার",
               "ID",
-              "Default Base URL",
-              "Keyless",
-              "Streaming"
+              "ডিফল্ট বেস URL",
+              "কী ছাড়া",
+              "স্ট্রিমিং"
             ],
             "rows": [
               [
                 "OpenAI",
                 "openai",
                 "https://api.openai.com/v1",
-                "No",
-                "Yes (SSE)"
+                "না",
+                "হ্যাঁ (SSE)"
               ],
               [
                 "Google Gemini",
                 "gemini",
                 "https://generativelanguage.googleapis.com",
-                "No",
-                "Yes (SSE)"
+                "না",
+                "হ্যাঁ (SSE)"
               ],
               [
                 "Anthropic",
                 "anthropic",
                 "https://api.anthropic.com/v1",
-                "No",
-                "Yes (SSE)"
+                "না",
+                "হ্যাঁ (SSE)"
               ],
               [
                 "Groq",
                 "groq",
                 "https://api.groq.com/openai/v1",
-                "No",
-                "Yes (SSE)"
+                "না",
+                "হ্যাঁ (SSE)"
               ],
               [
-                "Ollama (Local)",
+                "Ollama (স্থানীয়)",
                 "ollama",
                 "http://localhost:11434",
-                "Yes",
-                "Yes (SSE/NDJSON)"
+                "হ্যাঁ",
+                "হ্যাঁ (SSE/NDJSON)"
               ],
               [
                 "DeepSeek",
                 "deepseek",
                 "https://api.deepseek.com",
-                "No",
-                "Yes (SSE)"
+                "না",
+                "হ্যাঁ (SSE)"
               ],
               [
                 "Cerebras",
                 "cerebras",
                 "https://api.cerebras.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "না",
+                "হ্যাঁ (SSE)"
               ],
               [
                 "OpenRouter",
                 "openrouter",
                 "https://openrouter.ai/api/v1",
-                "No",
-                "Yes (SSE)"
+                "না",
+                "হ্যাঁ (SSE)"
               ],
               [
                 "Mistral AI",
                 "mistral",
                 "https://api.mistral.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "না",
+                "হ্যাঁ (SSE)"
               ],
               [
                 "xAI (Grok)",
                 "xai",
                 "https://api.x.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "না",
+                "হ্যাঁ (SSE)"
               ]
             ]
           }
@@ -596,13 +596,13 @@ export const bn: DocContent = {
         {
           "title": "স্থানীয় ওলামা কী-লেস মোড কনফিগারেশন",
           "code": {
-            "title": "Add Ollama via API or UI",
+            "title": "API বা ইন্টারফেস দিয়ে Ollama যোগ করুন",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -d '{\n    \"provider\": \"ollama\",\n    \"name\": \"Local Workstation Ollama\",\n    \"api_key\": \"keyless\",\n    \"base_url\": \"http://127.0.0.1:11434\",\n    \"is_active\": true\n  }'"
           }
         }
       ],
-      "badge": "Multi-Provider",
+      "badge": "একাধিক প্রদানকারী",
       "highlights": [
         "OpenAI, Anthropic, Gemini, Groq, DeepSeek, Cerebras, Mistral, xAI, OpenRouter এর সম্পূর্ণ সমর্থন",
         "কী-লেস মোড: ডামি চাবি ছাড়াই স্থানীয় ওলামা (http://localhost:11434) সংযুক্ত করুন",
@@ -619,13 +619,13 @@ export const bn: DocContent = {
         {
           "title": "ম্যানুয়াল হেলথ ভেরিফিকেশন চালানো",
           "code": {
-            "title": "Health Check Endpoint",
+            "title": "স্বাস্থ্য পরীক্ষার এন্ডপয়েন্ট",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials/cred_abc123/health-check \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\"\n\n# Response:\n# {\n#   \"status\": \"healthy\",\n#   \"latency_ms\": 142.5,\n#   \"checked_at\": \"2026-09-13T14:15:00Z\"\n# }"
           }
         }
       ],
-      "badge": "Encrypted Vault",
+      "badge": "এনক্রিপ্ট করা ভান্ডার",
       "highlights": [
         "AES-128-CBC ফার্নেট এনক্রিপশন: ডাটাবেসে সেভ করার পূর্বে প্রতিটি কী এনক্রিপ্ট করা হয়",
         "কী মাস্কিং: গোপন কোড কখনই ইন্টারফেসে প্রকাশিত হয় না (যেমন sk-ant...7a9f)",
@@ -643,47 +643,47 @@ export const bn: DocContent = {
           "title": "ক্লায়েন্ট কী প্যারামিটার রেফারেন্স",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Default",
-              "Description"
+              "ক্ষেত্র",
+              "ধরন",
+              "ডিফল্ট",
+              "বিবরণ"
             ],
             "rows": [
               [
                 "name",
                 "string",
-                "Required",
-                "Human-readable label for the client or application"
+                "আবশ্যক",
+                "ক্লায়েন্ট বা অ্যাপের বোধগম্য নাম"
               ],
               [
                 "rate_limit_rpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum allowed HTTP requests per 60-second window"
+                "null (সীমাহীন)",
+                "প্রতি ৬০ সেকেন্ডে অনুমোদিত সর্বোচ্চ HTTP অনুরোধ"
               ],
               [
                 "rate_limit_tpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum total tokens allowed per 60-second window"
+                "null (সীমাহীন)",
+                "প্রতি ৬০ সেকেন্ডে অনুমোদিত সর্বোচ্চ মোট টোকেন"
               ],
               [
                 "allowed_models",
                 "string[]",
-                "null (all models)",
-                "Array of model slugs permitted for inference"
+                "null (সব মডেল)",
+                "ইনফারেন্সের জন্য অনুমোদিত মডেল স্লাগের তালিকা"
               ],
               [
                 "expires_at",
-                "ISO string",
-                "null (never)",
-                "UTC timestamp after which requests return HTTP 401"
+                "ISO স্ট্রিং",
+                "null (কখনো নয়)",
+                "যে UTC সময়ের পরে অনুরোধ HTTP 401 ফেরত দেয়"
               ]
             ]
           }
         }
       ],
-      "badge": "Access Governance",
+      "badge": "প্রবেশাধিকার ব্যবস্থাপনা",
       "highlights": [
         "SHA-256 ওয়ান-ওয়ে হ্যাশ: গোপন চাবি ডাটাবেসে প্লেইন টেক্সট হিসেবে সংরক্ষিত থাকে না",
         "রেট লিমিটিং: প্রতি মিনিটে রিকোয়েস্ট (RPM) এবং টোকেন (TPM) এর সুনির্দিষ্ট নিয়ন্ত্রণ",
@@ -700,13 +700,13 @@ export const bn: DocContent = {
         {
           "title": "প্রক্সি ফরম্যাটের উদাহরণ",
           "code": {
-            "title": "Supported Proxy URI Formats",
+            "title": "সমর্থিত প্রক্সি URI বিন্যাস",
             "lang": "bash",
             "content": "# Standard HTTP proxy:\nhttp://proxy.corporate.internal:8080\n\n# Authenticated HTTP proxy:\nhttp://username:<PROXY_PASSWORD>@us-east.proxy-vendor.com:3128\n\n# Authenticated SOCKS5 proxy:\nsocks5://proxyuser:<PROXY_PASSWORD>@sg-node.vpn-provider.net:1080"
           }
         }
       ],
-      "badge": "Egress & Geo",
+      "badge": "বহির্গামী ট্রাফিক ও ভূগোল",
       "highlights": [
         "সম্পূর্ণ প্রোটোকল সমর্থন: HTTP, HTTPS এবং SOCKS5 (socks5://user:pass@host:port)",
         "দেশ ও জিও ট্যাগ: আঞ্চলিক বিধিনিষেধ অতিক্রম করতে ISO কোড (US, DE, SG, JP) নির্ধারণ করুন",
@@ -723,13 +723,13 @@ export const bn: DocContent = {
         {
           "title": "এপিআই এর মাধ্যমে ব্যাকআপ এক্সপোর্ট",
           "code": {
-            "title": "Encrypted Backup Endpoint",
+            "title": "এনক্রিপ্ট করা ব্যাকআপের এন্ডপয়েন্ট",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/system/backup \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\": \"<BACKUP_PASSPHRASE>\"}' \\\n  -o router_backup_2026-09-13.enc"
           }
         }
       ],
-      "badge": "Disaster Recovery",
+      "badge": "দুর্যোগ পুনরুদ্ধার",
       "highlights": [
         "PBKDF2 HMAC-SHA256 কী ডেরিভেশন এবং AES-256-GCM প্রমাণীকরণ সহ শক্তিশালী সুরক্ষা",
         "সম্পূর্ণ সিস্টেম স্ন্যাপশট: মডেল, সরবরাহকারী চাবি, রুট প্রোফাইল, ফিউশন জুরি, প্রক্সি এবং ক্লায়েন্ট চাবি",
@@ -747,66 +747,66 @@ export const bn: DocContent = {
           "title": "লগ এন্ট্রি স্কিমা",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Description"
+              "ক্ষেত্র",
+              "ধরন",
+              "বিবরণ"
             ],
             "rows": [
               [
                 "id",
                 "string (UUID)",
-                "Unique identifier for the inference request transaction"
+                "ইনফারেন্স অনুরোধের অনন্য শনাক্তকারী"
               ],
               [
                 "timestamp",
                 "ISO 8601",
-                "UTC start time when client request was received"
+                "ক্লায়েন্ট অনুরোধ পাওয়ার UTC সময়"
               ],
               [
                 "client_key_id",
                 "string",
-                "ID of the authorizing client API key (or 'master' / 'anon')"
+                "অনুমতিদাতা ক্লায়েন্ট API কীর ID অথবা 'master' / 'anon'"
               ],
               [
                 "model_requested",
                 "string",
-                "Raw model parameter received in the client payload"
+                "ক্লায়েন্ট পেলোডে পাওয়া মূল model পরামিতি"
               ],
               [
                 "model_resolved",
                 "string",
-                "Canonical model slug and provider that fulfilled the request"
+                "অনুরোধ পূরণ করা মডেলের মানক স্লাগ ও প্রদানকারী"
               ],
               [
                 "status_code",
                 "integer",
-                "Final HTTP response status returned to client (e.g. 200, 429, 502)"
+                "ক্লায়েন্টকে ফেরত দেওয়া চূড়ান্ত HTTP স্ট্যাটাস, যেমন 200, 429, 502"
               ],
               [
                 "latency_ms",
                 "float",
-                "Total end-to-end response duration in milliseconds"
+                "শুরু থেকে শেষ পর্যন্ত মোট সাড়ার সময়, মিলিসেকেন্ডে"
               ],
               [
                 "prompt_tokens",
                 "integer",
-                "Token count of input messages"
+                "ইনপুট বার্তার টোকেন সংখ্যা"
               ],
               [
                 "completion_tokens",
                 "integer",
-                "Token count of generated response (including reasoning)"
+                "উত্তরের টোকেন সংখ্যা, যুক্তিসহ"
               ],
               [
                 "cost_usd",
                 "float",
-                "Calculated monetary cost based on upstream token tariffs"
+                "প্রদানকারীর টোকেনের হার অনুযায়ী গণনা করা খরচ"
               ]
             ]
           }
         }
       ],
-      "badge": "Observability",
+      "badge": "পর্যবেক্ষণযোগ্যতা",
       "highlights": [
         "তিন ধরণের টোকেন অ্যাকাউন্টিং: প্রম্পট, কমপ্লিশন এবং রিজনিং টোকেন স্বাধীনভাবে ট্র্যাক করা হয়",
         "ওয়াটারফল ফেইলওভার ইন্সপেক্টর: প্রতিটি হপ, টাইমআউট এবং রিট্রাই চেষ্টার ধাপে ধাপে ভিজ্যুয়ালাইজেশন",
@@ -824,36 +824,36 @@ export const bn: DocContent = {
           "title": "এফএসএম স্টেট লাইফসাইকেল",
           "table": {
             "headers": [
-              "Transition",
-              "Condition",
-              "Action Taken"
+              "পরিবর্তন",
+              "শর্ত",
+              "গৃহীত পদক্ষেপ"
             ],
             "rows": [
               [
                 "CLOSED -> OPEN",
-                "5 consecutive failures (5xx / Timeout)",
-                "Trip circuit breaker; mark credential unavailable; start 30s timer"
+                "পরপর ৫ বার ব্যর্থতা (5xx / সময় শেষ)",
+                "সার্কিট ব্রেকার খুলুন, পরিচয়তথ্য অনুপলব্ধ করুন, ৩০ সেকেন্ডের টাইমার চালান"
               ],
               [
                 "OPEN -> HALF-OPEN",
-                "Cooldown timer (30s) expires",
-                "Allow 1 probe request through to verify upstream availability"
+                "অপেক্ষার সময় (৩০ সেকেন্ড) শেষ",
+                "প্রদানকারীর সচলতা যাচাইয়ে একটি পরীক্ষার অনুরোধ দিন"
               ],
               [
                 "HALF-OPEN -> CLOSED",
-                "Probe succeeds with HTTP 200",
-                "Reset failure count to 0; restore credential to active rotation pool"
+                "পরীক্ষা HTTP 200-সহ সফল",
+                "ব্যর্থতার সংখ্যা ০ করুন এবং পরিচয়তথ্য সক্রিয় পুলে ফেরান"
               ],
               [
                 "HALF-OPEN -> OPEN",
-                "Probe fails or times out",
-                "Restart 30s cooldown timer; keep credential isolated"
+                "পরীক্ষা ব্যর্থ বা সময় শেষ",
+                "৩০ সেকেন্ড অপেক্ষা আবার শুরু করুন, পরিচয়তথ্য বিচ্ছিন্ন রাখুন"
               ]
             ]
           }
         }
       ],
-      "badge": "Resilience Engine",
+      "badge": "স্থিতিস্থাপকতার ইঞ্জিন",
       "highlights": [
         "৩টি অপারেশনাল অবস্থা: CLOSED (সুস্থ), OPEN (বিচ্ছিন্ন ও ডাইভার্ট করা), HALF-OPEN (পুনরুদ্ধার পরীক্ষা)",
         "ট্রিপ শর্ত: টানা ৫ বার 5xx ত্রুটি বা নেটওয়ার্ক টাইমআউটের পর সার্কিট স্বয়ংক্রিয়ভাবে বিচ্ছিন্ন হয়",
@@ -871,89 +871,89 @@ export const bn: DocContent = {
           "title": "পাবলিক এবং অ্যাডমিন এন্ডপয়েন্ট তালিকা",
           "table": {
             "headers": [
-              "Method",
-              "Path",
-              "Auth Scheme",
-              "Purpose"
+              "পদ্ধতি",
+              "পথ",
+              "প্রমাণীকরণের ধরন",
+              "উদ্দেশ্য"
             ],
             "rows": [
               [
                 "POST",
                 "/v1/chat/completions",
                 "Bearer sk-router-...",
-                "OpenAI-compatible text & vision chat completion (streaming supported)"
+                "OpenAI-সামঞ্জস্যপূর্ণ টেক্সট ও ভিশন চ্যাট উত্তর, স্ট্রিমিংসহ"
               ],
               [
                 "POST",
                 "/v1/systemone",
                 "Bearer sk-router-...",
-                "Jev System One decision engine: evaluate state against discrete criteria (choice, score, noul)"
+                "Jev System One সিদ্ধান্ত ইঞ্জিন: পৃথক মানদণ্ডে অবস্থা মূল্যায়ন (choice, score, noul)"
               ],
               [
                 "POST",
                 "/v1/decisions",
                 "Bearer sk-router-...",
-                "Alias for /v1/systemone decision evaluation endpoint"
+                "সিদ্ধান্ত মূল্যায়নের এন্ডপয়েন্ট /v1/systemone-এর বিকল্প নাম"
               ],
               [
                 "GET",
                 "/v1/models",
                 "Bearer sk-router-...",
-                "List all active models, aliases, fallback routes, and fusion juries"
+                "সব সক্রিয় মডেল, বিকল্প নাম, ফলব্যাক রুট ও ফিউশন দল দেখান"
               ],
               [
                 "GET",
                 "/api/tags",
-                "Optional / None",
-                "Ollama protocol: enumerate locally installed and routed models"
+                "ঐচ্ছিক / নেই",
+                "Ollama প্রোটোকল: স্থানীয় ও রুট করা মডেল দেখায়"
               ],
               [
                 "POST",
                 "/api/show",
-                "Optional / None",
-                "Ollama protocol: inspect model architecture, parameters, and license"
+                "ঐচ্ছিক / নেই",
+                "Ollama প্রোটোকল: মডেলের গঠন, পরামিতি ও লাইসেন্স দেখায়"
               ],
               [
                 "GET",
                 "/api/version",
-                "None",
-                "Ollama protocol: returns Ollama compatibility version tag"
+                "কোনোটি নয়",
+                "Ollama প্রোটোকল: সামঞ্জস্য সংস্করণের ট্যাগ ফেরত দেয়"
               ],
               [
                 "GET",
                 "/api/v1/credentials",
-                "Admin Session / Token",
-                "List encrypted upstream provider credentials with health metrics"
+                "প্রশাসকের সেশন / টোকেন",
+                "এনক্রিপ্ট করা প্রদানকারীর পরিচয়তথ্য ও স্বাস্থ্যের পরিমাপ দেখান"
               ],
               [
                 "POST",
                 "/api/v1/routes",
-                "Admin Session / Token",
-                "Create or update Priority Fallback route policies"
+                "প্রশাসকের সেশন / টোকেন",
+                "অগ্রাধিকারভিত্তিক ফলব্যাক রুটের নীতি তৈরি বা হালনাগাদ করুন"
               ],
               [
                 "POST",
                 "/api/v1/fusion",
-                "Admin Session / Token",
-                "Create or update Model Fusion jury configurations"
+                "প্রশাসকের সেশন / টোকেন",
+                "মডেল ফিউশন দলের কনফিগারেশন তৈরি বা হালনাগাদ করুন"
               ],
               [
                 "GET",
                 "/api/v1/system/stats",
-                "Admin Session / Token",
-                "Retrieve real-time token volume, latency distributions, and costs"
+                "প্রশাসকের সেশন / টোকেন",
+                "সরাসরি টোকেনের পরিমাণ, বিলম্বের বণ্টন ও খরচ দেখুন"
               ],
               [
                 "POST",
                 "/api/v1/system/backup",
-                "Admin Session / Token",
-                "Generate encrypted passphrase-protected JSON backup archive"
+                "প্রশাসকের সেশন / টোকেন",
+                "পাসফ্রেজ সুরক্ষিত এনক্রিপ্ট করা JSON ব্যাকআপ তৈরি করুন"
               ]
             ]
           }
         }
       ],
-      "badge": "REST Reference",
+      "badge": "REST নির্দেশিকা",
       "highlights": [
         "OpenAI ইনপুট: /v1/chat/completions, /v1/models (ড্রপ-ইন ক্লায়েন্ট সামঞ্জস্য)",
         "Jev System One ডিসিশন: /v1/systemone, /v1/decisions (ডিসক্রিট মূল্যায়ন ও সম্ভাব্যতা)",
@@ -972,65 +972,65 @@ export const bn: DocContent = {
           "title": "HTTP স্ট্যাটাস কোড ক্যাটালগ",
           "table": {
             "headers": [
-              "Status",
-              "Error Name",
-              "Likely Cause",
-              "Resolution"
+              "অবস্থা",
+              "ত্রুটির নাম",
+              "সম্ভাব্য কারণ",
+              "সমাধান"
             ],
             "rows": [
               [
                 "400",
-                "Bad Request",
-                "Malformed JSON body or invalid parameter type",
-                "Verify JSON syntax and data types against API specification"
+                "ভুল অনুরোধ",
+                "ভুল বিন্যাসের JSON বডি বা অবৈধ পরামিতির ধরন",
+                "API স্পেসিফিকেশন অনুযায়ী JSON সিনট্যাক্স ও ডেটার ধরন যাচাই করুন"
               ],
               [
                 "401",
-                "Unauthorized",
-                "Missing or invalid Bearer sk-router-... API key",
-                "Generate a valid client API key in Admin UI and pass in Authorization header"
+                "অননুমোদিত",
+                "Bearer sk-router-... API কী অনুপস্থিত বা অবৈধ",
+                "প্রশাসকের ইন্টারফেসে বৈধ ক্লায়েন্ট API কী তৈরি করে Authorization হেডারে পাঠান"
               ],
               [
                 "403",
-                "Forbidden",
-                "Client key exists but requested model is not whitelisted",
-                "Add the requested model to allowed_models in client key settings"
+                "নিষিদ্ধ",
+                "ক্লায়েন্ট কী আছে কিন্তু অনুরোধ করা মডেল অনুমোদিত নয়",
+                "ক্লায়েন্ট কীর সেটিংসে allowed_models-এ মডেলটি যোগ করুন"
               ],
               [
                 "404",
-                "Not Found",
-                "Requested model slug does not exist in router database",
-                "Check /v1/models or create a model mapping / fallback route in router"
+                "পাওয়া যায়নি",
+                "অনুরোধ করা মডেল স্লাগ রাউটারের ডেটাবেসে নেই",
+                "/v1/models দেখুন অথবা মডেল ম্যাপিং বা ফলব্যাক রুট তৈরি করুন"
               ],
               [
                 "422",
-                "Unprocessable Entity",
-                "Pydantic validation failed on payload fields",
-                "Inspect error response details to locate offending field and type mismatch"
+                "প্রক্রিয়া করা যায়নি",
+                "পেলোডের ক্ষেত্রের Pydantic যাচাই ব্যর্থ",
+                "ভুল ক্ষেত্র ও ধরনের অমিল খুঁজতে ত্রুটির বিস্তারিত দেখুন"
               ],
               [
                 "429",
-                "Rate Limit Exceeded",
-                "Client exceeded configured RPM or TPM quota, or upstream 429",
-                "Reduce request concurrency or increase RPM/TPM thresholds in client key settings"
+                "অনুরোধের সীমা ছাড়িয়েছে",
+                "ক্লায়েন্ট RPM বা TPM কোটা ছাড়িয়েছে, অথবা প্রদানকারী 429 ফেরত দিয়েছে",
+                "সমসাময়িক অনুরোধ কমান অথবা ক্লায়েন্ট কীর RPM/TPM সীমা বাড়ান"
               ],
               [
                 "502",
-                "Bad Gateway",
-                "All upstream provider candidates failed or returned errors",
-                "Verify upstream API keys, network connectivity, and proxy settings in router"
+                "গেটওয়ে ত্রুটি",
+                "সব বিকল্প প্রদানকারী ব্যর্থ হয়েছে বা ত্রুটি ফিরিয়েছে",
+                "প্রদানকারীর API কী, নেটওয়ার্ক ও রাউটারের প্রক্সি সেটিং যাচাই করুন"
               ],
               [
                 "504",
-                "Gateway Timeout",
-                "Upstream provider took longer than timeout threshold",
-                "Increase model timeout limit or configure fallback route to faster provider (Groq/Cerebras)"
+                "গেটওয়ের সময় শেষ",
+                "প্রদানকারী নির্ধারিত সময়ে সাড়া দেয়নি",
+                "মডেলের সময়সীমা বাড়ান অথবা দ্রুত প্রদানকারীর (Groq/Cerebras) ফলব্যাক রুট তৈরি করুন"
               ]
             ]
           }
         }
       ],
-      "badge": "Troubleshooting",
+      "badge": "সমস্যা সমাধান",
       "highlights": [
         "স্ট্যান্ডার্ড OpenAI ত্রুটি স্কিমা: {\"error\": {\"message\": \"...\", \"type\": \"...\", \"code\": \"...\"}}",
         "স্পষ্ট পার্থক্য: ক্লায়েন্ট কনফিগারেশন ত্রুটি (4xx) এবং আপস্ট্রিম প্রদানকারীর ব্যর্থতার (502/504) সুস্পষ্ট বিভাজন",
@@ -1048,59 +1048,59 @@ export const bn: DocContent = {
           "title": "প্রধান পরিবেশ ভেরিয়েবল",
           "table": {
             "headers": [
-              "Variable",
-              "Default",
-              "Required",
-              "Description"
+              "চলক",
+              "ডিফল্ট",
+              "আবশ্যক",
+              "বিবরণ"
             ],
             "rows": [
               [
                 "ROUTER_MASTER_KEY",
-                "(generated on first run)",
-                "Recommended",
-                "32-byte Base64 key for Fernet symmetric encryption of all API secrets"
+                "(প্রথমবার চালালে তৈরি হয়)",
+                "প্রস্তাবিত",
+                "সব API গোপন তথ্যের Fernet সমমিত এনক্রিপশনের ৩২-বাইট Base64 কী"
               ],
               [
                 "DATABASE_URL",
                 "sqlite+aiosqlite:///./router.db",
-                "No",
-                "Async SQLAlchemy connection string (e.g. postgresql+asyncpg://user:pass@host/db)"
+                "না",
+                "অ্যাসিঙ্ক্রোনাস SQLAlchemy সংযোগ স্ট্রিং, যেমন postgresql+asyncpg://user:pass@host/db"
               ],
               [
                 "ROUTER_HOST",
                 "0.0.0.0",
-                "No",
-                "Network interface IP to bind the HTTP server listener"
+                "না",
+                "HTTP সার্ভার শোনার নেটওয়ার্ক ইন্টারফেসের IP"
               ],
               [
                 "ROUTER_PORT",
                 "8000",
-                "No",
-                "TCP port on which the router receives inference and admin traffic"
+                "না",
+                "ইনফারেন্স ও প্রশাসনিক ট্রাফিকের TCP পোর্ট"
               ],
               [
                 "LOG_LEVEL",
                 "INFO",
-                "No",
-                "Logging verbosity: DEBUG, INFO, WARNING, ERROR, CRITICAL"
+                "না",
+                "লগের বিস্তারিত মাত্রা: DEBUG, INFO, WARNING, ERROR, CRITICAL"
               ],
               [
                 "DEFAULT_TIMEOUT",
                 "60.0",
-                "No",
-                "Default timeout in seconds for upstream provider requests before fallback"
+                "না",
+                "ফলব্যাকের আগে প্রদানকারীর ডিফল্ট অপেক্ষা, সেকেন্ডে"
               ],
               [
                 "CORS_ORIGINS",
                 "*",
-                "No",
-                "Allowed origins for Cross-Origin Resource Sharing headers"
+                "না",
+                "CORS হেডারের অনুমোদিত উৎস"
               ],
               [
                 "OLLAMA_BASE_URL",
                 "http://localhost:11434",
-                "No",
-                "Target host URL for discovering and routing to local Ollama models"
+                "না",
+                "স্থানীয় Ollama মডেল খোঁজা ও রুট করার হোস্ট URL"
               ]
             ]
           }
@@ -1114,7 +1114,7 @@ export const bn: DocContent = {
           }
         }
       ],
-      "badge": "Deployment",
+      "badge": "স্থাপনা",
       "highlights": [
         "ROUTER_MASTER_KEY: ডাটাবেসে সমস্ত শংসাপত্র এনক্রিপ্ট করার জন্য গুরুত্বপূর্ণ ৩২-বাইট মাস্টার চাবি",
         "DATABASE_URL: ডিফল্ট SQLite থেকে উচ্চ-কনকারেন্সি PostgreSQL এ স্থানান্তর করুন",

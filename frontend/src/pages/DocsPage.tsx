@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   BookOpen,
   Search,
@@ -141,6 +141,7 @@ function CodeBlock({
   copyLabel?: string;
   copiedLabel?: string;
 }) {
+  const { tr } = useI18n();
   const [copied, setCopied] = useState(false);
   const handleCopy = () => {
     navigator.clipboard.writeText(children.trim());
@@ -168,7 +169,7 @@ function CodeBlock({
       <button
         onClick={handleCopy}
         className="btn-press absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-slate-300 hover:text-white transition-all border border-white/10 cursor-pointer flex items-center gap-1.5 text-[11px]"
-        title={copyLabel || "Copy"}
+        title={copyLabel || tr("Copy")}
       >
         {copied ? (
           <>
@@ -180,7 +181,7 @@ function CodeBlock({
         ) : (
           <>
             <Copy size={13} />
-            <span className="font-medium text-[10px]">{copyLabel || "Copy"}</span>
+            <span className="font-medium text-[10px]">{copyLabel || tr("Copy")}</span>
           </>
         )}
       </button>
@@ -258,6 +259,8 @@ export const DocsPage: React.FC = () => {
 
   const [activeSectionId, setActiveSectionId] = useState<string>("overview");
   const [searchQuery, setSearchQuery] = useState("");
+  const articleRef = useRef<HTMLElement>(null);
+  useEffect(() => { articleRef.current?.scrollTo({ top: 0 }); }, [activeSectionId]);
 
   const sectionsList: DocSectionContent[] = useMemo(() => {
     return docContent.sections || [];
@@ -316,14 +319,15 @@ export const DocsPage: React.FC = () => {
       : null;
 
   return (
-    <div className="flex gap-6 max-w-7xl mx-auto h-[calc(100vh-5rem)]">
+    <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 max-w-7xl mx-auto min-h-0 lg:h-full">
       {/* Sidebar Navigation */}
-      <aside className="w-72 shrink-0 overflow-y-auto pr-3 border-r border-white/[0.08] py-2 space-y-5 custom-scrollbar">
+      <aside className="w-full lg:w-72 max-h-52 lg:max-h-none shrink-0 overflow-y-auto lg:pr-3 border-b lg:border-b-0 lg:border-r border-white/[0.08] py-2 space-y-5 custom-scrollbar">
         <div className="relative">
           <Search size={13} className="absolute left-3 top-2.5 text-slate-400" />
           <input
             type="text"
             placeholder={docContent.ui.searchPlaceholder}
+            aria-label={docContent.ui.searchPlaceholder}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-3 py-2 bg-slate-900/90 border border-white/10 rounded-xl text-xs text-slate-200 placeholder-slate-400 focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/40 focus:outline-none transition-all shadow-inner"
@@ -380,9 +384,9 @@ export const DocsPage: React.FC = () => {
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 overflow-y-auto py-2 pl-2 pr-4 custom-scrollbar">
+      <article ref={articleRef} className="min-w-0 min-h-0 flex-1 lg:overflow-y-auto py-2 lg:pl-2 lg:pr-4 custom-scrollbar break-words">
         {currentSection ? (
-          <div className="glass-card card-specular rounded-2xl border border-white/[0.07] p-8 shadow-xl">
+          <div className="min-w-0 glass-card card-specular rounded-2xl border border-white/[0.07] p-4 sm:p-8 shadow-xl">
             {/* Header */}
             <div className="border-b border-white/[0.08] pb-6">
               {currentSection.badge && (
@@ -474,12 +478,11 @@ export const DocsPage: React.FC = () => {
             )}
 
             {/* Footer Navigation (Prev / Next) */}
-            <div className="flex items-center justify-between mt-12 pt-6 border-t border-white/[0.08]">
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch justify-between mt-12 pt-6 border-t border-white/[0.08]">
               {prevSec ? (
                 <button
                   onClick={() => {
                     setActiveSectionId(prevSec.id);
-                    window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
                   className="btn-press flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/90 border border-white/10 hover:border-indigo-500/40 text-xs text-slate-300 hover:text-white transition-all cursor-pointer"
                 >
@@ -499,7 +502,6 @@ export const DocsPage: React.FC = () => {
                 <button
                   onClick={() => {
                     setActiveSectionId(nextSec.id);
-                    window.scrollTo({ top: 0, behavior: "smooth" });
                   }}
                   className="btn-press flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/90 border border-white/10 hover:border-indigo-500/40 text-xs text-slate-300 hover:text-white transition-all cursor-pointer text-right"
                 >
@@ -521,7 +523,7 @@ export const DocsPage: React.FC = () => {
             {docContent.ui.noSectionsFound}
           </div>
         )}
-      </main>
+      </article>
     </div>
   );
 };

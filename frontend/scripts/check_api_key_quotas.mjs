@@ -23,11 +23,12 @@ const rules = [
 const key = { id: 17, name: 'Fixture', key_prefix: 'fixture', masked_key: 'fixture', enabled: true, permissions: ['direct', 'custom'], total_requests: 1, quota_rules: rules };
 const usage = [{ rule_id: rules[0].id, active: true, start: '2026-10-08T00:00:00Z', end: '2026-10-09T00:00:00Z', used: { requests: 1, tokens: 30, usd: 0.00005 }, remaining: { requests: 3, tokens: 970, usd: 0.99995 } }];
 let empty = false;
-const server = await createServer({ root, configFile: false, cacheDir: scratch, server: { middlewareMode: true }, plugins: [{
+const server = await createServer({ root, configFile: false, cacheDir: scratch, server: { middlewareMode: true, ws: false }, plugins: [{
   name: 'quota-regression-state', enforce: 'pre', transform(code, id) {
     if (!id.endsWith('/pages/ApiKeysPage.tsx')) return;
     const replace = (anchor, value) => { assert.ok(code.includes(anchor), anchor); code = code.replace(anchor, value); };
     replace('useState<RouterApiKey[]>([])', `useState<RouterApiKey[]>(${JSON.stringify([{ ...key, quota_rules: empty ? [] : rules }])})`);
+    replace('const [loading, setLoading] = useState(true);', 'const [loading, setLoading] = useState(false);');
     replace('const [isModalOpen, setIsModalOpen] = useState(false);', 'const [isModalOpen, setIsModalOpen] = useState(true);');
     replace('useState<RouterApiKey | null>(null)', `useState<RouterApiKey | null>(${JSON.stringify(key)})`);
     replace('useState<PeriodQuotaRule[]>([])', `useState<PeriodQuotaRule[]>(${JSON.stringify(empty ? [] : rules)})`);
@@ -36,12 +37,14 @@ const server = await createServer({ root, configFile: false, cacheDir: scratch, 
   },
 }] });
 try {
+  const { translateUi } = await server.ssrLoadModule('/src/i18n/ui.ts');
   const { ApiKeysPage } = await server.ssrLoadModule('/src/pages/ApiKeysPage.tsx');
   const { I18nProvider } = await server.ssrLoadModule('/src/i18n/context.tsx');
   const render = () => renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(ApiKeysPage)));
   let html = render();
   assert.ok(html.includes('Лимиты запросов, токенов и расходов'), 'Russian quota section must be visible');
-  assert.ok(html.indexOf('aria-label="Period quotas"') < html.indexOf('name="key-name"'), 'Quotas must precede secondary fields');
+  const quotaStart = html.indexOf(`aria-label="${translateUi('ru', 'Period quotas')}"`);
+  assert.ok(quotaStart >= 0 && quotaStart < html.indexOf('name="key-name"'), 'Localized quota section must precede secondary fields');
   for (const label of ['Добавить лимит', 'Запросы', 'Токены', 'USD', 'Своя длительность', 'Интервал дат', 'Израсходовано', 'Осталось']) assert.ok(html.includes(label), label);
   assert.equal((html.match(/aria-label="Quota \d (requests|tokens|usd)"/g) || []).length, 9);
   assert.ok(html.includes('list="quota-model-options"'), 'Native model catalog picker');
@@ -79,7 +82,7 @@ function visitEditor(node){if(ts.isVariableDeclaration(node)&&node.name.getText(
 visitEditor(editorAst);assert.ok(changeFound);
 const fixture={id:17,name:'Offline quota key',permissions:['direct','routes','judge','custom'],allowed_models:['fixture/model'],rate_limit_rpm:5,notes:'note',quota_rules:[{id:'a'.repeat(32),enabled:true,scope:'model',model:'fixture/model',period:'day',requests:4,tokens:1000,usd:1}]};
 let stored=structuredClone(fixture), calls=[],alerts=[];
-const state={console,JSON,Number,formQuotas:[],quotaUsage:[],usageError:'',saving:false,editingKey:null,formName:'',formDirect:true,formRoutes:true,formFusion:true,formJudge:true,formRpm:'',formNotes:'',keys:[],loading:false,isModalOpen:false,createdKeyData:null,alert:m=>alerts.push(m)};
+const state={console,JSON,Number,formQuotas:[],quotaUsage:[],usageError:'',loadError:null,saving:false,editingKey:null,formName:'',formDirect:true,formRoutes:true,formFusion:true,formJudge:true,formRpm:'',formNotes:'',keys:[],loading:false,isModalOpen:false,createdKeyData:null,alert:m=>alerts.push(m)};
 for(const name of Object.keys(state)){state['set'+name[0].toUpperCase()+name.slice(1)]=v=>{state[name]=typeof v==='function'?v(state[name]):v;};}
 state.apiRequest=async(path,options={})=>{
  calls.push({path,method:options.method||'GET',body:options.body?JSON.parse(options.body):undefined});

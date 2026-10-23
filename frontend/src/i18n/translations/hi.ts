@@ -51,6 +51,9 @@ export const hi: TranslationSchema = {
     temperature: "तापमान (Temperature)",
   },
   nav: {
+    judge: "निर्णायक राउटर",
+    modules: "मॉड्यूल",
+    compression: "टोकन संपीड़न",
     dashboard: "डैशबोर्ड",
     analytics: "एनालिटिक्स",
     logs: "अनुरोध लॉग्स",
@@ -90,7 +93,7 @@ export const hi: TranslationSchema = {
     loginBtn: "साइन इन करें",
     signingIn: "साइन इन हो रहा है...",
     loginFailed: "अमान्य उपयोगकर्ता नाम या पासवर्ड",
-    defaultCredentialsNotice: "Use the administrator credentials configured on the server.",
+    defaultCredentialsNotice: "सर्वर पर कॉन्फ़िगर किए गए व्यवस्थापक क्रेडेंशियल का उपयोग करें।",
   },
   dashboard: {
     title: "सिस्टम का अवलोकन",
@@ -199,7 +202,7 @@ export const hi: TranslationSchema = {
     editFusion: "फ़्यूज़न प्रोफ़ाइल संपादित करें",
     fusionName: "फ़्यूज़न नाम",
     strategy: "फ़्यूज़न रणनीति",
-    judge: "न्यायाधीश मॉडल/रूट",
+    judge: "निर्णायक मॉडल या रूट",
     judgeType: "न्यायाधीश प्रकार",
     judgeModel: "न्यायाधीश मॉडल",
     judgeRoute: "न्यायाधीश फॉलबैक रूट",

@@ -51,6 +51,9 @@ export const bn: TranslationSchema = {
     temperature: "তাপমাত্রা (Temperature)",
   },
   nav: {
+    modules: "মডিউল",
+    compression: "টোকেন সংকোচন",
+    judge: "মূল্যায়ন রাউটার",
     dashboard: "ড্যাশবোর্ড",
     analytics: "পরিসংখ্যান",
     logs: "রিকোয়েস্ট লগ",
@@ -90,7 +93,7 @@ export const bn: TranslationSchema = {
     loginBtn: "সাইন ইন",
     signingIn: "সাইন ইন হচ্ছে...",
     loginFailed: "ভুল ব্যবহারকারীর নাম বা পাসওয়ার্ড",
-    defaultCredentialsNotice: "Use the administrator credentials configured on the server.",
+    defaultCredentialsNotice: "সার্ভারে কনফিগার করা প্রশাসকের পরিচয়তথ্য ব্যবহার করুন।",
   },
   dashboard: {
     title: "সিস্টেম ওভারভিউ",
@@ -199,7 +202,7 @@ export const bn: TranslationSchema = {
     editFusion: "ফিউশন প্রোফাইল এডিট",
     fusionName: "ফিউশন নাম",
     strategy: "ফিউশন কৌশল",
-    judge: "বিচারক মডেল বা রুট",
+    judge: "মূল্যায়ন মডেল বা রুট",
     judgeType: "বিচারকের ধরন",
     judgeModel: "বিচারক মডেল",
     judgeRoute: "বিচারকের ফলব্যাক রুট",

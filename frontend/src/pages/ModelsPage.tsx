@@ -29,6 +29,7 @@ import {
 import { apiRequest } from "../api/client";
 import { DiscoveredModel, Provider } from "../types";
 import { Modal } from "../components/Modal";
+import { LoadError } from "../components/LoadError";
 import { ModelIntelligenceBadge } from "../components/ModelIntelligenceBadge";
 import { useI18n } from "../i18n";
 
@@ -70,7 +71,7 @@ interface ProviderGroup {
 }
 
 export const ModelsPage: React.FC = () => {
-  const { t, language } = useI18n();
+  const { t, language, tr } = useI18n();
   const audioLabel = language === "ru" ? "Аудио (STT)" : "Audio (STT)";
   const audioHelp = language === "ru"
     ? "Распознавание речи из файла через /v1/audio/transcriptions. Groq: whisper-large-v3 и whisper-large-v3-turbo. Не используется для чата."
@@ -78,6 +79,7 @@ export const ModelsPage: React.FC = () => {
   const [models, setModels] = useState<DiscoveredModel[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [fetchingAll, setFetchingAll] = useState(false);
   const [refreshingProviderId, setRefreshingProviderId] = useState<number | null>(null);
 
@@ -152,8 +154,9 @@ export const ModelsPage: React.FC = () => {
   const [savingModelType, setSavingModelType] = useState(false);
   const [manualModelType, setManualModelType] = useState<string>("openai");
 
-  const loadModels = async (): Promise<DiscoveredModel[]> => {
+  const loadModels = async (): Promise<DiscoveredModel[] | null> => {
     setLoading(true);
+    setLoadError(null);
     try {
       let [m, p] = await Promise.all([
         apiRequest<DiscoveredModel[]>("/api/admin/models"),
@@ -201,9 +204,9 @@ export const ModelsPage: React.FC = () => {
       }
 
       return m;
-    } catch (err) {
-      console.error(err);
-      return [];
+    } catch (err: any) {
+      setLoadError(err.message || t.common.error);
+      return null;
     } finally {
       setLoading(false);
     }
@@ -250,6 +253,12 @@ export const ModelsPage: React.FC = () => {
       }>("/api/admin/models/fetch-all", { method: "POST" });
 
       const refreshed = await loadModels();
+      if (!refreshed) return;
+      const failed = Math.max(res.failed || 0, Object.keys(res.errors || {}).length);
+      if (failed) {
+        setStatusMessage({ text: tr("Model sync: {success} succeeded, {failed} failed.", { success: res.success || 0, failed }), ok: false });
+        return;
+      }
 
       const serverNewSlugs = new Set(res.new_models || []);
       const newFound = (refreshed || []).filter(
@@ -291,7 +300,7 @@ export const ModelsPage: React.FC = () => {
       const res = await apiRequest<{ models_count: number; updated_at?: string }>("/api/admin/models/sync-ratings", {
         method: "POST",
       });
-      await loadModels();
+      if (!await loadModels()) return;
       setStatusMessage({
         text: `Ratings successfully synced from Artificial Analysis (${res.models_count || 0} models indexed)!`,
         ok: true,
@@ -322,6 +331,12 @@ export const ModelsPage: React.FC = () => {
       }>(`/api/admin/models/fetch-provider/${providerId}`, { method: "POST" });
 
       const refreshed = await loadModels();
+      if (!refreshed) return;
+      const failed = Math.max(res.failed || 0, Object.keys(res.errors || {}).length);
+      if (failed) {
+        setStatusMessage({ text: tr("Model sync: {success} succeeded, {failed} failed.", { success: res.success || 0, failed }), ok: false });
+        return;
+      }
 
       const serverNewSlugs = new Set(res.new_models || []);
       const newFound = (refreshed || []).filter(
@@ -395,6 +410,7 @@ export const ModelsPage: React.FC = () => {
       setManualDisplayName("");
       setManualModelType("openai");
       const refreshed = await loadModels();
+      if (!refreshed) return;
       if (created) {
         const found = (refreshed || []).find(
           (m) => m.id === created.id || m.canonical_slug === created.canonical_slug
@@ -1281,6 +1297,8 @@ export const ModelsPage: React.FC = () => {
     [newlyDiscoveredModels]
   );
 
+  if (loadError) return <LoadError message={loadError} onRetry={loadModels} loading={loading} />;
+
   return (
     <div className="space-y-6">
       {/* Top Header & Global Actions */}
@@ -1442,7 +1460,7 @@ export const ModelsPage: React.FC = () => {
                         )}
                       </button>
                     </th>
-                    <th className="py-2.5 px-4">Provider</th>
+                    <th className="py-2.5 px-4">{tr("Provider")}</th>
                     <th className="py-2.5 px-4">Model / Canonical Slug</th>
                     <th className="py-2.5 px-4 text-center w-24">Type</th>
                     <th className="py-2.5 px-4">
@@ -1454,8 +1472,8 @@ export const ModelsPage: React.FC = () => {
                     <th className="py-2.5 px-4">Capabilities</th>
                     <th className="py-2.5 px-4">Context & Limits</th>
                     <th className="py-2.5 px-4 text-center w-20">Visibility</th>
-                    <th className="py-2.5 px-4 text-center w-24">Status</th>
-                    <th className="py-2.5 px-4 text-right">Actions</th>
+                    <th className="py-2.5 px-4 text-center w-24">{tr("Status")}</th>
+                    <th className="py-2.5 px-4 text-right">{tr("Actions")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/50 text-slate-300">
@@ -1685,7 +1703,7 @@ export const ModelsPage: React.FC = () => {
                                 : "bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-700"
                             }`}
                           >
-                            {m.enabled ? "Active" : "Disabled"}
+                            {m.enabled ? tr("Active") : tr("Disabled")}
                           </button>
                         </td>
 
@@ -1695,7 +1713,7 @@ export const ModelsPage: React.FC = () => {
                             <a
                               href={`/playground?model=${encodeURIComponent(m.canonical_slug)}`}
                               className="p-1.5 bg-indigo-950/60 hover:bg-indigo-800/80 text-indigo-300 border border-indigo-700/50 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer"
-                              title="Test in Playground"
+                              title={tr("Test in Playground")}
                             >
                               <Play size={11} />
                               <span className="hidden sm:inline">Play</span>
@@ -1757,7 +1775,7 @@ export const ModelsPage: React.FC = () => {
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                Visible Only
+                {tr("Visible Only")}
               </button>
               <button
                 onClick={() => setVisibilityFilter("all")}
@@ -1767,7 +1785,7 @@ export const ModelsPage: React.FC = () => {
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                All Models
+                {tr("All Models")}
               </button>
               <button
                 onClick={() => setVisibilityFilter("hidden")}
@@ -1785,13 +1803,13 @@ export const ModelsPage: React.FC = () => {
               onClick={expandAll}
               className="btn-press px-3 py-1.5 bg-slate-950/80 hover:bg-slate-800 border border-white/[0.06] rounded-xl text-slate-300 transition-colors cursor-pointer"
             >
-              Expand All
+              {tr("Expand All")}
             </button>
             <button
               onClick={collapseAll}
               className="btn-press px-3 py-1.5 bg-slate-950/80 hover:bg-slate-800 border border-white/[0.06] rounded-xl text-slate-300 transition-colors cursor-pointer"
             >
-              Collapse All
+              {tr("Collapse All")}
             </button>
             <button
               onClick={() => handleSetAllVisibility(false)}
@@ -1846,7 +1864,7 @@ export const ModelsPage: React.FC = () => {
                   <span className="w-4 h-4 rounded-full bg-white/20 text-white text-[10px] font-bold flex items-center justify-center">
                     {selectedModelIds.size}
                   </span>
-                  <span>Actions</span>
+                  <span>{tr("Actions")}</span>
                   <ChevronDown
                     size={13}
                     className={`transition-transform duration-150 ${isTopActionsOpen ? "rotate-180" : ""}`}
@@ -1865,7 +1883,7 @@ export const ModelsPage: React.FC = () => {
                         onClick={clearSelection}
                         className="text-indigo-400 hover:text-indigo-300 text-[10px] cursor-pointer"
                       >
-                        Clear
+                        {tr("Clear")}
                       </button>
                     </div>
 
@@ -1879,7 +1897,7 @@ export const ModelsPage: React.FC = () => {
                       className="w-full text-left px-3 py-2 text-xs text-emerald-300 hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 size={14} className="text-emerald-400" />
-                      <span>Enable Selected</span>
+                      <span>{tr("Enable Selected")}</span>
                     </button>
 
                     <button
@@ -1892,7 +1910,7 @@ export const ModelsPage: React.FC = () => {
                       className="w-full text-left px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <XCircle size={14} className="text-rose-400" />
-                      <span>Disable Selected</span>
+                      <span>{tr("Disable Selected")}</span>
                     </button>
 
                     <div className="my-1 border-t border-slate-800" />
@@ -1907,7 +1925,7 @@ export const ModelsPage: React.FC = () => {
                       className="w-full text-left px-3 py-2 text-xs text-amber-300 hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <EyeOff size={14} className="text-amber-400" />
-                      <span>Hide Selected</span>
+                      <span>{tr("Hide Selected")}</span>
                     </button>
 
                     <button
@@ -1920,7 +1938,7 @@ export const ModelsPage: React.FC = () => {
                       className="w-full text-left px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <Eye size={14} className="text-slate-400" />
-                      <span>Unhide Selected</span>
+                      <span>{tr("Unhide Selected")}</span>
                     </button>
 
                     <button
@@ -1933,7 +1951,7 @@ export const ModelsPage: React.FC = () => {
                       className="w-full text-left px-3 py-2 text-xs text-indigo-300 hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <Sparkles size={14} className="text-indigo-400" />
-                      <span>Keep Only Selected</span>
+                      <span>{tr("Keep Only Selected")}</span>
                     </button>
 
                     <div className="my-1 border-t border-slate-800" />
@@ -1948,7 +1966,7 @@ export const ModelsPage: React.FC = () => {
                       className="w-full text-left px-3 py-2 text-xs text-slate-200 hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <SlidersHorizontal size={14} className="text-indigo-400" />
-                      <span>Set Context Window...</span>
+                      <span>{tr("Set Context Window...")}</span>
                     </button>
 
                     <button
@@ -1961,7 +1979,7 @@ export const ModelsPage: React.FC = () => {
                       className="w-full text-left px-3 py-2 text-xs text-amber-200 hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <Brain size={14} className="text-amber-400" />
-                      <span>Set Reasoning Effort...</span>
+                      <span>{tr("Set Reasoning Effort...")}</span>
                     </button>
 
                     <button
@@ -1974,7 +1992,7 @@ export const ModelsPage: React.FC = () => {
                       className="w-full text-left px-3 py-2 text-xs text-rose-200 hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <Thermometer size={14} className="text-rose-400" />
-                      <span>Set Temperature...</span>
+                      <span>{tr("Set Temperature...")}</span>
                     </button>
 
                     <button
@@ -1987,7 +2005,7 @@ export const ModelsPage: React.FC = () => {
                       className="w-full text-left px-3 py-2 text-xs text-violet-200 hover:bg-slate-800/80 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <Cpu size={14} className="text-violet-400" />
-                      <span>Set Model Type...</span>
+                      <span>{tr("Set Model Type...")}</span>
                     </button>
                   </div>
                 )}
@@ -2013,7 +2031,7 @@ export const ModelsPage: React.FC = () => {
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                All
+                {tr("All")}
               </button>
               <button
                 onClick={() => setRatingFilter("rated")}
@@ -2078,7 +2096,7 @@ export const ModelsPage: React.FC = () => {
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                All Types
+                {tr("All Types")}
               </button>
               <button
                 type="button"
@@ -2119,19 +2137,19 @@ export const ModelsPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-slate-400 flex items-center gap-1">
               <ArrowUpDown size={12} className="text-slate-500" />
-              <span>Sort:</span>
+              <span>{tr("Sort:")}</span>
             </span>
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
               className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-slate-200 text-xs focus:outline-none focus:border-indigo-500 cursor-pointer"
             >
-              <option value="default">Default</option>
+              <option value="default">{tr("Default")}</option>
               <option value="intel-desc">🧠 Intelligence (Highest first)</option>
               <option value="coding-desc">💻 Coding (Highest first)</option>
               <option value="agentic-desc">🤖 Agentic Reasoning (Highest first)</option>
               <option value="context-desc">Context Window (Largest first)</option>
-              <option value="name-asc">Model Name (A-Z)</option>
+              <option value="name-asc">{tr("Model Name (A-Z)")}</option>
             </select>
           </div>
         </div>
@@ -2158,7 +2176,7 @@ export const ModelsPage: React.FC = () => {
               className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
               <CheckCircle2 size={14} />
-              <span>Enable Selected</span>
+              <span>{tr("Enable Selected")}</span>
             </button>
 
             <button
@@ -2168,7 +2186,7 @@ export const ModelsPage: React.FC = () => {
               className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-semibold rounded-lg border border-slate-700 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
               <XCircle size={14} />
-              <span>Disable Selected</span>
+              <span>{tr("Disable Selected")}</span>
             </button>
 
             <button
@@ -2179,7 +2197,7 @@ export const ModelsPage: React.FC = () => {
               title="Hide selected models from catalog and API"
             >
               <EyeOff size={14} />
-              <span>Hide Selected</span>
+              <span>{tr("Hide Selected")}</span>
             </button>
 
             <button
@@ -2190,7 +2208,7 @@ export const ModelsPage: React.FC = () => {
               title="Unhide selected models (show in catalog and API)"
             >
               <Eye size={14} />
-              <span>Unhide Selected</span>
+              <span>{tr("Unhide Selected")}</span>
             </button>
 
             <button
@@ -2201,7 +2219,7 @@ export const ModelsPage: React.FC = () => {
               title="Keep ONLY selected models visible in API and catalog (hide all others)"
             >
               <Sparkles size={14} />
-              <span>Keep Only Selected</span>
+              <span>{tr("Keep Only Selected")}</span>
             </button>
 
             <button
@@ -2253,7 +2271,7 @@ export const ModelsPage: React.FC = () => {
               onClick={clearSelection}
               className="px-2.5 py-1.5 bg-transparent hover:bg-indigo-900/50 text-indigo-300 text-xs font-medium rounded-lg transition-colors ml-1 cursor-pointer whitespace-nowrap"
             >
-              Deselect All
+              {tr("Deselect All")}
             </button>
           </div>
         </div>
@@ -2265,7 +2283,7 @@ export const ModelsPage: React.FC = () => {
           <div className="p-8 text-center bg-slate-900/90 border border-slate-800 rounded-xl text-xs text-slate-400">
             {models.length === 0
               ? "No models discovered yet. Go to Upstream Keys and click 'Fetch Models' to populate catalog!"
-              : "No models matching your current search or visibility filters."}
+              : tr("No models matching your current search or visibility filters.")}
           </div>
         ) : (
           providerGroups.map(({ provider, models: groupModels }) => {
@@ -2343,7 +2361,7 @@ export const ModelsPage: React.FC = () => {
                       title={`Fetch and refresh models for ${provider.name} only`}
                     >
                       <RefreshCw size={12} className={isRefreshing ? "animate-spin text-indigo-400" : ""} />
-                      <span className="hidden sm:inline">Refresh Models</span>
+                      <span className="hidden sm:inline">{tr("Refresh Models")}</span>
                     </button>
 
                     <button
@@ -2351,14 +2369,14 @@ export const ModelsPage: React.FC = () => {
                       className="btn-press px-2.5 py-1.5 bg-slate-800/80 hover:bg-amber-950/50 text-amber-300 text-xs font-medium rounded-xl border border-white/[0.06] transition-colors cursor-pointer"
                       title={`Hide all ${provider.name} models from API and catalog`}
                     >
-                      Hide
+                      {tr("Hide")}
                     </button>
                     <button
                       onClick={(e) => handleSetProviderVisibility(provider.id, true, e)}
                       className="btn-press px-2.5 py-1.5 bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-xl border border-white/[0.06] transition-colors cursor-pointer"
                       title={`Show all ${provider.name} models in API and catalog`}
                     >
-                      Show
+                      {tr("Show")}
                     </button>
 
                     <span className="text-xs font-mono font-medium text-slate-300 bg-slate-800/80 border border-white/[0.06] px-2.5 py-1 rounded-xl shadow-xs">
@@ -2372,7 +2390,7 @@ export const ModelsPage: React.FC = () => {
                   <div>
                     {groupModels.length === 0 ? (
                       <div className="py-6 text-center text-xs text-slate-500">
-                        No models discovered yet for this provider. Add an API key and click "Refresh Models".
+                        {tr("No models discovered yet for this provider. Add an API key and click \"Refresh Models\".")}
                       </div>
                     ) : (
                       <div className="overflow-x-auto">
@@ -2411,7 +2429,7 @@ export const ModelsPage: React.FC = () => {
                               <th className="py-2.5 px-4">Limits & Context</th>
                               <th className="py-2.5 px-4">Availability</th>
                               <th className="py-2.5 px-4 text-center w-24">Display</th>
-                              <th className="py-2.5 px-4 text-right">Status</th>
+                              <th className="py-2.5 px-4 text-right">{tr("Status")}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800/50 text-slate-300">
@@ -2619,12 +2637,12 @@ export const ModelsPage: React.FC = () => {
                                   {m.available ? (
                                     <span className="inline-flex items-center gap-1 text-emerald-400 text-[11px] font-medium">
                                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                                      Available
+                                      {tr("Available")}
                                     </span>
                                   ) : (
                                     <span className="inline-flex items-center gap-1 text-slate-500 text-[11px]">
                                       <span className="w-1.5 h-1.5 rounded-full bg-slate-600" />
-                                      Unavailable
+                                      {tr("Unavailable")}
                                     </span>
                                   )}
                                 </td>
@@ -2654,7 +2672,7 @@ export const ModelsPage: React.FC = () => {
                                         : "bg-slate-800 text-slate-500 border border-slate-700 hover:text-slate-300"
                                     }`}
                                   >
-                                    {m.enabled ? "Active" : "Disabled"}
+                                    {m.enabled ? tr("Active") : tr("Disabled")}
                                   </button>
                                 </td>
                               </tr>
@@ -2676,11 +2694,11 @@ export const ModelsPage: React.FC = () => {
       <Modal
         isOpen={isManualModalOpen}
         onClose={() => setIsManualModalOpen(false)}
-        title="Add Model Manually"
+        title={tr("Add Model Manually")}
       >
         <form onSubmit={handleAddManual} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Provider</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1">{tr("Provider")}</label>
             <select
               value={manualProviderId}
               onChange={(e) => setManualProviderId(parseInt(e.target.value))}
@@ -2695,7 +2713,7 @@ export const ModelsPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Provider Model ID</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1">{tr("Provider Model ID")}</label>
             <input
               type="text"
               required
@@ -2707,7 +2725,7 @@ export const ModelsPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Display Name</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1">{tr("Display Name")}</label>
             <input
               type="text"
               value={manualDisplayName}
@@ -2718,7 +2736,7 @@ export const ModelsPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Context Length</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1">{tr("Context Length")}</label>
             <input
               type="number"
               value={manualContextLength}
@@ -2728,7 +2746,7 @@ export const ModelsPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Model Type / Engine</label>
+            <label className="block text-xs font-medium text-slate-300 mb-1">{tr("Model Type / Engine")}</label>
             <select
               value={manualModelType}
               onChange={(e) => setManualModelType(e.target.value)}
@@ -2747,13 +2765,13 @@ export const ModelsPage: React.FC = () => {
               onClick={() => setIsManualModalOpen(false)}
               className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium"
             >
-              Cancel
+              {tr("Cancel")}
             </button>
             <button
               type="submit"
               className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow-xs"
             >
-              Add Model
+              {tr("Add Model")}
             </button>
           </div>
         </form>
@@ -2829,7 +2847,7 @@ export const ModelsPage: React.FC = () => {
                       : "bg-slate-950/60 border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-slate-100 hover:border-slate-700"
                   }`}
                 >
-                  <div className="font-bold">Custom</div>
+                  <div className="font-bold">{tr("Custom")}</div>
                   <div className="text-[10px] text-slate-400 opacity-80">custom value</div>
                 </button>
               </div>
@@ -2885,7 +2903,7 @@ export const ModelsPage: React.FC = () => {
                 className="px-3 py-1.5 bg-slate-800/80 hover:bg-amber-950/60 hover:text-amber-300 text-slate-400 rounded-lg text-xs font-medium border border-slate-700/60 transition-colors cursor-pointer"
                 title="Reset to provider default / auto"
               >
-                Reset to Provider Default
+                {tr("Reset to Provider Default")}
               </button>
 
               <div className="flex items-center gap-2">
@@ -2895,7 +2913,7 @@ export const ModelsPage: React.FC = () => {
                   onClick={() => setContextModalModel(null)}
                   className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
                 >
-                  Cancel
+                  {tr("Cancel")}
                 </button>
                 <button
                   type="button"
@@ -2904,7 +2922,7 @@ export const ModelsPage: React.FC = () => {
                   className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   {savingContext ? <RefreshCw size={13} className="animate-spin" /> : null}
-                  <span>Save Context</span>
+                  <span>{tr("Save Context")}</span>
                 </button>
               </div>
             </div>
@@ -2961,7 +2979,7 @@ export const ModelsPage: React.FC = () => {
                     : "bg-slate-950/60 border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-slate-100 hover:border-slate-700"
                 }`}
               >
-                <div className="font-bold">Custom</div>
+                <div className="font-bold">{tr("Custom")}</div>
                 <div className="text-[10px] text-slate-400 opacity-80">custom value</div>
               </button>
             </div>
@@ -3011,7 +3029,7 @@ export const ModelsPage: React.FC = () => {
                 onClick={() => setIsBatchContextModalOpen(false)}
                 className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
               >
-                Cancel
+                {tr("Cancel")}
               </button>
               <button
                 type="button"
@@ -3089,7 +3107,7 @@ export const ModelsPage: React.FC = () => {
                       : "bg-slate-950/60 border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-slate-100 hover:border-slate-700"
                   }`}
                 >
-                  <div className="font-bold">Custom</div>
+                  <div className="font-bold">{tr("Custom")}</div>
                   <div className="text-[10px] text-slate-400 opacity-80 mt-0.5">custom word</div>
                 </button>
               </div>
@@ -3102,7 +3120,7 @@ export const ModelsPage: React.FC = () => {
                   Reasoning Effort Level (word only):
                 </label>
                 <span className="text-[11px] text-slate-400">
-                  Letters only, no digits
+                  {tr("Letters only, no digits")}
                 </span>
               </div>
               <input
@@ -3144,7 +3162,7 @@ export const ModelsPage: React.FC = () => {
                 className="px-3 py-1.5 bg-slate-800/80 hover:bg-amber-950/60 hover:text-amber-300 text-slate-400 rounded-lg text-xs font-medium border border-slate-700/60 transition-colors cursor-pointer"
                 title="Reset to default value"
               >
-                Reset to Default
+                {tr("Reset to Default")}
               </button>
 
               <div className="flex items-center gap-2">
@@ -3154,7 +3172,7 @@ export const ModelsPage: React.FC = () => {
                   onClick={() => setReasoningModalModel(null)}
                   className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
                 >
-                  Cancel
+                  {tr("Cancel")}
                 </button>
                 <button
                   type="button"
@@ -3163,7 +3181,7 @@ export const ModelsPage: React.FC = () => {
                   className="px-4 py-1.5 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   {savingReasoning ? <RefreshCw size={13} className="animate-spin" /> : null}
-                  <span>Save Reasoning</span>
+                  <span>{tr("Save Reasoning")}</span>
                 </button>
               </div>
             </div>
@@ -3218,7 +3236,7 @@ export const ModelsPage: React.FC = () => {
                     : "bg-slate-950/60 border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-slate-100 hover:border-slate-700"
                 }`}
               >
-                <div className="font-bold">Custom</div>
+                <div className="font-bold">{tr("Custom")}</div>
                 <div className="text-[10px] text-slate-400 opacity-80 mt-0.5">custom word</div>
               </button>
             </div>
@@ -3231,7 +3249,7 @@ export const ModelsPage: React.FC = () => {
                 Reasoning Effort Level (word only):
               </label>
               <span className="text-[11px] text-slate-400">
-                Letters only, no digits
+                {tr("Letters only, no digits")}
               </span>
             </div>
             <input
@@ -3267,7 +3285,7 @@ export const ModelsPage: React.FC = () => {
                 onClick={() => setIsBatchReasoningModalOpen(false)}
                 className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
               >
-                Cancel
+                {tr("Cancel")}
               </button>
               <button
                 type="button"
@@ -3347,7 +3365,7 @@ export const ModelsPage: React.FC = () => {
                       : "bg-slate-950/60 border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-slate-100 hover:border-slate-700"
                   }`}
                 >
-                  <div className="font-bold">Custom</div>
+                  <div className="font-bold">{tr("Custom")}</div>
                   <div className="text-[10px] text-slate-400 opacity-80 mt-0.5">slider / input</div>
                 </button>
               </div>
@@ -3433,7 +3451,7 @@ export const ModelsPage: React.FC = () => {
                 className="px-3 py-1.5 bg-slate-800/80 hover:bg-rose-950/60 hover:text-rose-300 text-slate-400 rounded-lg text-xs font-medium border border-slate-700/60 transition-colors cursor-pointer"
                 title="Reset to provider native default"
               >
-                Reset to Default
+                {tr("Reset to Default")}
               </button>
 
               <div className="flex items-center gap-2">
@@ -3443,7 +3461,7 @@ export const ModelsPage: React.FC = () => {
                   onClick={() => setTempModalModel(null)}
                   className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
                 >
-                  Cancel
+                  {tr("Cancel")}
                 </button>
                 <button
                   type="button"
@@ -3452,7 +3470,7 @@ export const ModelsPage: React.FC = () => {
                   className="px-4 py-1.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   {savingTemp ? <RefreshCw size={13} className="animate-spin" /> : null}
-                  <span>Save Temperature</span>
+                  <span>{tr("Save Temperature")}</span>
                 </button>
               </div>
             </div>
@@ -3507,7 +3525,7 @@ export const ModelsPage: React.FC = () => {
                     : "bg-slate-950/60 border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-slate-100 hover:border-slate-700"
                 }`}
               >
-                <div className="font-bold">Custom</div>
+                <div className="font-bold">{tr("Custom")}</div>
                 <div className="text-[10px] text-slate-400 opacity-80 mt-0.5">slider / input</div>
               </button>
             </div>
@@ -3587,7 +3605,7 @@ export const ModelsPage: React.FC = () => {
                 onClick={() => setIsBatchTempModalOpen(false)}
                 className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
               >
-                Cancel
+                {tr("Cancel")}
               </button>
               <button
                 type="button"
@@ -3706,7 +3724,7 @@ export const ModelsPage: React.FC = () => {
                 onClick={() => setModelTypeModalModel(null)}
                 className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
               >
-                Cancel
+                {tr("Cancel")}
               </button>
               <button
                 type="button"
@@ -3715,7 +3733,7 @@ export const ModelsPage: React.FC = () => {
                 className="px-4 py-1.5 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
               >
                 {savingModelType ? <RefreshCw size={13} className="animate-spin" /> : null}
-                <span>Save Model Type</span>
+                <span>{tr("Save Model Type")}</span>
               </button>
             </div>
           </div>
@@ -3789,7 +3807,7 @@ export const ModelsPage: React.FC = () => {
               onClick={() => setIsBatchModelTypeModalOpen(false)}
               className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
             >
-              Cancel
+              {tr("Cancel")}
             </button>
             <button
               type="button"

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
   BarChart3,
   TrendingUp,
@@ -37,6 +37,7 @@ import {
 import { apiRequest } from "../api/client";
 import { DetailedAnalyticsResponse } from "../types";
 import { ActivityChart } from "../components/ActivityChart";
+import { LoadError } from "../components/LoadError";
 import { useI18n } from "../i18n";
 
 export type ModelSortField =
@@ -186,6 +187,7 @@ const TablePagination: React.FC<{
   onPageChange,
   onPageSizeChange,
 }) => {
+  const { tr } = useI18n();
   if (totalItems === 0) return null;
 
   return (
@@ -223,7 +225,7 @@ const TablePagination: React.FC<{
             <option value={25}>25</option>
             <option value={50}>50</option>
             <option value={100}>100</option>
-            <option value={10000}>All</option>
+            <option value={10000}>{tr("All")}</option>
           </select>
         </div>
       </div>
@@ -424,7 +426,7 @@ function getSortCellTitle<T extends string>(
 }
 
 export const AnalyticsPage: React.FC = () => {
-  const { t } = useI18n();
+  const { t , tr } = useI18n();
   const [period, setPeriod] = useState<
     "today" | "yesterday" | "24h" | "7d" | "30d" | "this_month" | "custom" | "all"
   >("all");
@@ -441,6 +443,8 @@ export const AnalyticsPage: React.FC = () => {
 
   const [data, setData] = useState<DetailedAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const statsLoadSequence = useRef(0);
   const [activeSubTab, setActiveSubTab] = useState<
     "models" | "providers" | "router_keys" | "credentials" | "profiles"
   >("models");
@@ -552,7 +556,10 @@ export const AnalyticsPage: React.FC = () => {
     end?: string,
     filter?: { type: string; value: string } | null
   ) => {
+    const requestId = ++statsLoadSequence.current;
     setLoading(true);
+    setLoadError(null);
+    setData(null);
     try {
       let url = `/api/admin/dashboard/detailed-stats?period=${selectedPeriod}`;
       if (selectedGranularity) {
@@ -565,12 +572,13 @@ export const AnalyticsPage: React.FC = () => {
         url += `&filter_type=${encodeURIComponent(filter.type)}&filter_value=${encodeURIComponent(filter.value)}`;
       }
       const res = await apiRequest<DetailedAnalyticsResponse>(url);
+      if (requestId !== statsLoadSequence.current) return;
       setData(res);
       setGranularity(res.granularity || "hour");
-    } catch (err) {
-      console.error("Failed to load analytics:", err);
+    } catch (err: any) {
+      if (requestId === statsLoadSequence.current) setLoadError(err.message || t.common.error);
     } finally {
-      setLoading(false);
+      if (requestId === statsLoadSequence.current) setLoading(false);
     }
   };
 
@@ -1255,6 +1263,8 @@ export const AnalyticsPage: React.FC = () => {
     setShowExportMenu(false);
   };
 
+  if (loadError) return <LoadError message={loadError} onRetry={() => loadStats(period, granularity, startDate, endDate, drillFilter)} loading={loading} />;
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Top Header & Period Selector */}
@@ -1314,7 +1324,7 @@ export const AnalyticsPage: React.FC = () => {
               title="Export data"
             >
               <Download size={13} className="text-indigo-400" />
-              <span>Export</span>
+              <span>{tr("Export")}</span>
               <ChevronDown size={12} className="text-slate-500" />
             </button>
 
@@ -1332,7 +1342,7 @@ export const AnalyticsPage: React.FC = () => {
                   className="btn-press w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors text-left cursor-pointer"
                 >
                   <FileJson size={14} className="text-amber-400" />
-                  <span>Export JSON</span>
+                  <span>{tr("Export JSON")}</span>
                 </button>
               </div>
             )}
@@ -1419,7 +1429,7 @@ export const AnalyticsPage: React.FC = () => {
         {/* Total Requests */}
         <div className="glass-card card-specular rounded-2xl border border-white/[0.07] p-4 space-y-2 hover:border-white/[0.12] transition-all duration-200">
           <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span className="font-medium">Total Requests</span>
+            <span className="font-medium">{tr("Total Requests")}</span>
             <div className="flex items-center gap-1.5">
               {renderComparisonBadge(comparison?.requests_change_pct)}
               <div className="w-6 h-6 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
@@ -1443,7 +1453,7 @@ export const AnalyticsPage: React.FC = () => {
         {/* Success Rate */}
         <div className="glass-card card-specular rounded-2xl border border-white/[0.07] p-4 space-y-2 hover:border-white/[0.12] transition-all duration-200">
           <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span className="font-medium">Success Rate</span>
+            <span className="font-medium">{tr("Success Rate")}</span>
             <div className="flex items-center gap-1.5">
               {renderComparisonBadge(comparison?.success_rate_change_pct)}
               <div className="w-6 h-6 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
@@ -1501,7 +1511,7 @@ export const AnalyticsPage: React.FC = () => {
         {/* Latency & Speed Percentiles */}
         <div className="glass-card card-specular rounded-2xl border border-white/[0.07] p-4 space-y-2 hover:border-white/[0.12] transition-all duration-200">
           <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span className="font-medium">Latency</span>
+            <span className="font-medium">{tr("Latency")}</span>
             <div className="flex items-center gap-1.5">
               {renderComparisonBadge(comparison?.latency_change_pct, true)}
               <div className="w-6 h-6 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
@@ -1931,7 +1941,7 @@ export const AnalyticsPage: React.FC = () => {
             {/* Sorting Info Ribbon */}
             <div className="px-4 py-2.5 bg-slate-950/50 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center flex-wrap gap-2">
-                <span className="text-slate-400">Sort:</span>
+                <span className="text-slate-400">{tr("Sort:")}</span>
                 <button
                   onClick={() => setModelSortOrder((prev) => (prev === "desc" ? "asc" : "desc"))}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-950/70 border border-indigo-700/60 rounded-lg text-indigo-300 font-medium hover:bg-indigo-900/60 transition-colors shadow-xs"
@@ -2830,11 +2840,11 @@ export const AnalyticsPage: React.FC = () => {
                                       </span>
                                       {p.is_active ? (
                                         <span className="px-1.5 py-0.2 rounded text-[10px] bg-emerald-950/60 text-emerald-300 border border-emerald-800/60 font-sans">
-                                          Active
+                                          {tr("Active")}
                                         </span>
                                       ) : (
                                         <span className="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-400 border border-slate-700/60 font-sans">
-                                          Disabled
+                                          {tr("Disabled")}
                                         </span>
                                       )}
                                       <span className="text-[10px] text-purple-300/80 bg-purple-950/40 px-1 py-0.2 rounded border border-purple-900/40 font-sans">

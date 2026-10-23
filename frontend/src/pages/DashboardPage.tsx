@@ -15,6 +15,7 @@ import {
 import { apiRequest } from "../api/client";
 import { DashboardStats, Provider, RequestLog } from "../types";
 import { StatusBadge } from "../components/StatusBadge";
+import { LoadError } from "../components/LoadError";
 import { useI18n } from "../i18n/context";
 
 export const DashboardPage: React.FC = () => {
@@ -23,9 +24,11 @@ export const DashboardPage: React.FC = () => {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [recentLogs, setRecentLogs] = useState<RequestLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [s, p, l] = await Promise.all([
         apiRequest<DashboardStats>("/api/admin/dashboard/stats"),
@@ -35,8 +38,8 @@ export const DashboardPage: React.FC = () => {
       setStats(s);
       setProviders(p);
       setRecentLogs(l);
-    } catch (err) {
-      console.error("Dashboard error:", err);
+    } catch (err: any) {
+      setLoadError(err.message || t.common.error);
     } finally {
       setLoading(false);
     }
@@ -80,7 +83,7 @@ export const DashboardPage: React.FC = () => {
     {
       title: t.dashboard.totalRequests,
       value: stats?.requests_24h ?? 0,
-      sub: `${stats?.success_rate_24h ?? 100}% ${t.common.success} · ${stats?.fallbacks_24h ?? 0} Fallbacks`,
+      sub: `${stats?.success_rate_24h == null ? "—" : `${stats.success_rate_24h}%`} ${t.common.success} · ${stats?.fallbacks_24h ?? 0} Fallbacks`,
       icon: <Activity size={18} className="text-blue-400" />,
     },
     {
@@ -96,6 +99,9 @@ export const DashboardPage: React.FC = () => {
       icon: <DollarSign size={18} className="text-emerald-400" />,
     },
   ];
+
+  if (loadError) return <LoadError message={loadError} onRetry={loadData} loading={loading} />;
+  if (!stats) return <div role="status" className="p-6 text-slate-400">{t.common.loading}</div>;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">

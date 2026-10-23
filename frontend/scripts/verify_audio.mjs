@@ -52,7 +52,7 @@ const utils = load("../src/utils/models.ts", {});
 const textKeys = new Proxy({}, { get: (_, key) => String(key) });
 const { PlaygroundPage } = load("../src/pages/PlaygroundPage.tsx", {
   react, "lucide-react": {}, "../utils/models": utils,
-  "../i18n": { useI18n: () => ({ language: "en", t: { common: textKeys, playground: textKeys } }) },
+  "../i18n": { useI18n: () => ({ language: "en", tr: source => source, t: { common: textKeys, playground: textKeys, nav: textKeys } }) },
   "../api/client": { apiRequest: async (path, options) => {
     if (options?.body instanceof FormData) {
       request = { path, ...options };

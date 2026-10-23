@@ -51,6 +51,9 @@ export const ar: TranslationSchema = {
     temperature: "درجة الحرارة (Temperature)",
   },
   nav: {
+    modules: "الوحدات",
+    compression: "ضغط الرموز",
+    judge: "موجّه التقييم",
     dashboard: "لوحة التحكم",
     analytics: "الإحصائيات",
     logs: "سجلات الطلبات",
@@ -90,7 +93,7 @@ export const ar: TranslationSchema = {
     loginBtn: "تسجيل الدخول",
     signingIn: "جارٍ الدخول...",
     loginFailed: "اسم المستخدم أو كلمة المرور غير صحيحة",
-    defaultCredentialsNotice: "Use the administrator credentials configured on the server.",
+    defaultCredentialsNotice: "استخدم بيانات اعتماد المسؤول المهيأة على الخادم.",
   },
   dashboard: {
     title: "نظرة عامة على النظام",
@@ -199,7 +202,7 @@ export const ar: TranslationSchema = {
     editFusion: "تعديل ملف الدمج",
     fusionName: "اسم المجموعة",
     strategy: "استراتيجية الدمج",
-    judge: "الحكم (Judge)",
+    judge: "نموذج التقييم أو مساره",
     judgeType: "نوع الحكم",
     judgeModel: "نموذج الحكم",
     judgeRoute: "مسار حكم احتياطي",

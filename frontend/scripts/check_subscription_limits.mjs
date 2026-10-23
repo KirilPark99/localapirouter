@@ -22,7 +22,7 @@ globalThis.fetch = async url => {
   if (release) await new Promise(resolve => { release = resolve; });
   return new Response(JSON.stringify({ status: 'ok', limits: [{ name: 'Codex', remaining_percent: 0, window_seconds: 604800 }] }), { headers: { 'Content-Type': 'application/json' } });
 };
-const server = await createServer({ root, configFile: false, cacheDir: scratch, server: { middlewareMode: true } });
+const server = await createServer({ root, configFile: false, cacheDir: scratch, server: { middlewareMode: true, ws: false } });
 try {
   const { subscriptionPeriod, subscriptionRemaining, subscriptionAmount, loadSubscriptionLimits, SubscriptionLimitsBadge } = await server.ssrLoadModule('/src/components/SubscriptionLimitsBadge.tsx');
   const { I18nProvider } = await server.ssrLoadModule('/src/i18n/context.tsx');

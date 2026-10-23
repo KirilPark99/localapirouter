@@ -22,46 +22,46 @@ export const ja: DocContent = {
           "title": "ルーティングモードの比較",
           "table": {
             "headers": [
-              "Mode / Мод",
-              "Slug Prefix",
-              "Target / Цель",
-              "Strategy / Стратегия",
-              "Latency / Задержка"
+              "モード",
+              "識別子の接頭辞",
+              "対象",
+              "戦略",
+              "レイテンシ"
             ],
             "rows": [
               [
-                "Direct Routing",
-                "none or provider/",
-                "Single Provider Model",
-                "Round-robin across healthy credentials",
-                "Lowest (single hop)"
+                "直接ルーティング",
+                "接頭辞なし、または provider/",
+                "単一プロバイダーのモデル",
+                "正常な認証情報でラウンドロビン",
+                "最小（1ホップ）"
               ],
               [
-                "Priority Fallback",
+                "優先フォールバック",
                 "route/*",
-                "Ordered Chain of Models/Profiles",
-                "Sequential try-next on 429 / 5xx error",
-                "Fast on 1st, robust on failure"
+                "モデル／プロファイルの順序付きチェーン",
+                "429／5xx エラー時に順に次の候補を試します",
+                "初回成功時は高速、失敗時も堅牢"
               ],
               [
-                "Model Fusion",
+                "モデル融合 (Fusion)",
                 "fusion/*",
-                "Multi-Model Ensemble + Judge",
-                "Parallel execution with consensus synthesis",
-                "Higher (multi-model + judge deliberation)"
+                "複数モデル＋評価モデル",
+                "並列実行と合意に基づく統合",
+                "高め（複数モデルと評価の推論）"
               ],
               [
                 "Jev System One",
                 "direct, /v1/systemone, jev/*",
-                "Discrete Decision Primitives",
-                "Fast rubric & choice evaluation with calibrated probabilities",
-                "Ultra-low / Instant"
+                "離散的な決定プリミティブ",
+                "校正済み確率による基準と選択肢の高速評価",
+                "超低／即時"
               ]
             ]
           }
         }
       ],
-      "badge": "Core Architecture",
+      "badge": "基本構成",
       "highlights": [
         "4つのルーティングエンジン：ダイレクト、優先度フォールバック（入れ子対応）、モデル融合、およびJev System One意思決定",
         "OpenAI API (/v1/chat/completions) および Ollama (/api/tags) との完全互換",
@@ -78,7 +78,7 @@ export const ja: DocContent = {
         {
           "title": "1. cURL クイックスタート",
           "code": {
-            "title": "cURL Chat Completion",
+            "title": "cURL によるチャット生成",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
           }
@@ -86,7 +86,7 @@ export const ja: DocContent = {
         {
           "title": "2. Python OpenAI SDK",
           "code": {
-            "title": "Python Client (Streaming)",
+            "title": "Python クライアント（ストリーミング）",
             "lang": "python",
             "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"http://localhost:8000/v1\",\n    api_key=\"sk-router-YOUR_KEY\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
           }
@@ -94,13 +94,13 @@ export const ja: DocContent = {
         {
           "title": "3. Node.js / TypeScript",
           "code": {
-            "title": "TypeScript OpenAI Client",
+            "title": "TypeScript の OpenAI クライアント",
             "lang": "typescript",
             "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"http://localhost:8000/v1\",\n  apiKey: \"sk-router-YOUR_KEY\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
           }
         }
       ],
-      "badge": "2-Minute Setup"
+      "badge": "2分で設定"
     },
     {
       "id": "models",
@@ -112,30 +112,30 @@ export const ja: DocContent = {
           "title": "アドレッシングの階層",
           "table": {
             "headers": [
-              "Addressing Type / Тип",
-              "Example Request / Пример",
-              "Routing Behavior / Поведение"
+              "指定方法",
+              "リクエスト例",
+              "ルーティング動作"
             ],
             "rows": [
               [
-                "Canonical Slug",
+                "正規識別子",
                 "gemini-2.5-flash",
-                "Resolves to highest priority provider with healthy credentials"
+                "正常な認証情報を持つ最優先のプロバイダーを選択します"
               ],
               [
-                "Provider-Qualified",
+                "プロバイダー指定",
                 "openrouter/meta-llama/llama-3.3-70b",
-                "Forces execution strictly via specified upstream provider"
+                "指定した上流プロバイダーでのみ実行します"
               ],
               [
-                "Route Profile",
+                "ルートプロファイル",
                 "route/coding-fallback",
-                "Executes multi-tier priority fallback chain on 429/5xx errors"
+                "429/5xx エラー時に多段階の優先フォールバックを実行します"
               ],
               [
-                "Fusion Profile",
+                "融合プロファイル",
                 "fusion/code-jury",
-                "Parallel multi-model execution synthesized by a Judge LLM"
+                "複数モデルを並列実行し、評価モデルが結果を統合します"
               ]
             ]
           }
@@ -152,7 +152,7 @@ export const ja: DocContent = {
           ]
         }
       ],
-      "badge": "Addressing"
+      "badge": "指定方法"
     },
     {
       "id": "ollama",
@@ -163,7 +163,7 @@ export const ja: DocContent = {
         {
           "title": "Ollama CLI との統合",
           "code": {
-            "title": "Bash / Terminal",
+            "title": "Bash／ターミナル",
             "lang": "bash",
             "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST=http://localhost:8000\n\n# View all registered models, route profiles, and fusion profiles\nollama list\n\n# Execute queries directly through the OpenAI-compatible gateway\nollama run gemini-2.5-flash \"Write a Fibonacci function in Go\" "
           }
@@ -172,31 +172,31 @@ export const ja: DocContent = {
           "title": "サポートされる Ollama エンドポイント",
           "table": {
             "headers": [
-              "Endpoint / Эндпоинт",
-              "Method / Метод",
-              "Description / Описание"
+              "エンドポイント",
+              "メソッド",
+              "説明"
             ],
             "rows": [
               [
                 "/api/tags",
                 "GET",
-                "Returns list of all active models and route profiles formatted as Ollama tags"
+                "有効な全モデルとルーティングプロファイルを Ollama タグ形式で返します"
               ],
               [
                 "/api/show",
                 "POST",
-                "Returns detailed model parameters, template info, and context length"
+                "モデルの詳細パラメーター、テンプレート情報、コンテキスト長を返します"
               ],
               [
                 "/api/version",
                 "GET",
-                "Returns gateway compatibility version info"
+                "ゲートウェイの互換バージョン情報を返します"
               ]
             ]
           }
         }
       ],
-      "badge": "Drop-in Ollama"
+      "badge": "Ollama とそのまま互換"
     },
     {
       "id": "intelligence-ratings",
@@ -208,36 +208,36 @@ export const ja: DocContent = {
           "title": "ベンチマーク指標",
           "table": {
             "headers": [
-              "Metric / Показатель",
-              "Range / Диапазон",
-              "Description / Значение"
+              "指標",
+              "範囲",
+              "意味"
             ],
             "rows": [
               [
-                "Quality Index",
+                "品質指標",
                 "0 — 100",
-                "Composite intelligence index based on coding, math, reasoning, and instruction following"
+                "コーディング、数学、推論、指示遵守に基づく総合知能指標"
               ],
               [
-                "Output Speed",
+                "出力速度",
                 "10 — 300+ tok/s",
-                "Median streaming completion velocity measured on real workloads"
+                "実際の負荷で測定したストリーミング生成速度の中央値"
               ],
               [
-                "Context Window",
-                "4K — 2M+ tokens",
-                "Maximum active input context supported by the model architecture"
+                "コンテキスト長",
+                "4K — 2M+ トークン",
+                "モデルの構造が対応する入力コンテキストの最大長"
               ],
               [
-                "Pricing (1M tokens)",
+                "100万トークンの料金",
                 "$0.05 — $60.00",
-                "Estimated blended cost per million prompt and completion tokens"
+                "入力・出力トークン100万個あたりの推定混合コスト"
               ]
             ]
           }
         }
       ],
-      "badge": "Benchmarks"
+      "badge": "ベンチマーク"
     },
     {
       "id": "model-limits",
@@ -249,29 +249,29 @@ export const ja: DocContent = {
           "title": "2層制限の仕組み",
           "table": {
             "headers": [
-              "Layer / Уровень",
-              "Target / Объект",
-              "Configurable Parameters",
-              "Behavior on Limit"
+              "層",
+              "対象",
+              "設定可能なパラメーター",
+              "制限到達時の動作"
             ],
             "rows": [
               [
-                "Upstream Layer",
-                "Provider Credential",
-                "RPM limit, TPM limit, max concurrency",
-                "Skips busy key, routes to next available healthy key"
+                "上流層",
+                "プロバイダー認証情報",
+                "RPM 制限、TPM 制限、最大同時実行数",
+                "使用中のキーをスキップし、次の正常で利用可能なキーへ転送します"
               ],
               [
-                "Client Router Layer",
-                "Router API Key",
-                "RPM, TPM, total requests quota, expiration",
-                "Returns HTTP 429 Too Many Requests to client app"
+                "クライアントルーター層",
+                "ルーター API キー",
+                "RPM、TPM、総リクエスト割当、有効期限",
+                "クライアントへ HTTP 429（リクエスト過多）を返します"
               ]
             ]
           }
         }
       ],
-      "badge": "Quotas & RPM"
+      "badge": "割当と RPM"
     },
     {
       "id": "thinking-cot",
@@ -282,7 +282,7 @@ export const ja: DocContent = {
         {
           "title": "思考パラメータのリクエスト例",
           "code": {
-            "title": "cURL Reasoning Request",
+            "title": "cURL による推論リクエスト",
             "lang": "bash",
             "content": "# Send standard reasoning_effort to any provider\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
           }
@@ -291,7 +291,7 @@ export const ja: DocContent = {
           "title": "プロバイダー変換マトリクス",
           "table": {
             "headers": [
-              "Standard Parameter",
+              "標準パラメーター",
               "Anthropic Claude",
               "Google Gemini",
               "Groq / DeepSeek"
@@ -325,7 +325,7 @@ export const ja: DocContent = {
           }
         }
       ],
-      "badge": "Reasoning Effort"
+      "badge": "推論の強度"
     },
     {
       "id": "direct-routing",
@@ -336,13 +336,13 @@ export const ja: DocContent = {
         {
           "title": "ダイレクト指定のコード例",
           "code": {
-            "title": "Direct Routing Requests",
+            "title": "直接ルーティングのリクエスト",
             "lang": "bash",
             "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
           }
         }
       ],
-      "badge": "Low Latency"
+      "badge": "低レイテンシ"
     },
     {
       "id": "priority-fallback",
@@ -354,36 +354,36 @@ export const ja: DocContent = {
           "title": "フォールバックの動作原理",
           "table": {
             "headers": [
-              "Feature / Возможность",
-              "Configuration / Настройка",
-              "Benefit / Преимущество"
+              "機能",
+              "設定",
+              "利点"
             ],
             "rows": [
               [
-                "Candidate Sequence",
-                "Ordered list (Candidate 1 -> 2 -> 3)",
-                "Ensures primary low-cost models are tried first before expensive fallbacks"
+                "候補の順序",
+                "順序付きリスト（候補 1 -> 2 -> 3）",
+                "低コストの主モデルを先に試し、その後に高コストの代替を使います"
               ],
               [
-                "Nested Profiles",
+                "入れ子のプロファイル",
                 "candidate_type: 'profile'",
-                "Allows sharing base queues (e.g. embed route/standard inside route/premium)"
+                "基本キューを共有できます（例：route/premium 内に route/standard を組み込む）"
               ],
               [
-                "Credential Groups",
+                "認証情報グループ",
                 "credential_group: 'folder_name' or 'all'",
-                "Restricts fallback candidate to team keys or enables full provider pool"
+                "代替候補をチームのキーに限定するか、プロバイダーの全プールを使います"
               ],
               [
-                "Overrides",
+                "上書き設定",
                 "temperature, context_length, reasoning",
-                "Fine-tunes behavior per fallback step independently of request"
+                "リクエストとは独立して各フォールバック段階の動作を調整します"
               ]
             ]
           }
         }
       ],
-      "badge": "Nested Chains"
+      "badge": "入れ子のチェーン"
     },
     {
       "id": "fusion",
@@ -394,7 +394,7 @@ export const ja: DocContent = {
         {
           "title": "審査思考ストリーミングの例",
           "code": {
-            "title": "SSE Fusion Stream",
+            "title": "SSE 融合ストリーム",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
           }
@@ -403,31 +403,31 @@ export const ja: DocContent = {
           "title": "Judge 戦略の比較",
           "table": {
             "headers": [
-              "Strategy / Стратегия",
+              "戦略",
               "ID",
-              "Operation / Принцип работы"
+              "動作原理"
             ],
             "rows": [
               [
-                "Best-of-N",
+                "N件から最良を選択",
                 "best_of_n",
-                "Compares all candidate drafts and selects the highest scoring complete response"
+                "候補の草稿を比較し、最高評価の完全な回答を選びます"
               ],
               [
-                "Consensus",
+                "合意",
                 "consensus",
-                "Synthesizes a unified response combining best points and resolving discrepancies"
+                "優れた点を組み合わせ、相違を解消して統一した回答を作ります"
               ],
               [
-                "Critique & Rewrite",
+                "批評と書き直し",
                 "critique_and_rewrite",
-                "Critiques weaknesses in each draft and writes a superior comprehensive answer"
+                "各草稿の弱点を評価し、より優れた包括的な回答を作ります"
               ]
             ]
           }
         }
       ],
-      "badge": "AI Ensembles"
+      "badge": "AI アンサンブル"
     },
     {
       "id": "jev-systemone",
@@ -439,29 +439,29 @@ export const ja: DocContent = {
           "title": "意思決定プリミティブと評価ルーブリック",
           "table": {
             "headers": [
-              "Primitive / Примитив",
-              "Type / Тип",
-              "Output Structure",
-              "Description & Usage / Назначение"
+              "プリミティブ",
+              "種別",
+              "出力構造",
+              "説明と用途"
             ],
             "rows": [
               [
                 "choice",
-                "Categorical / Категориальный",
+                "カテゴリ型",
                 "probabilities: {option: float}, choice: string",
-                "Calculates calibrated probability distribution across discrete options (e.g. intent routing, priority triage, sentiment)."
+                "意図の振り分け、優先度分類、感情分析などの離散的な選択肢について校正済み確率分布を計算します。"
               ],
               [
                 "score",
-                "Quantitative / Числовой",
+                "数値型",
                 "score: float, confidence: float",
-                "Computes a numerical score within a defined rubric range (e.g. risk score 0.0-1.0, quality rating 1-5)."
+                "定義した評価範囲内で数値スコアを計算します（例：リスク 0.0-1.0、品質 1-5）。"
               ],
               [
                 "noul",
-                "Binary / Булево",
+                "真偽値型",
                 "value: bool, confidence: float",
-                "Evaluates a strict boolean assertion or safety guardrail condition with associated confidence."
+                "厳密な真偽値の命題や安全条件を評価し、信頼度を返します。"
               ]
             ]
           }
@@ -469,7 +469,7 @@ export const ja: DocContent = {
         {
           "title": "REST API 仕様 (POST /v1/systemone)",
           "code": {
-            "title": "System One Decision Request",
+            "title": "System One 決定リクエスト",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
           }
@@ -494,7 +494,7 @@ export const ja: DocContent = {
           ]
         }
       ],
-      "badge": "⚡ System One Decisions",
+      "badge": "⚡ System One の決定",
       "highlights": [
         "System One意思決定エンジン：校正済み確率を出力するミリ秒級のルーブリック評価および分類機能",
         "3つの意思決定プリミティブ：Choice（カテゴリカル確率分布）、Score（定量的評価点）、Noul（ブール判定）",
@@ -513,82 +513,82 @@ export const ja: DocContent = {
           "title": "プロバイダー機能マトリクス",
           "table": {
             "headers": [
-              "Provider",
+              "プロバイダー",
               "ID",
-              "Default Base URL",
-              "Keyless",
-              "Streaming"
+              "既定のベース URL",
+              "キー不要",
+              "ストリーミング"
             ],
             "rows": [
               [
                 "OpenAI",
                 "openai",
                 "https://api.openai.com/v1",
-                "No",
-                "Yes (SSE)"
+                "いいえ",
+                "はい (SSE)"
               ],
               [
                 "Google Gemini",
                 "gemini",
                 "https://generativelanguage.googleapis.com",
-                "No",
-                "Yes (SSE)"
+                "いいえ",
+                "はい (SSE)"
               ],
               [
                 "Anthropic",
                 "anthropic",
                 "https://api.anthropic.com/v1",
-                "No",
-                "Yes (SSE)"
+                "いいえ",
+                "はい (SSE)"
               ],
               [
                 "Groq",
                 "groq",
                 "https://api.groq.com/openai/v1",
-                "No",
-                "Yes (SSE)"
+                "いいえ",
+                "はい (SSE)"
               ],
               [
-                "Ollama (Local)",
+                "Ollama（ローカル）",
                 "ollama",
                 "http://localhost:11434",
-                "Yes",
-                "Yes (SSE/NDJSON)"
+                "はい",
+                "はい (SSE/NDJSON)"
               ],
               [
                 "DeepSeek",
                 "deepseek",
                 "https://api.deepseek.com",
-                "No",
-                "Yes (SSE)"
+                "いいえ",
+                "はい (SSE)"
               ],
               [
                 "Cerebras",
                 "cerebras",
                 "https://api.cerebras.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "いいえ",
+                "はい (SSE)"
               ],
               [
                 "OpenRouter",
                 "openrouter",
                 "https://openrouter.ai/api/v1",
-                "No",
-                "Yes (SSE)"
+                "いいえ",
+                "はい (SSE)"
               ],
               [
                 "Mistral AI",
                 "mistral",
                 "https://api.mistral.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "いいえ",
+                "はい (SSE)"
               ],
               [
                 "xAI (Grok)",
                 "xai",
                 "https://api.x.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "いいえ",
+                "はい (SSE)"
               ]
             ]
           }
@@ -596,13 +596,13 @@ export const ja: DocContent = {
         {
           "title": "ローカルOllamaのKeylessモード設定",
           "code": {
-            "title": "Add Ollama via API or UI",
+            "title": "API または画面から Ollama を追加",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -d '{\n    \"provider\": \"ollama\",\n    \"name\": \"Local Workstation Ollama\",\n    \"api_key\": \"keyless\",\n    \"base_url\": \"http://127.0.0.1:11434\",\n    \"is_active\": true\n  }'"
           }
         }
       ],
-      "badge": "Multi-Provider",
+      "badge": "複数プロバイダー",
       "highlights": [
         "OpenAI、Anthropic、Gemini、Groq、DeepSeek、Cerebras、Mistral、xAI、OpenRouterに完全対応",
         "Keylessモード：ローカルOllama（http://localhost:11434）をダミーキー不要で直接連携",
@@ -619,13 +619,13 @@ export const ja: DocContent = {
         {
           "title": "認証情報のヘルスチェック実行",
           "code": {
-            "title": "Health Check Endpoint",
+            "title": "稼働確認エンドポイント",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials/cred_abc123/health-check \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\"\n\n# Response:\n# {\n#   \"status\": \"healthy\",\n#   \"latency_ms\": 142.5,\n#   \"checked_at\": \"2026-09-13T14:15:00Z\"\n# }"
           }
         }
       ],
-      "badge": "Encrypted Vault",
+      "badge": "暗号化保管庫",
       "highlights": [
         "AES-128-CBC Fernet 暗号化：SQLite 保存前に全キーを暗号化、メモリ内でのみ復号",
         "キーのマスキング表示：UIやログには生キーを出力せず末尾のみ表示（例: sk-ant...7a9f）",
@@ -643,47 +643,47 @@ export const ja: DocContent = {
           "title": "クライアントキー パラメータ仕様",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Default",
-              "Description"
+              "フィールド",
+              "種別",
+              "既定",
+              "説明"
             ],
             "rows": [
               [
                 "name",
                 "string",
-                "Required",
-                "Human-readable label for the client or application"
+                "必須",
+                "クライアントまたはアプリの分かりやすい名前"
               ],
               [
                 "rate_limit_rpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum allowed HTTP requests per 60-second window"
+                "null（無制限）",
+                "60 秒間に許可する HTTP リクエストの上限"
               ],
               [
                 "rate_limit_tpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum total tokens allowed per 60-second window"
+                "null（無制限）",
+                "60 秒間に許可するトークン総数の上限"
               ],
               [
                 "allowed_models",
                 "string[]",
-                "null (all models)",
-                "Array of model slugs permitted for inference"
+                "null（全モデル）",
+                "推論を許可するモデル識別子の配列"
               ],
               [
                 "expires_at",
-                "ISO string",
-                "null (never)",
-                "UTC timestamp after which requests return HTTP 401"
+                "ISO 文字列",
+                "null（期限なし）",
+                "以降のリクエストが HTTP 401 になる UTC 時刻"
               ]
             ]
           }
         }
       ],
-      "badge": "Access Governance",
+      "badge": "アクセス管理",
       "highlights": [
         "SHA-256 一方向ハッシュ：秘密キーは平文保存されず、データベース流出時も復元不可能",
         "レート制限：分あたりリクエスト数（RPM）と分あたりトークン数（TPM）を個別制御",
@@ -700,13 +700,13 @@ export const ja: DocContent = {
         {
           "title": "プロキシ接続文字列の形式例",
           "code": {
-            "title": "Supported Proxy URI Formats",
+            "title": "対応するプロキシ URI 形式",
             "lang": "bash",
             "content": "# Standard HTTP proxy:\nhttp://proxy.corporate.internal:8080\n\n# Authenticated HTTP proxy:\nhttp://username:<PROXY_PASSWORD>@us-east.proxy-vendor.com:3128\n\n# Authenticated SOCKS5 proxy:\nsocks5://proxyuser:<PROXY_PASSWORD>@sg-node.vpn-provider.net:1080"
           }
         }
       ],
-      "badge": "Egress & Geo",
+      "badge": "送信経路と地域",
       "highlights": [
         "全プロトコル対応：HTTP、HTTPS、SOCKS5（socks5://user:pass@host:port）を完全サポート",
         "国・地域タグ設定：ISO国コード（US, DE, SG, JP）を指定して各社の地域制限をスマートに回避",
@@ -723,13 +723,13 @@ export const ja: DocContent = {
         {
           "title": "API経由でのバックアップ暗号化エクスポート",
           "code": {
-            "title": "Encrypted Backup Endpoint",
+            "title": "暗号化バックアップのエンドポイント",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/system/backup \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\": \"<BACKUP_PASSPHRASE>\"}' \\\n  -o router_backup_2026-09-13.enc"
           }
         }
       ],
-      "badge": "Disaster Recovery",
+      "badge": "災害復旧",
       "highlights": [
         "PBKDF2 HMAC-SHA256 鍵導出関数とランダムソルト、AES-256-GCM による強力な暗号化",
         "完全システムスナップショット：モデル、プロバイダー鍵、ルート、審査設定、プロキシ、クライアント鍵",
@@ -747,66 +747,66 @@ export const ja: DocContent = {
           "title": "リクエストログのデータ構造",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Description"
+              "フィールド",
+              "種別",
+              "説明"
             ],
             "rows": [
               [
                 "id",
                 "string (UUID)",
-                "Unique identifier for the inference request transaction"
+                "推論リクエスト処理の一意の識別子"
               ],
               [
                 "timestamp",
                 "ISO 8601",
-                "UTC start time when client request was received"
+                "クライアントリクエスト受信時の UTC 時刻"
               ],
               [
                 "client_key_id",
                 "string",
-                "ID of the authorizing client API key (or 'master' / 'anon')"
+                "認証に使ったクライアント API キーの ID（または 'master' / 'anon'）"
               ],
               [
                 "model_requested",
                 "string",
-                "Raw model parameter received in the client payload"
+                "クライアントから受け取った元の model パラメーター"
               ],
               [
                 "model_resolved",
                 "string",
-                "Canonical model slug and provider that fulfilled the request"
+                "リクエストを処理したモデルの正規識別子とプロバイダー"
               ],
               [
                 "status_code",
                 "integer",
-                "Final HTTP response status returned to client (e.g. 200, 429, 502)"
+                "クライアントに返した最終 HTTP ステータス（例：200、429、502）"
               ],
               [
                 "latency_ms",
                 "float",
-                "Total end-to-end response duration in milliseconds"
+                "エンドツーエンドの総応答時間（ミリ秒）"
               ],
               [
                 "prompt_tokens",
                 "integer",
-                "Token count of input messages"
+                "入力メッセージのトークン数"
               ],
               [
                 "completion_tokens",
                 "integer",
-                "Token count of generated response (including reasoning)"
+                "生成した回答のトークン数（推論を含む）"
               ],
               [
                 "cost_usd",
                 "float",
-                "Calculated monetary cost based on upstream token tariffs"
+                "上流のトークン料金に基づく計算コスト"
               ]
             ]
           }
         }
       ],
-      "badge": "Observability",
+      "badge": "可観測性",
       "highlights": [
         "3方向トークン計測：プロンプト、完了、および思考プロセス（Reasoning）の各トークンを完全独立集計",
         "ウォーターフォールトレース：フォールバック発生時の試行履歴、エラー原因、所要時間を可視化",
@@ -824,36 +824,36 @@ export const ja: DocContent = {
           "title": "状態遷移ライフサイクル",
           "table": {
             "headers": [
-              "Transition",
-              "Condition",
-              "Action Taken"
+              "状態遷移",
+              "条件",
+              "実行する処理"
             ],
             "rows": [
               [
                 "CLOSED -> OPEN",
-                "5 consecutive failures (5xx / Timeout)",
-                "Trip circuit breaker; mark credential unavailable; start 30s timer"
+                "5 回連続の失敗（5xx／タイムアウト）",
+                "遮断器を作動し、認証情報を無効にして30秒のタイマーを開始"
               ],
               [
                 "OPEN -> HALF-OPEN",
-                "Cooldown timer (30s) expires",
-                "Allow 1 probe request through to verify upstream availability"
+                "クールダウン時間（30秒）が経過",
+                "確認用リクエストを1件許可し、上流の可用性を検証"
               ],
               [
                 "HALF-OPEN -> CLOSED",
-                "Probe succeeds with HTTP 200",
-                "Reset failure count to 0; restore credential to active rotation pool"
+                "確認リクエストが HTTP 200 で成功",
+                "失敗数を0に戻し、認証情報を有効なローテーションに復帰"
               ],
               [
                 "HALF-OPEN -> OPEN",
-                "Probe fails or times out",
-                "Restart 30s cooldown timer; keep credential isolated"
+                "確認リクエストが失敗またはタイムアウト",
+                "30秒のクールダウンを再開し、認証情報の隔離を継続"
               ]
             ]
           }
         }
       ],
-      "badge": "Resilience Engine",
+      "badge": "耐障害性エンジン",
       "highlights": [
         "3つの運用状態：CLOSED（正常）、OPEN（遮断・代替経路へ迂回）、HALF-OPEN（テストプローブ送信中）",
         "トリガー条件：5回連続で5xxエラーまたはタイムアウトが発生した場合に自動跳開",
@@ -871,89 +871,89 @@ export const ja: DocContent = {
           "title": "公開および管理者向けエンドポイント仕様表",
           "table": {
             "headers": [
-              "Method",
-              "Path",
-              "Auth Scheme",
-              "Purpose"
+              "メソッド",
+              "パス",
+              "認証方式",
+              "用途"
             ],
             "rows": [
               [
                 "POST",
                 "/v1/chat/completions",
                 "Bearer sk-router-...",
-                "OpenAI-compatible text & vision chat completion (streaming supported)"
+                "OpenAI 互換のテキスト・画像チャット生成（ストリーミング対応）"
               ],
               [
                 "POST",
                 "/v1/systemone",
                 "Bearer sk-router-...",
-                "Jev System One decision engine: evaluate state against discrete criteria (choice, score, noul)"
+                "Jev System One 決定エンジン：離散基準で状態を評価（choice、score、noul）"
               ],
               [
                 "POST",
                 "/v1/decisions",
                 "Bearer sk-router-...",
-                "Alias for /v1/systemone decision evaluation endpoint"
+                "決定評価エンドポイント /v1/systemone の別名"
               ],
               [
                 "GET",
                 "/v1/models",
                 "Bearer sk-router-...",
-                "List all active models, aliases, fallback routes, and fusion juries"
+                "有効なモデル、別名、フォールバックルート、融合評価グループを一覧表示"
               ],
               [
                 "GET",
                 "/api/tags",
-                "Optional / None",
-                "Ollama protocol: enumerate locally installed and routed models"
+                "任意／なし",
+                "Ollama プロトコル：ローカルとルーティング先のモデルを列挙"
               ],
               [
                 "POST",
                 "/api/show",
-                "Optional / None",
-                "Ollama protocol: inspect model architecture, parameters, and license"
+                "任意／なし",
+                "Ollama プロトコル：モデルの構造、パラメーター、ライセンスを確認"
               ],
               [
                 "GET",
                 "/api/version",
-                "None",
-                "Ollama protocol: returns Ollama compatibility version tag"
+                "なし",
+                "Ollama プロトコル：互換バージョンタグを返す"
               ],
               [
                 "GET",
                 "/api/v1/credentials",
-                "Admin Session / Token",
-                "List encrypted upstream provider credentials with health metrics"
+                "管理者セッション／トークン",
+                "暗号化された上流認証情報と稼働指標を一覧表示"
               ],
               [
                 "POST",
                 "/api/v1/routes",
-                "Admin Session / Token",
-                "Create or update Priority Fallback route policies"
+                "管理者セッション／トークン",
+                "優先フォールバックルーティングポリシーを作成・更新"
               ],
               [
                 "POST",
                 "/api/v1/fusion",
-                "Admin Session / Token",
-                "Create or update Model Fusion jury configurations"
+                "管理者セッション／トークン",
+                "モデル融合評価グループの設定を作成・更新"
               ],
               [
                 "GET",
                 "/api/v1/system/stats",
-                "Admin Session / Token",
-                "Retrieve real-time token volume, latency distributions, and costs"
+                "管理者セッション／トークン",
+                "トークン量、レイテンシ分布、コストをリアルタイム取得"
               ],
               [
                 "POST",
                 "/api/v1/system/backup",
-                "Admin Session / Token",
-                "Generate encrypted passphrase-protected JSON backup archive"
+                "管理者セッション／トークン",
+                "パスフレーズ保護の暗号化 JSON バックアップを生成"
               ]
             ]
           }
         }
       ],
-      "badge": "REST Reference",
+      "badge": "REST リファレンス",
       "highlights": [
         "OpenAI互換：/v1/chat/completions、/v1/models（各社SDKをそのまま差し替え可能）",
         "Jev System One意思決定：/v1/systemone、/v1/decisions（離散ルーブリック判定・校正済み確率）",
@@ -972,65 +972,65 @@ export const ja: DocContent = {
           "title": "HTTPステータスコード一覧",
           "table": {
             "headers": [
-              "Status",
-              "Error Name",
-              "Likely Cause",
-              "Resolution"
+              "ステータス",
+              "エラー名",
+              "考えられる原因",
+              "対処方法"
             ],
             "rows": [
               [
                 "400",
-                "Bad Request",
-                "Malformed JSON body or invalid parameter type",
-                "Verify JSON syntax and data types against API specification"
+                "不正なリクエスト",
+                "JSON 本文の形式不正、またはパラメーターの型が無効",
+                "API 仕様に照らして JSON 構文とデータ型を確認してください"
               ],
               [
                 "401",
-                "Unauthorized",
-                "Missing or invalid Bearer sk-router-... API key",
-                "Generate a valid client API key in Admin UI and pass in Authorization header"
+                "認証が必要",
+                "Bearer sk-router-... API キーがないか無効です",
+                "管理画面で有効なクライアント API キーを作成し、Authorization ヘッダーで送信してください"
               ],
               [
                 "403",
-                "Forbidden",
-                "Client key exists but requested model is not whitelisted",
-                "Add the requested model to allowed_models in client key settings"
+                "アクセス禁止",
+                "クライアントキーは存在しますが、要求したモデルが許可されていません",
+                "クライアントキー設定の allowed_models にモデルを追加してください"
               ],
               [
                 "404",
-                "Not Found",
-                "Requested model slug does not exist in router database",
-                "Check /v1/models or create a model mapping / fallback route in router"
+                "見つかりません",
+                "要求したモデルの識別子がルーターのデータベースにありません",
+                "/v1/models を確認するか、モデルの対応付けやフォールバックルートを作成してください"
               ],
               [
                 "422",
-                "Unprocessable Entity",
-                "Pydantic validation failed on payload fields",
-                "Inspect error response details to locate offending field and type mismatch"
+                "処理できないデータ",
+                "リクエストのフィールドが Pydantic 検証に失敗しました",
+                "エラー詳細で問題のフィールドと型の不一致を確認してください"
               ],
               [
                 "429",
-                "Rate Limit Exceeded",
-                "Client exceeded configured RPM or TPM quota, or upstream 429",
-                "Reduce request concurrency or increase RPM/TPM thresholds in client key settings"
+                "リクエスト上限超過",
+                "クライアントの RPM／TPM 割当超過、または上流からの 429",
+                "同時リクエスト数を減らすか、クライアントキー設定で RPM／TPM 上限を増やしてください"
               ],
               [
                 "502",
-                "Bad Gateway",
-                "All upstream provider candidates failed or returned errors",
-                "Verify upstream API keys, network connectivity, and proxy settings in router"
+                "ゲートウェイエラー",
+                "上流の候補プロバイダーがすべて失敗したか、エラーを返しました",
+                "上流の API キー、ネットワーク接続、ルーターのプロキシ設定を確認してください"
               ],
               [
                 "504",
-                "Gateway Timeout",
-                "Upstream provider took longer than timeout threshold",
-                "Increase model timeout limit or configure fallback route to faster provider (Groq/Cerebras)"
+                "ゲートウェイのタイムアウト",
+                "上流プロバイダーが制限時間内に応答しませんでした",
+                "モデルの制限時間を延ばすか、より高速なプロバイダー（Groq/Cerebras）へのフォールバックを設定してください"
               ]
             ]
           }
         }
       ],
-      "badge": "Troubleshooting",
+      "badge": "トラブルシューティング",
       "highlights": [
         "標準OpenAIエラー構造：{\"error\": {\"message\": \"...\", \"type\": \"...\", \"code\": \"...\"}} に完全準拠",
         "明確な責任区分：クライアント側のパラメータ不備（4xx）と上流プロバイダー障害（502/504）を明確に分離",
@@ -1048,59 +1048,59 @@ export const ja: DocContent = {
           "title": "主要な環境変数一覧",
           "table": {
             "headers": [
-              "Variable",
-              "Default",
-              "Required",
-              "Description"
+              "変数",
+              "既定",
+              "必須",
+              "説明"
             ],
             "rows": [
               [
                 "ROUTER_MASTER_KEY",
-                "(generated on first run)",
-                "Recommended",
-                "32-byte Base64 key for Fernet symmetric encryption of all API secrets"
+                "（初回起動時に生成）",
+                "推奨",
+                "全 API シークレットの Fernet 対称暗号化用32バイト Base64 キー"
               ],
               [
                 "DATABASE_URL",
                 "sqlite+aiosqlite:///./router.db",
-                "No",
-                "Async SQLAlchemy connection string (e.g. postgresql+asyncpg://user:pass@host/db)"
+                "いいえ",
+                "非同期 SQLAlchemy 接続文字列（例：postgresql+asyncpg://user:pass@host/db）"
               ],
               [
                 "ROUTER_HOST",
                 "0.0.0.0",
-                "No",
-                "Network interface IP to bind the HTTP server listener"
+                "いいえ",
+                "HTTP サーバーが待ち受けるネットワークの IP"
               ],
               [
                 "ROUTER_PORT",
                 "8000",
-                "No",
-                "TCP port on which the router receives inference and admin traffic"
+                "いいえ",
+                "推論・管理トラフィックを受信する TCP ポート"
               ],
               [
                 "LOG_LEVEL",
                 "INFO",
-                "No",
-                "Logging verbosity: DEBUG, INFO, WARNING, ERROR, CRITICAL"
+                "いいえ",
+                "ログの詳細度：DEBUG、INFO、WARNING、ERROR、CRITICAL"
               ],
               [
                 "DEFAULT_TIMEOUT",
                 "60.0",
-                "No",
-                "Default timeout in seconds for upstream provider requests before fallback"
+                "いいえ",
+                "フォールバック前の上流リクエストの既定待機時間（秒）"
               ],
               [
                 "CORS_ORIGINS",
                 "*",
-                "No",
-                "Allowed origins for Cross-Origin Resource Sharing headers"
+                "いいえ",
+                "CORS ヘッダーで許可するオリジン"
               ],
               [
                 "OLLAMA_BASE_URL",
                 "http://localhost:11434",
-                "No",
-                "Target host URL for discovering and routing to local Ollama models"
+                "いいえ",
+                "ローカル Ollama モデルの検出・接続先ホスト URL"
               ]
             ]
           }
@@ -1114,7 +1114,7 @@ export const ja: DocContent = {
           }
         }
       ],
-      "badge": "Deployment",
+      "badge": "デプロイ",
       "highlights": [
         "ROUTER_MASTER_KEY：全上流APIキーを保管時に暗号化するための重要な32バイトBase64マスターキー",
         "DATABASE_URL：デフォルトのSQLiteから高並行処理対応のPostgreSQLへ簡単に切り替え可能",

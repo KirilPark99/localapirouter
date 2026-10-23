@@ -1,6 +1,6 @@
 // Offline logic smoke: node scripts/verify_freebuff_login.mjs (no browser/network).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import vm from "node:vm";
 const ts = createRequire(import.meta.url)("typescript");
@@ -44,8 +44,21 @@ const apiRequest = async (path, options = {}) => {
   if (path.endsWith("/profiles")) return profiles;
   return [];
 };
+const dictionaries = new Map();
+function dictionary(url) {
+  if (!existsSync(url)) url = new URL(url.href.replace(/\.ts$/, "/index.ts"));
+  if (dictionaries.has(url.href)) return dictionaries.get(url.href);
+  const module = { exports: {} };
+  dictionaries.set(url.href, module.exports);
+  vm.runInNewContext(ts.transpileModule(readFileSync(url, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { module, exports: module.exports, require: id => dictionary(new URL(`${id}.ts`, url)) });
+  return module.exports;
+}
+const { translateUi } = dictionary(new URL("../src/i18n/ui.ts", import.meta.url));
+const tr = (source, values) => translateUi("ru", source, values);
 const imports = { react, "lucide-react": {}, "../api/client": { apiRequest },
-  "../i18n": { useI18n: () => ({ language: "ru" }) },
+  "../i18n": { useI18n: () => ({ language: "ru", tr }) },
   "../i18n/quotaTranslations": { credentialQuotaTranslations: { ru: {} } },
   "../components/Modal": { Modal: "Modal" }, "../components/NotesModal": { NotesModal: "NotesModal" },
   "../components/QuotaEditor": {}, "../components/StatusBadge": {}, "../components/SubscriptionLimitsBadge": {},

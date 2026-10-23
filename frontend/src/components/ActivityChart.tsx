@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import React, { useState, useMemo, useRef } from "react";
 import {
   TrendingUp,
@@ -28,6 +29,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
   onGranularityChange,
   formatNum,
 }) => {
+  const { language, tr } = useI18n();
   const [chartType, setChartType] = useState<ChartType>("area");
   const [metric, setMetric] = useState<MetricType>("requests");
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -38,7 +40,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
     switch (metric) {
       case "tokens":
         return {
-          title: "Tokens",
+          title: tr("Tokens"),
           unit: "tok",
           color: "#f59e0b", // amber-500
           gradientFrom: "rgba(245, 158, 11, 0.45)",
@@ -49,7 +51,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
         };
       case "issues":
         return {
-          title: "Errors & Fallbacks",
+          title: tr("Errors / Fallbacks"),
           unit: "events",
           color: "#f43f5e", // rose-500
           gradientFrom: "rgba(244, 63, 94, 0.45)",
@@ -60,19 +62,19 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
         };
       case "latency":
         return {
-          title: "Latency (ms)",
+          title: `${tr("Latency")} (ms)`,
           unit: "ms",
           color: "#38bdf8", // sky-400
           gradientFrom: "rgba(56, 189, 248, 0.45)",
           gradientTo: "rgba(56, 189, 248, 0.0)",
           stroke: "#38bdf8",
           badgeBg: "bg-sky-500/10 text-sky-300 border-sky-500/30",
-          getValue: (t: TimeBucketStatsItem) => Math.round(t.avg_latency_ms || 0),
+          getValue: (t: TimeBucketStatsItem) => t.requests > 0 && Number.isFinite(t.avg_latency_ms) && (t.avg_latency_ms ?? 0) >= 0 ? Math.round(t.avg_latency_ms!) : NaN,
         };
       case "requests":
       default:
         return {
-          title: "Requests",
+          title: tr("Requests"),
           unit: "req",
           color: "#6366f1", // indigo-500
           gradientFrom: "rgba(99, 102, 241, 0.45)",
@@ -82,7 +84,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
           getValue: (t: TimeBucketStatsItem) => t.requests,
         };
     }
-  }, [metric]);
+  }, [metric, tr]);
 
   // Metric values list
   const values = useMemo(() => {
@@ -91,7 +93,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
 
   // Max value calculation
   const maxVal = useMemo(() => {
-    const rawMax = Math.max(...values, 0);
+    const rawMax = Math.max(...values.filter(Number.isFinite), 0);
     if (rawMax <= 5) return 5;
     if (rawMax <= 10) return 10;
     // Round up to clean ceiling (e.g. 45 -> 50, 82 -> 100)
@@ -116,7 +118,10 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
     });
 
     const activePoints = values.filter((v) => v > 0).length;
-    const avgValue = values.length > 0 ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : 0;
+    const latencySamples = timeline.filter(t => t.requests > 0 && Number.isFinite(t.avg_latency_ms) && (t.avg_latency_ms ?? 0) >= 0);
+    const latencyRequests = latencySamples.reduce((sum, t) => sum + t.requests, 0);
+    const avgLatency = latencyRequests > 0 ? Math.round(latencySamples.reduce((sum, t) => sum + t.avg_latency_ms! * t.requests, 0) / latencyRequests) : null;
+    const avgValue = metric === "latency" ? avgLatency : values.length > 0 ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : 0;
 
     return {
       totalRequests,
@@ -127,8 +132,9 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
       peakTime: timeline[peakIdx]?.time_label || "—",
       activePoints,
       avgValue,
+      avgLatency,
     };
-  }, [timeline, values]);
+  }, [timeline, values, metric]);
 
   // SVG Chart Geometry
   const svgWidth = 1000;
@@ -144,20 +150,20 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
   const points = useMemo(() => {
     if (timeline.length === 0) return [];
     if (timeline.length === 1) {
-      const y = padTop + chartH - (values[0] / maxVal) * chartH;
+      const y = padTop + chartH - ((Number.isFinite(values[0]) ? values[0] : 0) / maxVal) * chartH;
       return [{ x: padLeft + chartW / 2, y, val: values[0], item: timeline[0], idx: 0 }];
     }
     const step = chartW / (timeline.length - 1);
     return timeline.map((item, idx) => {
       const x = padLeft + idx * step;
-      const y = padTop + chartH - (values[idx] / maxVal) * chartH;
+      const y = padTop + chartH - ((Number.isFinite(values[idx]) ? values[idx] : 0) / maxVal) * chartH;
       return { x, y, val: values[idx], item, idx };
     });
   }, [timeline, values, maxVal, chartW, chartH]);
 
   // Build smooth SVG Bézier path
   const { linePath, areaPath } = useMemo(() => {
-    if (points.length === 0) return { linePath: "", areaPath: "" };
+    if (points.length === 0 || !points.some(pt => Number.isFinite(pt.val))) return { linePath: "", areaPath: "" };
     if (points.length === 1) {
       const pt = points[0];
       return {
@@ -166,21 +172,24 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
       };
     }
 
-    // Build smooth cubic bezier curve
-    let d = `M ${points[0].x} ${points[0].y}`;
-    for (let i = 0; i < points.length - 1; i++) {
-      const curr = points[i];
-      const next = points[i + 1];
-      const mx = (curr.x + next.x) / 2;
-      d += ` C ${mx} ${curr.y}, ${mx} ${next.y}, ${next.x} ${next.y}`;
-    }
-
-    const firstX = points[0].x;
-    const lastX = points[points.length - 1].x;
-    const bottomY = padTop + chartH;
-    const aPath = `${d} L ${lastX} ${bottomY} L ${firstX} ${bottomY} Z`;
-
-    return { linePath: d, areaPath: aPath };
+    // Missing latency is a gap, not a zero-latency measurement.
+    let linePath = "", areaPath = "", segment = "", firstX = 0;
+    points.forEach((pt, idx) => {
+      if (!Number.isFinite(pt.val)) return;
+      const previous = points[idx - 1];
+      if (!previous || !Number.isFinite(previous.val)) {
+        firstX = pt.x;
+        segment = `M ${pt.x} ${pt.y}`;
+      } else {
+        const mx = (previous.x + pt.x) / 2;
+        segment += ` C ${mx} ${previous.y}, ${mx} ${pt.y}, ${pt.x} ${pt.y}`;
+      }
+      if (!points[idx + 1] || !Number.isFinite(points[idx + 1].val)) {
+        linePath += segment;
+        areaPath += `${segment} L ${pt.x} ${padTop + chartH} L ${firstX} ${padTop + chartH} Z`;
+      }
+    });
+    return { linePath, areaPath };
   }, [points, chartH]);
 
   // Handle mouse move over SVG to find nearest hovered point
@@ -221,14 +230,14 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-bold text-slate-100">
-                Activity Timeline
+                {tr("Activity Timeline")}
               </h3>
               <span className="text-[10px] bg-slate-800 text-indigo-300 font-mono px-2 py-0.5 rounded-full border border-slate-700">
-                {timeline.length} {granularity === "hour" ? "hours" : "days"}
+                {new Intl.NumberFormat(language, { style: "unit", unit: granularity, unitDisplay: "long" }).format(timeline.length)}
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Continuous timeline of requests, tokens, and errors
+              {tr("Continuous timeline of requests, tokens, and errors")}
             </p>
           </div>
         </div>
@@ -246,9 +255,9 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
                     ? "bg-indigo-600 text-white font-semibold shadow-xs"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
-                title="Group by hours"
+                title={tr("Hourly")}
               >
-                Hourly
+                {tr("Hourly")}
               </button>
               <button
                 type="button"
@@ -258,9 +267,9 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
                     ? "bg-indigo-600 text-white font-semibold shadow-xs"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
-                title="Group by days"
+                title={tr("Daily")}
               >
-                Daily
+                {tr("Daily")}
               </button>
             </div>
           )}
@@ -275,10 +284,10 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
                   ? "bg-slate-800 text-indigo-300 font-medium"
                   : "text-slate-400 hover:text-slate-200"
               }`}
-              title="Spline Area Chart"
+              title={tr("Line")}
             >
               <Activity size={13} />
-              <span className="hidden sm:inline">Line</span>
+              <span className="hidden sm:inline">{tr("Line")}</span>
             </button>
             <button
               type="button"
@@ -288,15 +297,15 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
                   ? "bg-slate-800 text-indigo-300 font-medium"
                   : "text-slate-400 hover:text-slate-200"
               }`}
-              title="Bar Chart"
+              title={tr("Bars")}
             >
               <BarChart2 size={13} />
-              <span className="hidden sm:inline">Bars</span>
+              <span className="hidden sm:inline">{tr("Bars")}</span>
             </button>
           </div>
 
           {/* Metric Selector Buttons */}
-          <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-medium">
+          <div className="flex flex-wrap items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-[11px] font-medium">
             <button
               type="button"
               onClick={() => setMetric("requests")}
@@ -306,7 +315,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              Requests
+              {tr("Requests")}
             </button>
             <button
               type="button"
@@ -317,7 +326,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              Tokens
+              {tr("Tokens")}
             </button>
             <button
               type="button"
@@ -328,7 +337,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              Issues
+              {tr("Issues")}
             </button>
             <button
               type="button"
@@ -339,7 +348,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              Latency
+              {tr("Latency")}
             </button>
           </div>
         </div>
@@ -349,12 +358,14 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-0.5">
         <div className="bg-slate-950/60 border border-slate-800/80 rounded-lg p-2.5 flex items-center justify-between">
           <div>
-            <div className="text-[10px] text-slate-400 font-medium">Period Total</div>
+            <div className="text-[10px] text-slate-400 font-medium">{metric === "latency" ? tr("Period Average") : tr("Period Total")}</div>
             <div className="text-sm font-bold font-mono text-slate-100">
               {metric === "tokens"
                 ? formatNum(statsSummary.totalTokens)
                 : metric === "latency"
-                ? `${statsSummary.avgValue} ms`
+                ? `${statsSummary.avgLatency ?? "—"} ms`
+                : metric === "issues"
+                ? formatNum(statsSummary.totalErrors + statsSummary.totalFallbacks)
                 : formatNum(statsSummary.totalRequests)}
             </div>
           </div>
@@ -365,9 +376,9 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
 
         <div className="bg-slate-950/60 border border-slate-800/80 rounded-lg p-2.5 flex items-center justify-between">
           <div>
-            <div className="text-[10px] text-slate-400 font-medium">Activity Peak</div>
+            <div className="text-[10px] text-slate-400 font-medium">{tr("Activity Peak")}</div>
             <div className="text-sm font-bold font-mono text-amber-300">
-              {formatNum(statsSummary.peakVal)} {metricConfig.unit}
+              {metric === "latency" && statsSummary.avgLatency === null ? "—" : formatNum(statsSummary.peakVal)} {metricConfig.unit}
             </div>
             <div className="text-[9px] text-slate-400 truncate max-w-[120px]">
               {statsSummary.peakTime}
@@ -380,9 +391,9 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
 
         <div className="bg-slate-950/60 border border-slate-800/80 rounded-lg p-2.5 flex items-center justify-between">
           <div>
-            <div className="text-[10px] text-slate-400 font-medium">Avg / Step</div>
+            <div className="text-[10px] text-slate-400 font-medium">{metric === "latency" ? "Request-weighted Avg" : tr("Avg / Step")}</div>
             <div className="text-sm font-bold font-mono text-slate-200">
-              {formatNum(statsSummary.avgValue)} {metricConfig.unit}
+              {statsSummary.avgValue === null ? "—" : formatNum(statsSummary.avgValue)} {metricConfig.unit}
             </div>
             <div className="text-[9px] text-slate-400">
               {statsSummary.activePoints} active intervals
@@ -395,7 +406,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
 
         <div className="bg-slate-950/60 border border-slate-800/80 rounded-lg p-2.5 flex items-center justify-between">
           <div>
-            <div className="text-[10px] text-slate-400 font-medium">Errors / Fallbacks</div>
+            <div className="text-[10px] text-slate-400 font-medium">{tr("Errors / Fallbacks")}</div>
             <div className="text-sm font-bold font-mono text-rose-300">
               {statsSummary.totalErrors} / {statsSummary.totalFallbacks}
             </div>
@@ -421,7 +432,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
         {timeline.length === 0 ? (
           <div className="h-56 flex flex-col items-center justify-center text-xs text-slate-500">
             <Activity size={24} className="mb-2 opacity-40 text-slate-400" />
-            <span>No activity data for the selected period</span>
+            <span>{tr("No activity data for the selected period")}</span>
           </div>
         ) : chartType === "area" ? (
           /* ================= MODE 1: SMOOTH SVG AREA CHART ================= */
@@ -503,7 +514,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
 
               {/* Data Point Dots (shown if not too many points) */}
               {points.length <= 48 &&
-                points.map((pt, i) => (
+                points.map((pt, i) => Number.isFinite(pt.val) && (
                   <circle
                     key={`dot-${i}`}
                     cx={pt.x}
@@ -517,7 +528,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
                 ))}
 
               {/* Hover Crosshair Vertical Line */}
-              {hoveredIdx !== null && points[hoveredIdx] && (
+              {hoveredIdx !== null && points[hoveredIdx] && Number.isFinite(points[hoveredIdx].val) && (
                 <g>
                   <line
                     x1={points[hoveredIdx].x}
@@ -566,7 +577,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
                 const totalReq = Math.max(tb.requests, 1);
                 const isHovered = hoveredIdx === idx;
                 const val = values[idx];
-                const heightPct = Math.max((val / maxVal) * 100, val > 0 ? 6 : 2);
+                const heightPct = Number.isFinite(val) ? Math.max((val / maxVal) * 100, val > 0 ? 6 : 0) : 0;
 
                 return (
                   <div
@@ -688,7 +699,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
 
               {activeItem.avg_latency_ms !== undefined && activeItem.avg_latency_ms > 0 && (
                 <div className="flex items-center justify-between text-sky-300 pt-1 border-t border-slate-800/80">
-                  <span className="text-slate-400">Average latency:</span>
+                  <span className="text-slate-400">{tr("Average latency:")}</span>
                   <span className="font-mono font-semibold">
                     {Math.round(activeItem.avg_latency_ms)} ms
                   </span>
@@ -701,7 +712,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
 
       {/* Bottom Chart Legend */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-400">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500 inline-block" />
             Requests ({statsSummary.totalRequests})
@@ -721,7 +732,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
         </div>
 
         <span className="text-[10px] text-slate-500 font-mono">
-          Period: {period.toUpperCase()} • Step: {granularity === "hour" ? "1 hour" : "1 day"}
+          Period: {period.toUpperCase()} • Step: {granularity === "hour" ? tr("1 hour") : tr("1 day")}
         </span>
       </div>
     </div>

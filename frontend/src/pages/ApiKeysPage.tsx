@@ -3,16 +3,18 @@ import { Plus, Copy, Check, Trash2, Key, ShieldCheck, AlertCircle, StickyNote } 
 import { apiRequest } from "../api/client";
 import { RouterApiKey, RouterApiKeyCreated, PeriodQuotaRule, PeriodQuotaUsage } from "../types";
 import { Modal } from "../components/Modal";
+import { LoadError } from "../components/LoadError";
 import { NotesModal } from "../components/NotesModal";
 import { useI18n } from "../i18n/context";
 import { quotaTranslations } from "../i18n/quotaTranslations";
 import { QuotaEditor, quotaSummary } from "../components/QuotaEditor";
 
 export const ApiKeysPage: React.FC = () => {
-  const { t, language } = useI18n();
+  const { t, language, tr } = useI18n();
   const q = quotaTranslations[language === "ru" ? "ru" : "en"];
   const [keys, setKeys] = useState<RouterApiKey[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const [editingKey, setEditingKey] = useState<RouterApiKey | null>(null);
@@ -58,11 +60,12 @@ export const ApiKeysPage: React.FC = () => {
 
   const loadKeys = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await apiRequest<RouterApiKey[]>("/api/admin/keys");
       setKeys(data);
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      setLoadError(err.message || t.common.error);
     } finally {
       setLoading(false);
     }
@@ -205,6 +208,8 @@ export const ApiKeysPage: React.FC = () => {
     }
   };
 
+  if (loadError) return <LoadError message={loadError} onRetry={loadKeys} loading={loading} />;
+
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
@@ -266,14 +271,16 @@ export const ApiKeysPage: React.FC = () => {
             <tr className="border-b border-white/[0.06] bg-white/[0.02] text-slate-400 font-semibold uppercase tracking-wider text-[10px] font-mono">
               <th className="py-3.5 px-4">{t.keys.keyName}</th>
               <th className="py-3.5 px-4">{t.common.details}</th>
-              <th className="py-3.5 px-4">{t.common.status}</th>
+              <th className="py-3.5 px-4">{tr("Permissions")}</th>
               <th className="py-3.5 px-4">{q.title}</th>
               <th className="py-3.5 px-4">{t.common.status}</th>
               <th className="py-3.5 px-4 text-right">{t.common.actions}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-white/[0.05] text-slate-300">
-            {keys.length === 0 ? (
+            {loading ? (
+              <tr><td colSpan={6} className="text-center py-8 text-slate-400" role="status">{t.common.loading}</td></tr>
+            ) : keys.length === 0 ? (
               <tr>
                 <td colSpan={6} className="text-center py-8 text-slate-400">
                   {t.keys.subtitle}
@@ -341,7 +348,7 @@ export const ApiKeysPage: React.FC = () => {
                           ? "text-amber-400 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20"
                           : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]"
                       }`}
-                      title={k.notes ? "Заметка" : "Добавить заметку"}
+                      title={k.notes ? tr("Note") : tr("Add note")}
                     >
                       <StickyNote size={13} />
                     </button>
@@ -433,7 +440,7 @@ export const ApiKeysPage: React.FC = () => {
 
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1">
-              Заметки
+              {tr("Notes")}
             </label>
             <textarea
               value={formNotes}
@@ -469,7 +476,8 @@ export const ApiKeysPage: React.FC = () => {
       <NotesModal
         isOpen={notesModalOpen}
         onClose={() => setNotesModalOpen(false)}
-        title={`Заметка: ${selectedKeyForNotes?.name || ""}`}
+        title={`${tr("Notes")}: ${selectedKeyForNotes?.name || ""}`}
+        entityType="key"
         initialNotes={selectedKeyForNotes?.notes || ""}
         onSave={handleSaveNotes}
         onClear={handleClearNotes}

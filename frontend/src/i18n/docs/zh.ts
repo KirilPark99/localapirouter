@@ -22,46 +22,46 @@ export const zh: DocContent = {
           "title": "路由模式特性对比",
           "table": {
             "headers": [
-              "Mode / Мод",
-              "Slug Prefix",
-              "Target / Цель",
-              "Strategy / Стратегия",
-              "Latency / Задержка"
+              "模式",
+              "标识符前缀",
+              "目标",
+              "策略",
+              "延迟"
             ],
             "rows": [
               [
-                "Direct Routing",
-                "none or provider/",
-                "Single Provider Model",
-                "Round-robin across healthy credentials",
-                "Lowest (single hop)"
+                "直接路由",
+                "无前缀或 provider/",
+                "单一提供商模型",
+                "在正常凭据间轮询",
+                "最低（单跳）"
               ],
               [
-                "Priority Fallback",
+                "优先回退",
                 "route/*",
-                "Ordered Chain of Models/Profiles",
-                "Sequential try-next on 429 / 5xx error",
-                "Fast on 1st, robust on failure"
+                "有序模型／配置链",
+                "出现 429／5xx 错误时依次尝试下一候选",
+                "首次成功时快速，失败时可靠"
               ],
               [
-                "Model Fusion",
+                "模型融合 (Fusion)",
                 "fusion/*",
-                "Multi-Model Ensemble + Judge",
-                "Parallel execution with consensus synthesis",
-                "Higher (multi-model + judge deliberation)"
+                "多模型集成＋评审",
+                "并行执行并综合共识",
+                "较高（多模型＋评审推理）"
               ],
               [
                 "Jev System One",
                 "direct, /v1/systemone, jev/*",
-                "Discrete Decision Primitives",
-                "Fast rubric & choice evaluation with calibrated probabilities",
-                "Ultra-low / Instant"
+                "离散决策原语",
+                "快速评估标准和选项，并提供校准概率",
+                "极低／即时"
               ]
             ]
           }
         }
       ],
-      "badge": "Core Architecture",
+      "badge": "核心架构",
       "highlights": [
         "四大路由引擎：直连路由、优先级回退（支持嵌套）、模型融合评审团与 Jev 快决策 (System One)",
         "完美兼容 OpenAI API (/v1/chat/completions) 与 Ollama (/api/tags, /api/show)",
@@ -78,7 +78,7 @@ export const zh: DocContent = {
         {
           "title": "1. cURL 命令行调用",
           "code": {
-            "title": "cURL Chat Completion",
+            "title": "cURL 聊天生成",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
           }
@@ -86,7 +86,7 @@ export const zh: DocContent = {
         {
           "title": "2. Python OpenAI 官方库",
           "code": {
-            "title": "Python Client (Streaming)",
+            "title": "Python 客户端（流式）",
             "lang": "python",
             "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"http://localhost:8000/v1\",\n    api_key=\"sk-router-YOUR_KEY\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
           }
@@ -94,13 +94,13 @@ export const zh: DocContent = {
         {
           "title": "3. Node.js / TypeScript",
           "code": {
-            "title": "TypeScript OpenAI Client",
+            "title": "TypeScript OpenAI 客户端",
             "lang": "typescript",
             "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"http://localhost:8000/v1\",\n  apiKey: \"sk-router-YOUR_KEY\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
           }
         }
       ],
-      "badge": "2-Minute Setup"
+      "badge": "2 分钟设置"
     },
     {
       "id": "models",
@@ -112,30 +112,30 @@ export const zh: DocContent = {
           "title": "寻址层级规范",
           "table": {
             "headers": [
-              "Addressing Type / Тип",
-              "Example Request / Пример",
-              "Routing Behavior / Поведение"
+              "寻址类型",
+              "请求示例",
+              "路由行为"
             ],
             "rows": [
               [
-                "Canonical Slug",
+                "规范标识符",
                 "gemini-2.5-flash",
-                "Resolves to highest priority provider with healthy credentials"
+                "选择具有正常凭据的最高优先级提供商"
               ],
               [
-                "Provider-Qualified",
+                "限定提供商",
                 "openrouter/meta-llama/llama-3.3-70b",
-                "Forces execution strictly via specified upstream provider"
+                "强制仅通过指定上游提供商执行"
               ],
               [
-                "Route Profile",
+                "路由配置",
                 "route/coding-fallback",
-                "Executes multi-tier priority fallback chain on 429/5xx errors"
+                "遇到 429/5xx 错误时执行多级优先回退链"
               ],
               [
-                "Fusion Profile",
+                "融合配置",
                 "fusion/code-jury",
-                "Parallel multi-model execution synthesized by a Judge LLM"
+                "并行执行多个模型，由评审模型综合结果"
               ]
             ]
           }
@@ -152,7 +152,7 @@ export const zh: DocContent = {
           ]
         }
       ],
-      "badge": "Addressing"
+      "badge": "寻址"
     },
     {
       "id": "ollama",
@@ -163,7 +163,7 @@ export const zh: DocContent = {
         {
           "title": "使用 Ollama CLI 访问网关",
           "code": {
-            "title": "Bash / Terminal",
+            "title": "Bash／终端",
             "lang": "bash",
             "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST=http://localhost:8000\n\n# View all registered models, route profiles, and fusion profiles\nollama list\n\n# Execute queries directly through the OpenAI-compatible gateway\nollama run gemini-2.5-flash \"Write a Fibonacci function in Go\" "
           }
@@ -172,31 +172,31 @@ export const zh: DocContent = {
           "title": "支持的 Ollama 接口列表",
           "table": {
             "headers": [
-              "Endpoint / Эндпоинт",
-              "Method / Метод",
-              "Description / Описание"
+              "端点",
+              "方法",
+              "说明"
             ],
             "rows": [
               [
                 "/api/tags",
                 "GET",
-                "Returns list of all active models and route profiles formatted as Ollama tags"
+                "以 Ollama 标签格式返回所有活动模型和路由配置"
               ],
               [
                 "/api/show",
                 "POST",
-                "Returns detailed model parameters, template info, and context length"
+                "返回模型详细参数、模板信息和上下文长度"
               ],
               [
                 "/api/version",
                 "GET",
-                "Returns gateway compatibility version info"
+                "返回网关兼容版本信息"
               ]
             ]
           }
         }
       ],
-      "badge": "Drop-in Ollama"
+      "badge": "即插即用 Ollama"
     },
     {
       "id": "intelligence-ratings",
@@ -208,36 +208,36 @@ export const zh: DocContent = {
           "title": "评测指标解析",
           "table": {
             "headers": [
-              "Metric / Показатель",
-              "Range / Диапазон",
-              "Description / Значение"
+              "指标",
+              "范围",
+              "含义"
             ],
             "rows": [
               [
-                "Quality Index",
+                "质量指数",
                 "0 — 100",
-                "Composite intelligence index based on coding, math, reasoning, and instruction following"
+                "综合编程、数学、推理和指令遵循能力的智能指数"
               ],
               [
-                "Output Speed",
+                "输出速度",
                 "10 — 300+ tok/s",
-                "Median streaming completion velocity measured on real workloads"
+                "在真实工作负载上测得的流式生成速度中位数"
               ],
               [
-                "Context Window",
-                "4K — 2M+ tokens",
-                "Maximum active input context supported by the model architecture"
+                "上下文窗口",
+                "4K — 2M+ 令牌",
+                "模型架构支持的最大活动输入上下文"
               ],
               [
-                "Pricing (1M tokens)",
+                "每百万令牌价格",
                 "$0.05 — $60.00",
-                "Estimated blended cost per million prompt and completion tokens"
+                "每百万输入和输出令牌的估算综合费用"
               ]
             ]
           }
         }
       ],
-      "badge": "Benchmarks"
+      "badge": "基准测试"
     },
     {
       "id": "model-limits",
@@ -249,29 +249,29 @@ export const zh: DocContent = {
           "title": "双层限流控制逻辑",
           "table": {
             "headers": [
-              "Layer / Уровень",
-              "Target / Объект",
-              "Configurable Parameters",
-              "Behavior on Limit"
+              "层级",
+              "对象",
+              "可配置参数",
+              "达到限额时的行为"
             ],
             "rows": [
               [
-                "Upstream Layer",
-                "Provider Credential",
-                "RPM limit, TPM limit, max concurrency",
-                "Skips busy key, routes to next available healthy key"
+                "上游层",
+                "提供商凭据",
+                "RPM 限额、TPM 限额、最大并发数",
+                "跳过忙碌的密钥，转向下一个可用且正常的密钥"
               ],
               [
-                "Client Router Layer",
-                "Router API Key",
-                "RPM, TPM, total requests quota, expiration",
-                "Returns HTTP 429 Too Many Requests to client app"
+                "客户端路由层",
+                "路由器 API 密钥",
+                "RPM、TPM、请求总配额、有效期",
+                "向客户端应用返回 HTTP 429（请求过多）"
               ]
             ]
           }
         }
       ],
-      "badge": "Quotas & RPM"
+      "badge": "配额与 RPM"
     },
     {
       "id": "thinking-cot",
@@ -282,7 +282,7 @@ export const zh: DocContent = {
         {
           "title": "推理参数请求示例",
           "code": {
-            "title": "cURL Reasoning Request",
+            "title": "cURL 推理请求",
             "lang": "bash",
             "content": "# Send standard reasoning_effort to any provider\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
           }
@@ -291,7 +291,7 @@ export const zh: DocContent = {
           "title": "各厂商参数映射矩阵",
           "table": {
             "headers": [
-              "Standard Parameter",
+              "标准参数",
               "Anthropic Claude",
               "Google Gemini",
               "Groq / DeepSeek"
@@ -325,7 +325,7 @@ export const zh: DocContent = {
           }
         }
       ],
-      "badge": "Reasoning Effort"
+      "badge": "推理强度"
     },
     {
       "id": "direct-routing",
@@ -336,13 +336,13 @@ export const zh: DocContent = {
         {
           "title": "直连模式调用示例",
           "code": {
-            "title": "Direct Routing Requests",
+            "title": "直接路由请求",
             "lang": "bash",
             "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
           }
         }
       ],
-      "badge": "Low Latency"
+      "badge": "低延迟"
     },
     {
       "id": "priority-fallback",
@@ -354,36 +354,36 @@ export const zh: DocContent = {
           "title": "回退链路工作机制",
           "table": {
             "headers": [
-              "Feature / Возможность",
-              "Configuration / Настройка",
-              "Benefit / Преимущество"
+              "功能",
+              "配置",
+              "优势"
             ],
             "rows": [
               [
-                "Candidate Sequence",
-                "Ordered list (Candidate 1 -> 2 -> 3)",
-                "Ensures primary low-cost models are tried first before expensive fallbacks"
+                "候选顺序",
+                "有序列表（候选 1 -> 2 -> 3）",
+                "先尝试低成本主模型，再使用昂贵的回退模型"
               ],
               [
-                "Nested Profiles",
+                "嵌套配置",
                 "candidate_type: 'profile'",
-                "Allows sharing base queues (e.g. embed route/standard inside route/premium)"
+                "允许共享基础队列，例如将 route/standard 嵌入 route/premium"
               ],
               [
-                "Credential Groups",
+                "凭据分组",
                 "credential_group: 'folder_name' or 'all'",
-                "Restricts fallback candidate to team keys or enables full provider pool"
+                "将回退候选限制为团队密钥，或启用提供商的全部密钥池"
               ],
               [
-                "Overrides",
+                "覆盖设置",
                 "temperature, context_length, reasoning",
-                "Fine-tunes behavior per fallback step independently of request"
+                "独立于请求，微调各回退步骤的行为"
               ]
             ]
           }
         }
       ],
-      "badge": "Nested Chains"
+      "badge": "嵌套链"
     },
     {
       "id": "fusion",
@@ -394,7 +394,7 @@ export const zh: DocContent = {
         {
           "title": "流式评审过程示例",
           "code": {
-            "title": "SSE Fusion Stream",
+            "title": "SSE 融合流",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
           }
@@ -403,31 +403,31 @@ export const zh: DocContent = {
           "title": "评审团工作策略",
           "table": {
             "headers": [
-              "Strategy / Стратегия",
+              "策略",
               "ID",
-              "Operation / Принцип работы"
+              "工作原理"
             ],
             "rows": [
               [
-                "Best-of-N",
+                "N 选优",
                 "best_of_n",
-                "Compares all candidate drafts and selects the highest scoring complete response"
+                "比较所有候选草稿，选择评分最高的完整回答"
               ],
               [
-                "Consensus",
+                "共识",
                 "consensus",
-                "Synthesizes a unified response combining best points and resolving discrepancies"
+                "整合最佳观点并消除分歧，形成统一回答"
               ],
               [
-                "Critique & Rewrite",
+                "评析与重写",
                 "critique_and_rewrite",
-                "Critiques weaknesses in each draft and writes a superior comprehensive answer"
+                "评析每份草稿的不足，写出更完善的综合回答"
               ]
             ]
           }
         }
       ],
-      "badge": "AI Ensembles"
+      "badge": "AI 集成"
     },
     {
       "id": "jev-systemone",
@@ -439,29 +439,29 @@ export const zh: DocContent = {
           "title": "决策原语与评估规则",
           "table": {
             "headers": [
-              "Primitive / Примитив",
-              "Type / Тип",
-              "Output Structure",
-              "Description & Usage / Назначение"
+              "原语",
+              "类型",
+              "输出结构",
+              "说明与用途"
             ],
             "rows": [
               [
                 "choice",
-                "Categorical / Категориальный",
+                "类别型",
                 "probabilities: {option: float}, choice: string",
-                "Calculates calibrated probability distribution across discrete options (e.g. intent routing, priority triage, sentiment)."
+                "计算离散选项的校准概率分布，例如意图路由、优先级分类和情感分析。"
               ],
               [
                 "score",
-                "Quantitative / Числовой",
+                "数值型",
                 "score: float, confidence: float",
-                "Computes a numerical score within a defined rubric range (e.g. risk score 0.0-1.0, quality rating 1-5)."
+                "按指定评分标准计算数值，例如风险评分 0.0-1.0、质量评分 1-5。"
               ],
               [
                 "noul",
-                "Binary / Булево",
+                "布尔型",
                 "value: bool, confidence: float",
-                "Evaluates a strict boolean assertion or safety guardrail condition with associated confidence."
+                "评估严格的布尔断言或安全防护条件，并给出置信度。"
               ]
             ]
           }
@@ -469,7 +469,7 @@ export const zh: DocContent = {
         {
           "title": "REST 接口规范 (POST /v1/systemone)",
           "code": {
-            "title": "System One Decision Request",
+            "title": "System One 决策请求",
             "lang": "bash",
             "content": "curl http://localhost:8000/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
           }
@@ -494,7 +494,7 @@ export const zh: DocContent = {
           ]
         }
       ],
-      "badge": "⚡ System One Decisions",
+      "badge": "⚡ System One 决策",
       "highlights": [
         "System One 极速决策引擎：面向分类、安全与合规审计的高并发评估，输出高精度校准概率",
         "三大决策原语：Choice（多选类别概率分布）、Score（量化规则评分）与 Noul（布尔断言决策）",
@@ -513,82 +513,82 @@ export const zh: DocContent = {
           "title": "服务商特性与协议矩阵",
           "table": {
             "headers": [
-              "Provider",
+              "提供商",
               "ID",
-              "Default Base URL",
-              "Keyless",
-              "Streaming"
+              "默认基础 URL",
+              "无需密钥",
+              "流式输出"
             ],
             "rows": [
               [
                 "OpenAI",
                 "openai",
                 "https://api.openai.com/v1",
-                "No",
-                "Yes (SSE)"
+                "否",
+                "是 (SSE)"
               ],
               [
                 "Google Gemini",
                 "gemini",
                 "https://generativelanguage.googleapis.com",
-                "No",
-                "Yes (SSE)"
+                "否",
+                "是 (SSE)"
               ],
               [
                 "Anthropic",
                 "anthropic",
                 "https://api.anthropic.com/v1",
-                "No",
-                "Yes (SSE)"
+                "否",
+                "是 (SSE)"
               ],
               [
                 "Groq",
                 "groq",
                 "https://api.groq.com/openai/v1",
-                "No",
-                "Yes (SSE)"
+                "否",
+                "是 (SSE)"
               ],
               [
-                "Ollama (Local)",
+                "Ollama（本地）",
                 "ollama",
                 "http://localhost:11434",
-                "Yes",
-                "Yes (SSE/NDJSON)"
+                "是",
+                "是 (SSE/NDJSON)"
               ],
               [
                 "DeepSeek",
                 "deepseek",
                 "https://api.deepseek.com",
-                "No",
-                "Yes (SSE)"
+                "否",
+                "是 (SSE)"
               ],
               [
                 "Cerebras",
                 "cerebras",
                 "https://api.cerebras.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "否",
+                "是 (SSE)"
               ],
               [
                 "OpenRouter",
                 "openrouter",
                 "https://openrouter.ai/api/v1",
-                "No",
-                "Yes (SSE)"
+                "否",
+                "是 (SSE)"
               ],
               [
                 "Mistral AI",
                 "mistral",
                 "https://api.mistral.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "否",
+                "是 (SSE)"
               ],
               [
                 "xAI (Grok)",
                 "xai",
                 "https://api.x.ai/v1",
-                "No",
-                "Yes (SSE)"
+                "否",
+                "是 (SSE)"
               ]
             ]
           }
@@ -596,13 +596,13 @@ export const zh: DocContent = {
         {
           "title": "配置本地 Ollama 免密直连",
           "code": {
-            "title": "Add Ollama via API or UI",
+            "title": "通过 API 或界面添加 Ollama",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -d '{\n    \"provider\": \"ollama\",\n    \"name\": \"Local Workstation Ollama\",\n    \"api_key\": \"keyless\",\n    \"base_url\": \"http://127.0.0.1:11434\",\n    \"is_active\": true\n  }'"
           }
         }
       ],
-      "badge": "Multi-Provider",
+      "badge": "多提供商",
       "highlights": [
         "全面支持 OpenAI, Anthropic, Gemini, Groq, DeepSeek, Cerebras, Mistral, xAI, OpenRouter 等主流平台",
         "免密模式 (Keyless)：连接本地 Ollama (http://localhost:11434) 无需填写伪造 API Key",
@@ -619,13 +619,13 @@ export const zh: DocContent = {
         {
           "title": "手动触发凭证健康检查",
           "code": {
-            "title": "Health Check Endpoint",
+            "title": "健康检查端点",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/credentials/cred_abc123/health-check \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\"\n\n# Response:\n# {\n#   \"status\": \"healthy\",\n#   \"latency_ms\": 142.5,\n#   \"checked_at\": \"2026-09-13T14:15:00Z\"\n# }"
           }
         }
       ],
-      "badge": "Encrypted Vault",
+      "badge": "加密保险库",
       "highlights": [
         "AES-128-CBC Fernet 对称加密：入库前自动全密文存储，内存按需解密",
         "安全密钥脱敏：前端及日志永久脱敏展示（例如 sk-ant...7a9f），严防泄露",
@@ -643,47 +643,47 @@ export const zh: DocContent = {
           "title": "客户端密钥参数规范",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Default",
-              "Description"
+              "字段",
+              "类型",
+              "默认",
+              "描述"
             ],
             "rows": [
               [
                 "name",
                 "string",
-                "Required",
-                "Human-readable label for the client or application"
+                "必填",
+                "便于阅读的客户端或应用名称"
               ],
               [
                 "rate_limit_rpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum allowed HTTP requests per 60-second window"
+                "null（不限）",
+                "每 60 秒允许的最大 HTTP 请求数"
               ],
               [
                 "rate_limit_tpm",
                 "integer",
-                "null (unlimited)",
-                "Maximum total tokens allowed per 60-second window"
+                "null（不限）",
+                "每 60 秒允许的令牌总数上限"
               ],
               [
                 "allowed_models",
                 "string[]",
-                "null (all models)",
-                "Array of model slugs permitted for inference"
+                "null（所有模型）",
+                "允许用于推理的模型标识符数组"
               ],
               [
                 "expires_at",
-                "ISO string",
-                "null (never)",
-                "UTC timestamp after which requests return HTTP 401"
+                "ISO 字符串",
+                "null（永不过期）",
+                "此 UTC 时间之后的请求将返回 HTTP 401"
               ]
             ]
           }
         }
       ],
-      "badge": "Access Governance",
+      "badge": "访问管理",
       "highlights": [
         "SHA-256 单向哈希：数据库仅持久化密钥散列值，明文仅在创建瞬间展示一次",
         "严格速率配额：精细限制每分钟请求数 (RPM) 与每分钟 Token 吞吐量 (TPM)",
@@ -700,13 +700,13 @@ export const zh: DocContent = {
         {
           "title": "代理连接字符串格式示例",
           "code": {
-            "title": "Supported Proxy URI Formats",
+            "title": "支持的代理 URI 格式",
             "lang": "bash",
             "content": "# Standard HTTP proxy:\nhttp://proxy.corporate.internal:8080\n\n# Authenticated HTTP proxy:\nhttp://username:<PROXY_PASSWORD>@us-east.proxy-vendor.com:3128\n\n# Authenticated SOCKS5 proxy:\nsocks5://proxyuser:<PROXY_PASSWORD>@sg-node.vpn-provider.net:1080"
           }
         }
       ],
-      "badge": "Egress & Geo",
+      "badge": "出口与地理位置",
       "highlights": [
         "全协议支持：完美兼容 HTTP, HTTPS 以及 SOCKS5 (socks5://user:pass@host:port)",
         "国家与地理标签：支持分配 ISO 国家代码（如 US, DE, SG, JP 等），满足合规与跨境访问",
@@ -723,13 +723,13 @@ export const zh: DocContent = {
         {
           "title": "通过 API 导出加密备份包",
           "code": {
-            "title": "Encrypted Backup Endpoint",
+            "title": "加密备份端点",
             "lang": "bash",
             "content": "curl -X POST http://localhost:8000/api/v1/system/backup \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\": \"<BACKUP_PASSPHRASE>\"}' \\\n  -o router_backup_2026-09-13.enc"
           }
         }
       ],
-      "badge": "Disaster Recovery",
+      "badge": "灾难恢复",
       "highlights": [
         "高强度密钥派生：基于 PBKDF2 HMAC-SHA256 算法生成高防碰撞密码衍生密钥并结合 AES-256-GCM",
         "全量系统快照：一键打包模型映射、上游密钥库、路由链路、融合评审团、代理列表及客户端授权",
@@ -747,66 +747,66 @@ export const zh: DocContent = {
           "title": "请求日志字段规范",
           "table": {
             "headers": [
-              "Field",
-              "Type",
-              "Description"
+              "字段",
+              "类型",
+              "描述"
             ],
             "rows": [
               [
                 "id",
                 "string (UUID)",
-                "Unique identifier for the inference request transaction"
+                "推理请求事务的唯一标识符"
               ],
               [
                 "timestamp",
                 "ISO 8601",
-                "UTC start time when client request was received"
+                "收到客户端请求时的 UTC 时间"
               ],
               [
                 "client_key_id",
                 "string",
-                "ID of the authorizing client API key (or 'master' / 'anon')"
+                "授权客户端 API 密钥的 ID，或 'master' / 'anon'"
               ],
               [
                 "model_requested",
                 "string",
-                "Raw model parameter received in the client payload"
+                "客户端请求中的原始 model 参数"
               ],
               [
                 "model_resolved",
                 "string",
-                "Canonical model slug and provider that fulfilled the request"
+                "实际处理请求的规范模型标识符和提供商"
               ],
               [
                 "status_code",
                 "integer",
-                "Final HTTP response status returned to client (e.g. 200, 429, 502)"
+                "返回客户端的最终 HTTP 状态，例如 200、429、502"
               ],
               [
                 "latency_ms",
                 "float",
-                "Total end-to-end response duration in milliseconds"
+                "端到端响应总时长（毫秒）"
               ],
               [
                 "prompt_tokens",
                 "integer",
-                "Token count of input messages"
+                "输入消息的令牌数"
               ],
               [
                 "completion_tokens",
                 "integer",
-                "Token count of generated response (including reasoning)"
+                "生成回答的令牌数（含推理）"
               ],
               [
                 "cost_usd",
                 "float",
-                "Calculated monetary cost based on upstream token tariffs"
+                "根据上游令牌价格计算的费用"
               ]
             ]
           }
         }
       ],
-      "badge": "Observability",
+      "badge": "可观测性",
       "highlights": [
         "三维 Token 精准记账：提示词 (Prompt)、补全词 (Completion) 与思考链 (Reasoning) 分离核算",
         "瀑布流链路追踪 (Waterfall)：毫秒级呈现每一次重试跳点、错误状态码及备选路由切换路径",
@@ -824,36 +824,36 @@ export const zh: DocContent = {
           "title": "状态机跃迁逻辑",
           "table": {
             "headers": [
-              "Transition",
-              "Condition",
-              "Action Taken"
+              "状态转移",
+              "条件",
+              "执行的操作"
             ],
             "rows": [
               [
                 "CLOSED -> OPEN",
-                "5 consecutive failures (5xx / Timeout)",
-                "Trip circuit breaker; mark credential unavailable; start 30s timer"
+                "连续 5 次失败（5xx／超时）",
+                "触发熔断，将凭据标记为不可用，并启动 30 秒计时器"
               ],
               [
                 "OPEN -> HALF-OPEN",
-                "Cooldown timer (30s) expires",
-                "Allow 1 probe request through to verify upstream availability"
+                "冷却计时器（30 秒）到期",
+                "允许一个探测请求以检查上游可用性"
               ],
               [
                 "HALF-OPEN -> CLOSED",
-                "Probe succeeds with HTTP 200",
-                "Reset failure count to 0; restore credential to active rotation pool"
+                "探测成功并返回 HTTP 200",
+                "将失败计数重置为 0，并将凭据恢复到活动轮换池"
               ],
               [
                 "HALF-OPEN -> OPEN",
-                "Probe fails or times out",
-                "Restart 30s cooldown timer; keep credential isolated"
+                "探测失败或超时",
+                "重启 30 秒冷却计时器，继续隔离凭据"
               ]
             ]
           }
         }
       ],
-      "badge": "Resilience Engine",
+      "badge": "弹性引擎",
       "highlights": [
         "三态状态机：CLOSED（健康，全量放行）、OPEN（熔断，流量旁路切走）、HALF-OPEN（半开，发送探针探测自愈）",
         "熔断触发条件：连续检测到 5 次 5xx 服务端错误或网络超时即自动跳闸",
@@ -871,89 +871,89 @@ export const zh: DocContent = {
           "title": "端点路由与鉴权要求清单",
           "table": {
             "headers": [
-              "Method",
-              "Path",
-              "Auth Scheme",
-              "Purpose"
+              "方法",
+              "路径",
+              "身份验证方案",
+              "用途"
             ],
             "rows": [
               [
                 "POST",
                 "/v1/chat/completions",
                 "Bearer sk-router-...",
-                "OpenAI-compatible text & vision chat completion (streaming supported)"
+                "兼容 OpenAI 的文本和视觉聊天生成（支持流式输出）"
               ],
               [
                 "POST",
                 "/v1/systemone",
                 "Bearer sk-router-...",
-                "Jev System One decision engine: evaluate state against discrete criteria (choice, score, noul)"
+                "Jev System One 决策引擎：按离散标准评估状态（choice、score、noul）"
               ],
               [
                 "POST",
                 "/v1/decisions",
                 "Bearer sk-router-...",
-                "Alias for /v1/systemone decision evaluation endpoint"
+                "决策评估端点 /v1/systemone 的别名"
               ],
               [
                 "GET",
                 "/v1/models",
                 "Bearer sk-router-...",
-                "List all active models, aliases, fallback routes, and fusion juries"
+                "列出所有活动模型、别名、回退路由和融合评审组"
               ],
               [
                 "GET",
                 "/api/tags",
-                "Optional / None",
-                "Ollama protocol: enumerate locally installed and routed models"
+                "可选／无",
+                "Ollama 协议：列出本地安装和路由模型"
               ],
               [
                 "POST",
                 "/api/show",
-                "Optional / None",
-                "Ollama protocol: inspect model architecture, parameters, and license"
+                "可选／无",
+                "Ollama 协议：查看模型架构、参数和许可证"
               ],
               [
                 "GET",
                 "/api/version",
-                "None",
-                "Ollama protocol: returns Ollama compatibility version tag"
+                "无",
+                "Ollama 协议：返回兼容版本标签"
               ],
               [
                 "GET",
                 "/api/v1/credentials",
-                "Admin Session / Token",
-                "List encrypted upstream provider credentials with health metrics"
+                "管理员会话／令牌",
+                "列出加密的上游凭据及健康指标"
               ],
               [
                 "POST",
                 "/api/v1/routes",
-                "Admin Session / Token",
-                "Create or update Priority Fallback route policies"
+                "管理员会话／令牌",
+                "创建或更新优先回退路由策略"
               ],
               [
                 "POST",
                 "/api/v1/fusion",
-                "Admin Session / Token",
-                "Create or update Model Fusion jury configurations"
+                "管理员会话／令牌",
+                "创建或更新模型融合评审组配置"
               ],
               [
                 "GET",
                 "/api/v1/system/stats",
-                "Admin Session / Token",
-                "Retrieve real-time token volume, latency distributions, and costs"
+                "管理员会话／令牌",
+                "实时获取令牌用量、延迟分布和费用"
               ],
               [
                 "POST",
                 "/api/v1/system/backup",
-                "Admin Session / Token",
-                "Generate encrypted passphrase-protected JSON backup archive"
+                "管理员会话／令牌",
+                "生成以口令保护的加密 JSON 备份归档"
               ]
             ]
           }
         }
       ],
-      "badge": "REST Reference",
+      "badge": "REST 参考",
       "highlights": [
         "OpenAI 标准推理接口：/v1/chat/completions, /v1/models（主流客户端无缝无感替换）",
         "Jev System One 决策端点：/v1/systemone, /v1/decisions（离散评估与校准概率）",
@@ -972,65 +972,65 @@ export const zh: DocContent = {
           "title": "常见 HTTP 状态码速查表",
           "table": {
             "headers": [
-              "Status",
-              "Error Name",
-              "Likely Cause",
-              "Resolution"
+              "状态",
+              "错误名称",
+              "可能原因",
+              "解决方法"
             ],
             "rows": [
               [
                 "400",
-                "Bad Request",
-                "Malformed JSON body or invalid parameter type",
-                "Verify JSON syntax and data types against API specification"
+                "错误请求",
+                "JSON 请求体格式错误或参数类型无效",
+                "根据 API 规范检查 JSON 语法和数据类型"
               ],
               [
                 "401",
-                "Unauthorized",
-                "Missing or invalid Bearer sk-router-... API key",
-                "Generate a valid client API key in Admin UI and pass in Authorization header"
+                "未授权",
+                "缺少或无效的 Bearer sk-router-... API 密钥",
+                "在管理界面生成有效的客户端 API 密钥，并通过 Authorization 请求头传递"
               ],
               [
                 "403",
-                "Forbidden",
-                "Client key exists but requested model is not whitelisted",
-                "Add the requested model to allowed_models in client key settings"
+                "禁止访问",
+                "客户端密钥存在，但请求的模型不在允许列表中",
+                "在客户端密钥设置的 allowed_models 中添加该模型"
               ],
               [
                 "404",
-                "Not Found",
-                "Requested model slug does not exist in router database",
-                "Check /v1/models or create a model mapping / fallback route in router"
+                "未找到",
+                "路由器数据库中不存在请求的模型标识符",
+                "检查 /v1/models，或创建模型映射／回退路由"
               ],
               [
                 "422",
-                "Unprocessable Entity",
-                "Pydantic validation failed on payload fields",
-                "Inspect error response details to locate offending field and type mismatch"
+                "无法处理的数据",
+                "请求字段未通过 Pydantic 验证",
+                "查看错误响应详情，找出问题字段及类型不匹配之处"
               ],
               [
                 "429",
-                "Rate Limit Exceeded",
-                "Client exceeded configured RPM or TPM quota, or upstream 429",
-                "Reduce request concurrency or increase RPM/TPM thresholds in client key settings"
+                "超出速率限制",
+                "客户端超过 RPM 或 TPM 配额，或上游返回 429",
+                "减少并发请求，或在客户端密钥设置中提高 RPM/TPM 阈值"
               ],
               [
                 "502",
-                "Bad Gateway",
-                "All upstream provider candidates failed or returned errors",
-                "Verify upstream API keys, network connectivity, and proxy settings in router"
+                "网关错误",
+                "所有上游候选提供商均失败或返回错误",
+                "检查上游 API 密钥、网络连接和路由器代理设置"
               ],
               [
                 "504",
-                "Gateway Timeout",
-                "Upstream provider took longer than timeout threshold",
-                "Increase model timeout limit or configure fallback route to faster provider (Groq/Cerebras)"
+                "网关超时",
+                "上游提供商响应超过超时阈值",
+                "增加模型超时限制，或配置到更快提供商（Groq/Cerebras）的回退路由"
               ]
             ]
           }
         }
       ],
-      "badge": "Troubleshooting",
+      "badge": "故障排除",
       "highlights": [
         "标准 OpenAI 错误协议：输出格式严格遵循 {\"error\": {\"message\": \"...\", \"type\": \"...\", \"code\": \"...\"}}",
         "责任边界清晰：严格区分客户端调用错误（4xx）与上游大模型服务商异常（502/504）",
@@ -1048,59 +1048,59 @@ export const zh: DocContent = {
           "title": "核心环境变量参考表",
           "table": {
             "headers": [
-              "Variable",
-              "Default",
-              "Required",
-              "Description"
+              "变量",
+              "默认",
+              "必填",
+              "描述"
             ],
             "rows": [
               [
                 "ROUTER_MASTER_KEY",
-                "(generated on first run)",
-                "Recommended",
-                "32-byte Base64 key for Fernet symmetric encryption of all API secrets"
+                "（首次运行时生成）",
+                "建议",
+                "用于以 Fernet 对称加密所有 API 密钥的 32 字节 Base64 密钥"
               ],
               [
                 "DATABASE_URL",
                 "sqlite+aiosqlite:///./router.db",
-                "No",
-                "Async SQLAlchemy connection string (e.g. postgresql+asyncpg://user:pass@host/db)"
+                "否",
+                "异步 SQLAlchemy 连接字符串，例如 postgresql+asyncpg://user:pass@host/db"
               ],
               [
                 "ROUTER_HOST",
                 "0.0.0.0",
-                "No",
-                "Network interface IP to bind the HTTP server listener"
+                "否",
+                "HTTP 服务器监听器绑定的网络接口 IP"
               ],
               [
                 "ROUTER_PORT",
                 "8000",
-                "No",
-                "TCP port on which the router receives inference and admin traffic"
+                "否",
+                "路由器接收推理和管理流量的 TCP 端口"
               ],
               [
                 "LOG_LEVEL",
                 "INFO",
-                "No",
-                "Logging verbosity: DEBUG, INFO, WARNING, ERROR, CRITICAL"
+                "否",
+                "日志详细级别：DEBUG、INFO、WARNING、ERROR、CRITICAL"
               ],
               [
                 "DEFAULT_TIMEOUT",
                 "60.0",
-                "No",
-                "Default timeout in seconds for upstream provider requests before fallback"
+                "否",
+                "回退前等待上游提供商的默认超时秒数"
               ],
               [
                 "CORS_ORIGINS",
                 "*",
-                "No",
-                "Allowed origins for Cross-Origin Resource Sharing headers"
+                "否",
+                "跨源资源共享（CORS）标头允许的来源"
               ],
               [
                 "OLLAMA_BASE_URL",
                 "http://localhost:11434",
-                "No",
-                "Target host URL for discovering and routing to local Ollama models"
+                "否",
+                "用于发现和路由到本地 Ollama 模型的主机 URL"
               ]
             ]
           }
@@ -1114,7 +1114,7 @@ export const zh: DocContent = {
           }
         }
       ],
-      "badge": "Deployment",
+      "badge": "部署",
       "highlights": [
         "ROUTER_MASTER_KEY：用于底层加密所有上游 API 凭证的 32 字节 Base64 主密钥，生产环境严禁泄露",
         "DATABASE_URL：数据库连接串，支持从默认 SQLite 瞬间无缝切换至高并发生产级 PostgreSQL",

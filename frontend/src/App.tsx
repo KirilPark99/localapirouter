@@ -21,20 +21,40 @@ import { apiRequest } from "./api/client";
 import { TerminalSquare, Menu, X } from "lucide-react";
 import { useI18n } from "./i18n/context";
 import { LanguageSelector } from "./components/LanguageSelector";
+import { containDialogFocus } from "./components/Modal";
+
+const PAGE_IDS: PageId[] = ["dashboard", "analytics", "providers", "modules", "credentials", "models", "routing", "judge", "fusion", "compression", "keys", "proxies", "playground", "logs", "settings", "docs"];
+export function pageFromHash(hash: string): PageId {
+  const page = hash.slice(1) as PageId;
+  return PAGE_IDS.includes(page) ? page : "dashboard";
+}
 
 export const App: React.FC = () => {
   const { t } = useI18n();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [username, setUsername] = useState<string>("admin");
-  const [activePage, setActivePage] = useState<PageId>("dashboard");
+  const [activePage, setActivePage] = useState<PageId>(() => pageFromHash(window.location.hash));
   const [checkingAuth, setCheckingAuth] = useState<boolean>(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDialogElement>(null);
 
   const navigate = (page: PageId) => {
+    if (window.location.hash !== `#${page}`) window.location.hash = page;
     setActivePage(page);
     setMenuOpen(false);
   };
+
+  useEffect(() => {
+    const syncPage = () => {
+      const page = pageFromHash(window.location.hash);
+      if (window.location.hash !== `#${page}`) window.history.replaceState(null, "", `#${page}`);
+      setActivePage(page);
+      setMenuOpen(false);
+    };
+    syncPage();
+    window.addEventListener("hashchange", syncPage);
+    return () => window.removeEventListener("hashchange", syncPage);
+  }, []);
 
   useEffect(() => {
     const expire = () => {
@@ -47,9 +67,16 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const dialog = menuRef.current;
-    if (menuOpen) dialog?.showModal();
+    if (menuOpen) { if (dialog && !dialog.open) dialog.showModal(); }
     else if (dialog?.open) dialog.close();
   }, [menuOpen]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 768px)");
+    const closeOnDesktop = () => { if (desktop.matches) setMenuOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -110,18 +137,19 @@ export const App: React.FC = () => {
       <div className="fixed bottom-0 right-1/3 w-[450px] h-[350px] bg-purple-600/[0.04] rounded-full blur-3xl pointer-events-none" />
 
       {/* Navigation Sidebar */}
-      <div className="hidden md:block shrink-0">
+      <div className="hidden md:block h-full shrink-0">
         <Sidebar activePage={activePage} onNavigate={navigate} onLogout={handleLogout} username={username} />
       </div>
       <dialog
         ref={menuRef}
         id="mobile-navigation"
-        aria-label="Navigation"
-        onCancel={() => setMenuOpen(false)}
+        aria-label={t.header.gateway}
+        onCancel={event => { event.preventDefault(); setMenuOpen(false); }}
         onClose={() => setMenuOpen(false)}
-        className="m-0 p-0 h-dvh max-h-dvh max-w-[90vw] bg-slate-950 text-slate-100 backdrop:bg-black/60"
+        onKeyDown={containDialogFocus}
+        className="mobile-navigation m-0 p-0 bg-slate-950 text-slate-100 backdrop:bg-black/60"
       >
-        <button aria-label="Close navigation" onClick={() => setMenuOpen(false)} className="absolute right-2 top-2 z-30 bg-slate-950 p-2 rounded-lg">
+        <button aria-label={t.common.close} onClick={() => setMenuOpen(false)} className="absolute right-2 top-2 z-30 bg-slate-950 p-2 rounded-lg">
           <X size={20} />
         </button>
         <Sidebar activePage={activePage} onNavigate={navigate} onLogout={handleLogout} username={username} />
@@ -132,7 +160,7 @@ export const App: React.FC = () => {
         {/* Top Header Bar */}
         <header className="relative z-50 h-14 px-2 sm:px-6 gap-2 border-b border-white/[0.06] bg-slate-950/80 backdrop-blur-xl flex items-center justify-between shrink-0 shadow-xs">
           <div className="flex items-center gap-2 text-xs min-w-0">
-            <button aria-label="Open navigation" aria-controls="mobile-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} className="md:hidden p-2 shrink-0 rounded-lg hover:bg-white/10">
+            <button aria-label={t.header.gateway} aria-controls="mobile-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} className="md:hidden p-2 shrink-0 rounded-lg hover:bg-white/10">
               <Menu size={20} />
             </button>
             <span className="hidden sm:inline text-slate-400 font-medium">{t.header.gateway}</span>
@@ -143,13 +171,7 @@ export const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden lg:flex items-center gap-2 px-3 py-1 bg-emerald-500/10 border border-emerald-500/20 rounded-full text-[11px] font-mono font-medium text-emerald-300 shadow-xs shadow-emerald-950/30">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-              </span>
-              <span>{t.header.gatewayOnline}</span>
-            </div>
+
             {activePage !== "playground" && (
               <button
                 aria-label={t.nav.playground}

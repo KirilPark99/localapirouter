@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import React from "react";
 import { PeriodQuotaRule, PeriodQuotaUsage } from "../types";
 import { quotaTranslations } from "../i18n/quotaTranslations";
@@ -25,11 +26,12 @@ interface QuotaEditorProps {
 }
 
 export const QuotaEditor: React.FC<QuotaEditorProps> = ({ q, formQuotas, setFormQuotas, quotaUsage, usageError, quotaCatalog, catalogError, allowProfiles = true, onRefresh }) => {
+  const { tr } = useI18n();
   const changeQuota = (index: number, patch: Partial<PeriodQuotaRule>) => {
     setFormQuotas(previous => previous.map((rule, i) => i === index ? { ...rule, ...patch } : rule));
   };
   return (
-          <section className="space-y-3 rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-3" aria-label="Period quotas">
+          <section className="space-y-3 rounded-xl border border-indigo-500/30 bg-indigo-950/20 p-3" aria-label={tr("Period quotas")}>
             <h3 className="text-sm font-semibold text-slate-100">{q.title}</h3>
             <p className="text-xs text-slate-400">{q.hint}</p>
             <div className="flex flex-wrap items-center gap-3 text-xs">
