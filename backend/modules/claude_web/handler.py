@@ -569,7 +569,11 @@ class ClaudeWebModule(BaseModuleAdapter):
                                                          "tools": "unknown", "reasoning": True}) for m in MODELS]
 
     async def chat_completions(self, request, ctx):
-        return await collect_chat_completion(self.stream_chat(request, ctx), ctx.model_id or request.model, require_complete=True)
+        try:
+            async with asyncio.timeout(ctx.timeout):
+                return await collect_chat_completion(self.stream_chat(request, ctx), ctx.model_id or request.model, require_complete=True)
+        except TimeoutError:
+            raise normalize_upstream_error(exception=TimeoutError()) from None
 
     async def stream_chat(self, request, ctx):
         model = ctx.model_id or request.model
@@ -579,16 +583,16 @@ class ClaudeWebModule(BaseModuleAdapter):
         payload = build_payload(request, model, locale, timezone)
         h = headers(cookie_header(ctx.credentials), locale, device)
         try:
-            async with asyncio.timeout(ctx.timeout):
-                organization = await self._organization(ctx, h)
-                url = f"{API}/organizations/{organization}/chat_conversations/{uuid.uuid4()}/completion"
-                async with self._request(ctx, "POST", url, h, payload) as response:
-                    if "text/event-stream" not in response.headers.get("content-type", "").lower():
-                        protocol("completion response is not SSE")
-                    async with aclosing(body_bytes(response)) as source:
-                        async with aclosing(translate(source, model, {t["name"] for t in payload["tools"]}, lambda: close_response(response))) as output:
-                            async for part in output:
-                                yield part
+            # Shared dispatch owns streaming deadlines; setup and cleanup keep their own limits.
+            organization = await self._organization(ctx, h)
+            url = f"{API}/organizations/{organization}/chat_conversations/{uuid.uuid4()}/completion"
+            async with self._request(ctx, "POST", url, h, payload) as response:
+                if "text/event-stream" not in response.headers.get("content-type", "").lower():
+                    protocol("completion response is not SSE")
+                async with aclosing(body_bytes(response)) as source:
+                    async with aclosing(translate(source, model, {t["name"] for t in payload["tools"]}, lambda: close_response(response))) as output:
+                        async for part in output:
+                            yield part
         except RouterException:
             raise
         except asyncio.CancelledError:

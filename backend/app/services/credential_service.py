@@ -151,6 +151,35 @@ class CredentialService:
         )
         return result.scalar_one_or_none()
 
+    @staticmethod
+    async def _resolve_proxy(db: AsyncSession, proxy_id: Optional[int]) -> Optional[Proxy]:
+        if proxy_id is None:
+            return None
+        if type(proxy_id) is not int or not 1 <= proxy_id < 2**63:
+            raise ValueError("Invalid proxy ID")
+        proxy = await db.get(Proxy, proxy_id)
+        if proxy is None:
+            raise ValueError("Proxy not found")
+        return proxy
+
+    @staticmethod
+    async def _checked_fingerprint(db: AsyncSession, provider_id: int, key: str, credential_id: Optional[int] = None) -> str:
+        from app.services.quota_service import lock_key
+        if key.startswith(("http://", "https://")):
+            raise ValueError("The provided API key looks like a URL. Please enter your actual provider API key / secret token, not the Base URL.")
+        fingerprint = compute_fingerprint(key)
+        # Serialize the duplicate check and write, including when the provider has no keys yet.
+        await lock_key(db, provider_id, Provider)
+        duplicate = select(ProviderCredential.id).where(
+            ProviderCredential.provider_id == provider_id,
+            ProviderCredential.key_fingerprint == fingerprint,
+        )
+        if credential_id is not None:
+            duplicate = duplicate.where(ProviderCredential.id != credential_id)
+        if await db.scalar(duplicate.limit(1)) is not None:
+            raise ValueError("This API Key is already registered for this provider.")
+        return fingerprint
+
     @classmethod
     async def create_credential(cls, db: AsyncSession, data: CredentialCreate) -> CredentialRead:
         prov_res = await db.execute(select(Provider).where(Provider.id == data.provider_id))
@@ -158,29 +187,13 @@ class CredentialService:
         if not prov:
             raise ValueError(f"Provider {data.provider_id} not found")
 
-        raw_key = (data.api_key or "").strip()
-        is_keyless = cls._is_keyless(prov, raw_key)
-
-        if not is_keyless:
-            if not raw_key:
-                raise ValueError("API Key cannot be empty for authenticated providers")
-            if raw_key.startswith("http://") or raw_key.startswith("https://"):
-                raise ValueError("The provided API key looks like a URL. Please enter your actual provider API key / secret token, not the Base URL.")
-            fingerprint = compute_fingerprint(raw_key)
+        proxy = await cls._resolve_proxy(db, data.proxy_id)
+        raw_key = data.api_key.strip()
+        if not cls._is_keyless(prov, raw_key):
+            fingerprint = await cls._checked_fingerprint(db, data.provider_id, raw_key)
             encrypted_key = encrypt_secret(raw_key)
             masked = mask_secret(raw_key)
-
-            # Check duplicate key for same provider
-            dup_query = await db.execute(
-                select(ProviderCredential).where(
-                    ProviderCredential.provider_id == data.provider_id,
-                    ProviderCredential.key_fingerprint == fingerprint,
-                )
-            )
-            if dup_query.scalar_one_or_none():
-                raise ValueError("This API Key is already registered for this provider.")
         else:
-            raw_key = "no-key"
             fingerprint = f"keyless_{data.provider_id}_{uuid.uuid4().hex[:12]}"
             encrypted_key = encrypt_secret("no-key")
             masked = "(Keyless / No Auth)"
@@ -196,7 +209,7 @@ class CredentialService:
             key_fingerprint=fingerprint,
             masked_key=masked,
             enabled=True,
-            proxy_id=data.proxy_id,
+            proxy=proxy,
             status=CredentialStatus.HEALTHY,
             priority=data.priority,
             weight=data.weight,
@@ -229,6 +242,12 @@ class CredentialService:
         cred = await cls.get_credential(db, credential_id)
         if not cred:
             return None
+        proxy = await cls._resolve_proxy(db, data.proxy_id)
+        if data.api_key is not None:
+            clean_key = data.api_key.strip()
+            keyless = cls._is_keyless(cred.provider, clean_key)
+            if not keyless:
+                fingerprint = await cls._checked_fingerprint(db, cred.provider_id, clean_key, credential_id)
         if "quota_rules" in data.model_fields_set:
             from app.services.api_key_service import ApiKeyService
             from app.services.quota_service import lock_key
@@ -245,20 +264,17 @@ class CredentialService:
             raw_notes = data.notes
             cred.notes = raw_notes.strip() if (raw_notes and isinstance(raw_notes, str) and raw_notes.strip()) else None
         if data.api_key is not None:
-            clean_key = data.api_key.strip()
-            if cls._is_keyless(cred.provider, clean_key):
+            if keyless:
                 cred.encrypted_api_key = encrypt_secret("no-key")
                 if not cred.key_fingerprint.startswith("keyless_"):
                     cred.key_fingerprint = f"keyless_{cred.provider_id}_{uuid.uuid4().hex[:12]}"
                 cred.masked_key = "(Keyless / No Auth)"
             else:
-                if clean_key.startswith("http://") or clean_key.startswith("https://"):
-                    raise ValueError("The provided API key looks like a URL. Please enter your actual provider API key / secret token, not the Base URL.")
                 cred.encrypted_api_key = encrypt_secret(clean_key)
-                cred.key_fingerprint = compute_fingerprint(clean_key)
+                cred.key_fingerprint = fingerprint
                 cred.masked_key = mask_secret(clean_key)
         if "proxy_id" in data.model_fields_set:
-            cred.proxy_id = data.proxy_id if (data.proxy_id and data.proxy_id > 0) else None
+            cred.proxy = proxy
         if data.enabled is not None:
             cred.enabled = data.enabled
             circuit_breaker.reset(credential_id)
@@ -287,34 +303,21 @@ class CredentialService:
         if not credential_ids:
             return []
 
-        clean_proxy_id = proxy_id if (proxy_id and proxy_id > 0) else None
-        if clean_proxy_id:
-            px_res = await db.execute(select(Proxy).where(Proxy.id == clean_proxy_id))
-            if not px_res.scalar_one_or_none():
-                raise ValueError(f"Proxy with ID {clean_proxy_id} not found")
-
-        stmt = (
-            update(ProviderCredential)
-            .where(ProviderCredential.id.in_(credential_ids))
-            .values(proxy_id=clean_proxy_id)
-        )
         from app.modules.profile_loader import mark_profile_db_owned
-        for cred in (await db.scalars(select(ProviderCredential).where(ProviderCredential.id.in_(credential_ids)))).all():
-            mark_profile_db_owned(cred)
-        await db.execute(stmt)
-        await db.commit()
-
-        result = await db.execute(
+        proxy = await cls._resolve_proxy(db, proxy_id)
+        creds = (await db.scalars(
             select(ProviderCredential)
             .where(ProviderCredential.id.in_(credential_ids))
-            .options(
-                selectinload(ProviderCredential.provider),
-                selectinload(ProviderCredential.proxy),
-                selectinload(ProviderCredential.discovered_models),
-            )
+            .options(selectinload(ProviderCredential.provider), selectinload(ProviderCredential.discovered_models))
             .order_by(ProviderCredential.id.asc())
-        )
-        creds = result.scalars().all()
+        )).all()
+        changed = [c for c in creds if c.proxy_id != proxy_id]
+        for cred in creds:
+            mark_profile_db_owned(cred)
+            cred.proxy = proxy
+        await db.commit()
+        for cred in changed:
+            await cls.close_module_profile(cred.provider, cred.id)
         return [cls._build_credential_read(c) for c in creds]
 
     @classmethod
@@ -500,7 +503,9 @@ class CredentialService:
             latency_ms = round((time.perf_counter() - t0) * 1000, 2)
             cred.last_error = re.message
             cred.consecutive_failures += 1
-            circuit_breaker.record_failure(credential_id, re.category, re.retry_after, re.message)
+            quota = {key: getattr(re, key) for key in ('quota_scope', 'quota_project', 'quota_limits')
+                     if getattr(re, key, None) is not None}
+            circuit_breaker.record_failure(credential_id, re.category, re.retry_after, re.message, **quota)
             cb = circuit_breaker.get_status(credential_id)
             cred.status = cb["status"]
             await db.commit()

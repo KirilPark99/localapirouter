@@ -23,6 +23,9 @@ dependencies = [
     "stem==1.8.2",
 ]
 
+[project.scripts]
+myairouter-mcp = "app.mcp_server:main"
+
 [project.optional-dependencies]
 web = [
     "playwright>=1.51.0",
@@ -31,6 +34,9 @@ web = [
 dev = [
     "pytest>=8.3.2",
     "pytest-asyncio>=0.23.8",
+]
+mcp = [
+    "mcp>=1.26,<2",
 ]
 
 [build-system]

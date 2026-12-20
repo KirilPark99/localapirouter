@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { lazy, Suspense, useEffect, useState, useRef } from "react";
 import { Sidebar, PageId } from "./components/Sidebar";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -14,7 +14,6 @@ import { ProxiesPage } from "./pages/ProxiesPage";
 import { PlaygroundPage } from "./pages/PlaygroundPage";
 import { LogsPage } from "./pages/LogsPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { DocsPage } from "./pages/DocsPage";
 import { ModulesPage } from "./pages/ModulesPage";
 import { CompressionPage } from "./pages/CompressionPage";
 import { apiRequest } from "./api/client";
@@ -22,6 +21,8 @@ import { TerminalSquare, Menu, X } from "lucide-react";
 import { useI18n } from "./i18n/context";
 import { LanguageSelector } from "./components/LanguageSelector";
 import { containDialogFocus } from "./components/Modal";
+
+const DocsPage = lazy(() => import("./pages/DocsPage").then(({ DocsPage }) => ({ default: DocsPage })));
 
 const PAGE_IDS: PageId[] = ["dashboard", "analytics", "providers", "modules", "credentials", "models", "routing", "judge", "fusion", "compression", "keys", "proxies", "playground", "logs", "settings", "docs"];
 export function pageFromHash(hash: string): PageId {
@@ -80,12 +81,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const checkAuth = async () => {
-      const token = localStorage.getItem("myairouter_token");
-      if (!token) {
-        setIsAuthenticated(false);
-        setCheckingAuth(false);
-        return;
-      }
+      // OIDC returns an HttpOnly cookie, not a localStorage token.
       try {
         const data = await apiRequest<{ username: string }>("/api/admin/auth/me");
         setUsername(data.username);
@@ -203,7 +199,7 @@ export const App: React.FC = () => {
           {activePage === "playground" && <PlaygroundPage />}
           {activePage === "logs" && <LogsPage onReplay={() => navigate("playground")} />}
           {activePage === "settings" && <SettingsPage />}
-          {activePage === "docs" && <DocsPage />}
+          {activePage === "docs" && <Suspense fallback={<p role="status">{t.common.loading}</p>}><DocsPage /></Suspense>}
         </main>
       </div>
     </div>

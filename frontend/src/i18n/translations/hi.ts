@@ -21,7 +21,7 @@ export const hi: TranslationSchema = {
     error: "त्रुटि",
     success: "सफल",
     status: "स्थिति",
-    enabled: "सक्रिय",
+    enabled: "चालू",
     disabled: "निष्क्रिय",
     active: "सक्रिय",
     inactive: "निष्क्रिय",

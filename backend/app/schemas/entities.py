@@ -1,11 +1,22 @@
 import re
 from datetime import datetime, timezone
-from ipaddress import ip_network
+from ipaddress import IPv6Address, ip_network
+from urllib.parse import urlsplit
 from typing import Any, Dict, List, Literal, Optional, Annotated
 from pydantic import BaseModel, Field, field_validator, AfterValidator
 
+def parse_log_date(value: str, *, is_end: bool = False) -> datetime:
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if is_end and len(value) == 10:
+        dt = dt.replace(hour=23, minute=59, second=59, microsecond=999999)
+    try:
+        return dt.astimezone(timezone.utc).replace(tzinfo=None) if dt.tzinfo else dt
+    except OverflowError as exc:
+        raise ValueError("Date is outside the supported UTC range") from exc
+
+
 def _validate_log_date(value: str) -> str:
-    datetime.fromisoformat(value.replace("Z", "+00:00"))
+    parse_log_date(value)
     return value
 
 LogDateFilter = Annotated[str, AfterValidator(_validate_log_date)]
@@ -28,11 +39,35 @@ class AdminUserRead(BaseModel):
     created_at: datetime
 
 # Proxy
+ProxyPort = Annotated[int, Field(strict=True, ge=1, le=65535)]
+
+
+def split_proxy_host(host: str, port: int) -> tuple[str, int]:
+    host = host.strip()
+    if "://" not in host and not host.startswith("[") and host.count(":") > 1:
+        return str(IPv6Address(host)), port
+    address = urlsplit(host if "://" in host else "//" + host)
+    if not address.hostname or address.netloc.endswith(":") or re.search(r"\s", address.hostname):
+        raise ValueError("Invalid proxy host")
+    if address.port is not None:
+        port = address.port
+    if not 1 <= port <= 65535:
+        raise ValueError("Invalid proxy port")
+    return address.hostname, port
+
+
+def validate_proxy_host(host: str) -> str:
+    split_proxy_host(host, 8080)  # Check embedded ports before saving or testing.
+    return host.strip()
+
+
+ProxyHost = Annotated[str, AfterValidator(validate_proxy_host)]
+
 class ProxyBase(BaseModel):
     name: str
     scheme: Literal["http", "https", "socks5", "socks5h"] = "http"
-    host: str
-    port: int
+    host: ProxyHost
+    port: ProxyPort
     username: Optional[str] = None
     password: Optional[str] = None
     enabled: bool = True
@@ -45,8 +80,8 @@ class ProxyCreate(ProxyBase):
 class ProxyUpdate(BaseModel):
     name: Optional[str] = None
     scheme: Optional[Literal["http", "https", "socks5", "socks5h"]] = None
-    host: Optional[str] = None
-    port: Optional[int] = None
+    host: Optional[ProxyHost] = None
+    port: Optional[ProxyPort] = None
     username: Optional[str] = None
     password: Optional[str] = None
     enabled: Optional[bool] = None
@@ -83,9 +118,9 @@ class ProxyParseRequest(BaseModel):
     raw: str
 
 class ProxyParseResult(BaseModel):
-    scheme: str
-    host: str
-    port: int
+    scheme: Literal["http", "https", "socks5"]
+    host: ProxyHost
+    port: ProxyPort
     username: Optional[str] = None
     password: Optional[str] = None
     suggested_name: Optional[str] = None
@@ -209,13 +244,15 @@ def _credential_quota_rules(rules):
 CredentialQuotaRules = Annotated[QuotaRules, AfterValidator(_credential_quota_rules)]
 
 # Credential
+ProxyId = Annotated[int, Field(strict=True, ge=1, le=2**63 - 1)]
+
 class CredentialCreate(BaseModel):
     quota_rules: CredentialQuotaRules = Field(default_factory=list)
     provider_id: int
     name: str
     api_key: str
     group_name: Optional[str] = None
-    proxy_id: Optional[int] = None
+    proxy_id: Optional[ProxyId] = None
     priority: int = 1
     weight: int = 1
     rpm_limit: Optional[int] = Field(default=None, ge=1)
@@ -228,7 +265,7 @@ class CredentialUpdate(BaseModel):
     name: Optional[str] = None
     api_key: Optional[str] = None
     group_name: Optional[str] = None
-    proxy_id: Optional[int] = None
+    proxy_id: Optional[ProxyId] = None
     enabled: Optional[bool] = None
     priority: Optional[int] = None
     weight: Optional[int] = None
@@ -239,7 +276,7 @@ class CredentialUpdate(BaseModel):
 
 class CredentialBulkAssignProxy(BaseModel):
     credential_ids: List[int]
-    proxy_id: Optional[int] = None
+    proxy_id: Optional[ProxyId]
 
 class CredentialBulkAssignGroup(BaseModel):
     credential_ids: List[int]
@@ -342,23 +379,43 @@ class DiscoveredModelRead(BaseModel):
     limits: Optional[ModelLimitsRead] = None
 
 
+def normalize_model_type(value: str) -> str:
+    if not isinstance(value, str) or (value := value.strip().lower()) not in ("openai", "jev", "audio", "tts"):
+        raise ValueError("Model type must be openai, jev, audio or tts")
+    return value
+
+
+ModelType = Annotated[str, AfterValidator(normalize_model_type)]
+
+
+class ManualModelCreate(BaseModel):
+    provider_id: int = Field(gt=0)
+    provider_model_id: Annotated[str, Field(min_length=1, max_length=150)]
+    display_name: str = Field(default="", max_length=150)
+    credential_id: Optional[int] = Field(default=None, gt=0)
+    context_length: Optional[int] = Field(default=None, gt=0)
+    max_output_tokens: Optional[int] = Field(default=None, gt=0)
+    model_type: Optional[ModelType] = None
+    model_config = {"str_strip_whitespace": True}
+
+
 class DiscoveredModelUpdate(BaseModel):
     enabled: Optional[bool] = None
     is_visible: Optional[bool] = None
     display_name: Optional[str] = None
-    model_type: Optional[str] = None
+    model_type: Optional[ModelType] = None
     input_price_per_1m: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     output_price_per_1m: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     context_length: Optional[int] = None
     reasoning_effort: Optional[str] = None
     temperature: Optional[float] = None
 
-    @field_validator("temperature")
+    @field_validator("temperature", mode="before")
     @classmethod
     def validate_temperature_range(cls, v: Optional[float]) -> Optional[float]:
         if v is None:
             return None
-        if v < 0.0 or v > 2.0:
+        if type(v) not in (float, int) or not 0.0 <= v <= 2.0:
             raise ValueError("Temperature must be between 0.0 and 2.0")
         return round(float(v), 3)
 

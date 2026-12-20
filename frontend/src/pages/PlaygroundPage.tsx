@@ -32,7 +32,7 @@ import {
   BarChart3,
   CheckSquare,
 } from "lucide-react";
-import { apiRequest, expireSession } from "../api/client";
+import { apiRequest, apiRequestBlob, expireSession } from "../api/client";
 import {
   DiscoveredModel,
   RoutingProfile,
@@ -44,10 +44,13 @@ import {
   JevResponse,
   JevQuestion,
 } from "../types";
-import { getHiddenModelIds, groupModelsByProvider, getVisibleModels } from "../utils/models";
+import { getHiddenModelIds, groupModelsByProvider, getVisibleModels, isTtsModel } from "../utils/models";
 import { useI18n } from "../i18n";
+import { LoadError } from "../components/LoadError";
+import { copyText } from "../utils/clipboard";
+import type { replayLog } from "../utils/requestLogTelemetry";
 
-type PlaygroundMode = "single" | "chat" | "compare" | "jev" | "audio";
+type PlaygroundMode = "single" | "chat" | "compare" | "jev" | "audio" | "tts";
 type ThinkingEffort = "auto" | "low" | "medium" | "high" | "off" | "custom";
 
 export interface JevPreset {
@@ -199,11 +202,17 @@ interface ChatMessageItem {
 }
 
 export const PlaygroundPage: React.FC = () => {
-  const { t, language , tr } = useI18n();
-  const audioLabel = language === "ru" ? "Аудио (STT)" : "Audio (STT)";
-  const audioHelp = language === "ru"
-    ? "Загрузите аудиофайл для распознавания речи. Groq: whisper-large-v3 и whisper-large-v3-turbo. Только прямые аудиомодели, без профилей маршрутизации."
-    : "Upload an audio file to transcribe speech. Groq: whisper-large-v3 and whisper-large-v3-turbo. Direct audio models only; no routing profiles.";
+  const { t, tr } = useI18n();
+  const audioLabel = tr("Audio (STT)");
+  const audioHelp = tr("Upload an audio file to transcribe speech. Direct audio models only; no routing profiles.");
+  const ttsLabel = tr("Speech (TTS)");
+  const ttsHelp = tr("Generate speech from text. Direct TTS models only; no routing profiles.");
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [failedCatalogs, setFailedCatalogs] = useState<string[]>([]);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const [fromLog, setFromLog] = useState(false);
+  const didReadTarget = useRef(false);
+  const [requestedTarget, setRequestedTarget] = useState<{ model: string; mode: PlaygroundMode }>();
   // Data State
   const [models, setModels] = useState<DiscoveredModel[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -214,6 +223,7 @@ export const PlaygroundPage: React.FC = () => {
 
   // Mode: "single" prompt, "chat" multi-turn, "compare" side-by-side
   const [mode, setMode] = useState<PlaygroundMode>("chat");
+  const isAudioMode = mode === "audio" || mode === "tts";
 
   // Targets
   const [targetA, setTargetA] = useState<string>("");
@@ -240,13 +250,7 @@ export const PlaygroundPage: React.FC = () => {
   const [customThinkingB, setCustomThinkingB] = useState("8192");
 
   // Chat History
-  const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([
-    {
-      id: "init-1",
-      role: "assistant",
-      content: "Hello! I am ready to assist. How can I help you today?",
-    },
-  ]);
+  const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([]);
 
   // Single Response Output
   const [loadingA, setLoadingA] = useState(false);
@@ -290,6 +294,16 @@ export const PlaygroundPage: React.FC = () => {
   const [audioResponse, setAudioResponse] = useState<{ text: string } | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
 
+  const [ttsText, setTtsText] = useState("");
+  const [ttsVoice, setTtsVoice] = useState("");
+  const [ttsInstructions, setTtsInstructions] = useState("");
+  const [ttsFormat, setTtsFormat] = useState<"wav" | "mp3">("wav");
+  const [ttsSpeed, setTtsSpeed] = useState(1);
+  const [ttsLoading, setTtsLoading] = useState(false);
+  const [ttsError, setTtsError] = useState<string | null>(null);
+  const [ttsOutput, setTtsOutput] = useState<{ url: string; format: string } | null>(null);
+  const ttsControllerRef = useRef<AbortController | null>(null);
+
   // Quick prompt presets
   const presets = [
     { label: "💻 Code Generation", prompt: "Write a fast prime sieve function in Python with Sieve of Eratosthenes." },
@@ -300,88 +314,63 @@ export const PlaygroundPage: React.FC = () => {
   ];
 
   const loadData = async () => {
-    try {
-      const [m, p, r, f, j, k] = await Promise.all([
-        apiRequest<DiscoveredModel[]>("/api/admin/models"),
-        apiRequest<Provider[]>("/api/admin/providers"),
-        apiRequest<RoutingProfile[]>("/api/admin/routes"),
-        apiRequest<FusionProfile[]>("/api/admin/fusion"),
-        apiRequest<JudgeProfile[]>("/api/admin/judges"),
-        apiRequest<RouterApiKey[]>("/api/admin/keys"),
-      ]);
-      setModels(m);
-      setProviders(p);
-      setRoutes(r);
-      setFusions(f);
-      setJudges(j);
-      setKeys(k);
-
-      // Default Target A
-      const hiddenIds = getHiddenModelIds();
-      const visibleModels = getVisibleModels(m, hiddenIds).filter((model) => model.model_type !== "audio");
-
-      const urlParams = new URLSearchParams(window.location.search);
-      const queryModel = urlParams.get("model");
-      const replayDataStr = sessionStorage.getItem("replay_log_data");
-      if (replayDataStr) {
-        try {
-          const replay = JSON.parse(replayDataStr);
-          sessionStorage.removeItem("replay_log_data");
-          if (replay.model) {
-            setTargetA(replay.model);
-            if (replay.model.startsWith("fusion/")) {
-              setTargetTypeFilter("fusion");
-            } else if (replay.model.startsWith("judge/") || replay.model.startsWith("smart/")) {
-              setTargetTypeFilter("judge");
-            } else if (replay.model.startsWith("route/")) {
-              setTargetTypeFilter("routes");
-            } else {
-              setTargetTypeFilter("models");
-            }
-          }
-          if (replay.prompt) {
-            setUserPrompt(replay.prompt);
-            setChatInput(replay.prompt);
-          }
-        } catch (e) {
-          console.error("Failed to parse replay_log_data", e);
-        }
-      } else if (queryModel) {
-        setTargetA(queryModel);
-        if (m.some((model) => model.canonical_slug === queryModel && model.model_type === "audio")) setMode("audio");
-        if (queryModel.startsWith("fusion/")) {
-          setTargetTypeFilter("fusion");
-        } else if (queryModel.startsWith("judge/") || queryModel.startsWith("smart/")) {
-          setTargetTypeFilter("judge");
-        } else if (queryModel.startsWith("route/")) {
-          setTargetTypeFilter("routes");
-        } else {
-          setTargetTypeFilter("models");
-        }
-      } else if (r.length > 0 && r[0].enabled) {
-        setTargetA(`route/${r[0].slug}`);
-      } else if (f.length > 0 && f[0].enabled) {
-        setTargetA(`fusion/${f[0].slug}`);
-      } else if (j.length > 0 && j[0].enabled) {
-        setTargetA(`judge/${j[0].slug}`);
-      } else if (visibleModels.length > 0) {
-        setTargetA(visibleModels[0].canonical_slug);
-      }
-
-      // Default Target B for comparison
-      if (visibleModels.length > 1) {
-        setTargetB(visibleModels[1].canonical_slug);
-      } else if (visibleModels.length > 0) {
-        setTargetB(visibleModels[0].canonical_slug);
-      }
-    } catch (err) {
-      console.error(err);
-    }
+    setCatalogLoading(true);
+    const endpoints = ["models", "providers", "routes", "fusion", "judges", "keys"];
+    const results = await Promise.allSettled([
+      apiRequest<DiscoveredModel[]>("/api/admin/models"),
+      apiRequest<Provider[]>("/api/admin/providers"),
+      apiRequest<RoutingProfile[]>("/api/admin/routes"),
+      apiRequest<FusionProfile[]>("/api/admin/fusion"),
+      apiRequest<JudgeProfile[]>("/api/admin/judges"),
+      apiRequest<RouterApiKey[]>("/api/admin/keys"),
+    ] as const);
+    const [m, p, r, f, j, k] = results;
+    if (m.status === "fulfilled") setModels(m.value);
+    if (p.status === "fulfilled") setProviders(p.value);
+    if (r.status === "fulfilled") setRoutes(r.value);
+    if (f.status === "fulfilled") setFusions(f.value);
+    if (j.status === "fulfilled") setJudges(j.value);
+    if (k.status === "fulfilled") setKeys(k.value);
+    setFailedCatalogs(endpoints.filter((_, i) => results[i].status === "rejected"));
+    setCatalogLoading(false);
   };
 
   useEffect(() => {
     loadData();
+    if (didReadTarget.current) return;
+    didReadTarget.current = true;
+    let replay: ReturnType<typeof replayLog> = null;
+    const saved = sessionStorage.getItem("replay_log_data");
+    if (saved) {
+      sessionStorage.removeItem("replay_log_data");
+      try { replay = JSON.parse(saved); } catch { /* Ignore stale client state. */ }
+    }
+    const model = replay?.model || new URLSearchParams(window.location.search).get("model");
+    if (!model) return;
+    setFromLog(!!replay);
+    const initialMode = replay?.mode || "chat";
+    setRequestedTarget({ model, mode: initialMode });
+    setMode(initialMode);
+    setTargetTypeFilter(model.startsWith("fusion/") ? "fusion" : model.startsWith("judge/") || model.startsWith("smart/") ? "judge" : model.startsWith("route/") ? "routes" : "models");
+    if (initialMode === "tts") {
+      setTtsText(replay?.prompt || "");
+      if (replay?.format === "mp3" || replay?.format === "wav") setTtsFormat(replay.format);
+    } else if (initialMode === "chat" && replay?.prompt) {
+      setUserPrompt(replay.prompt);
+      setChatInput(replay.prompt);
+    }
   }, []);
+
+  // Direct links carry a model, not its mode. Infer the audio mode once its metadata is available.
+  useEffect(() => {
+    if (!requestedTarget || requestedTarget.mode !== "chat" || mode !== "chat") return;
+    const model = models.find(m => m.canonical_slug === requestedTarget.model);
+    const audioMode = model && (isTtsModel(model) ? "tts" : model.model_type === "audio" ? "audio" : null);
+    if (audioMode) {
+      setRequestedTarget({ model: requestedTarget.model, mode: audioMode });
+      setMode(audioMode);
+    }
+  }, [models, mode, requestedTarget]);
 
   // Filtered and grouped visible models
   const visibleProviderGroups = useMemo(() => {
@@ -440,19 +429,22 @@ export const PlaygroundPage: React.FC = () => {
     });
 
     const audioSlugs = new Set(models.filter((m) => m.model_type === "audio").map((m) => m.canonical_slug));
+    const ttsSlugs = new Set(models.filter(isTtsModel).map((m) => m.canonical_slug));
     return list.filter((item) => {
+      const isTts = ttsSlugs.has(item.id);
       const isAudio = audioSlugs.has(item.id);
-      return mode === "audio" ? item.type === "model" && isAudio : !isAudio;
+      return mode === "tts" ? item.type === "model" && isTts
+        : mode === "audio" ? item.type === "model" && isAudio && !isTts : !isAudio && !isTts;
     });
   }, [routes, fusions, judges, visibleProviderGroups, models, mode]);
 
   // Filtered targets based on search & category
   const filteredTargets = useMemo(() => {
     return allTargets.filter((item) => {
-      if (mode !== "audio" && targetTypeFilter === "routes" && item.type !== "route") return false;
-      if (mode !== "audio" && targetTypeFilter === "fusion" && item.type !== "fusion") return false;
-      if (mode !== "audio" && targetTypeFilter === "judge" && item.type !== "judge") return false;
-      if (mode !== "audio" && targetTypeFilter === "models" && item.type !== "model") return false;
+      if (!isAudioMode && targetTypeFilter === "routes" && item.type !== "route") return false;
+      if (!isAudioMode && targetTypeFilter === "fusion" && item.type !== "fusion") return false;
+      if (!isAudioMode && targetTypeFilter === "judge" && item.type !== "judge") return false;
+      if (!isAudioMode && targetTypeFilter === "models" && item.type !== "model") return false;
       if (!targetSearch.trim()) return true;
       const q = targetSearch.toLowerCase();
       return (
@@ -464,11 +456,18 @@ export const PlaygroundPage: React.FC = () => {
   }, [allTargets, targetTypeFilter, targetSearch, mode]);
 
   // Search/category narrow the choices, not the selected request target.
+  const targetReady = !catalogLoading && allTargets.some(item => item.id === targetA)
+    && (!selectedKey || (!failedCatalogs.includes("keys") && keys.some(key => String(key.id) === selectedKey)));
   useEffect(() => {
+    if (requestedTarget?.mode === mode) {
+      setTargetA(requestedTarget.model);
+      return;
+    }
+    if (requestedTarget) setRequestedTarget(undefined);
     if (!allTargets.some((t) => t.id === targetA)) {
       setTargetA(allTargets[0]?.id || "");
     }
-  }, [allTargets, targetA]);
+  }, [allTargets, targetA, mode, requestedTarget]);
 
   useEffect(() => {
     if (!allTargets.some((t) => t.id === targetB)) setTargetB(allTargets[0]?.id || "");
@@ -805,7 +804,7 @@ export const PlaygroundPage: React.FC = () => {
   // Send Handler for Single / Compare Mode
   const handleSingleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetA || !userPrompt.trim()) return;
+    if (!targetReady || !userPrompt.trim()) return;
 
     const messages = [];
     if (systemPrompt.trim()) {
@@ -826,7 +825,7 @@ export const PlaygroundPage: React.FC = () => {
   // Send Handler for Chat Mode
   const handleChatSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim() || !targetA || loadingA) return;
+    if (!chatInput.trim() || !targetReady || loadingA) return;
 
     const userText = chatInput.trim();
     setChatInput("");
@@ -867,8 +866,13 @@ export const PlaygroundPage: React.FC = () => {
     }
   };
 
-  const handleCopyText = (text: string, isB: boolean = false) => {
-    navigator.clipboard.writeText(text);
+  const copy = async (text: string) => {
+    const ok = await copyText(text);
+    setCopyFailed(!ok);
+    return ok;
+  };
+  const handleCopyText = async (text: string, isB: boolean = false) => {
+    if (!await copy(text)) return;
     if (isB) {
       setCopiedResponseB(true);
       setTimeout(() => setCopiedResponseB(false), 2000);
@@ -1038,7 +1042,7 @@ export const PlaygroundPage: React.FC = () => {
   };
 
   const handleRunJevDecision = async () => {
-    if (!targetA) {
+    if (!targetReady) {
       setJevError("Please select a target model first.");
       return;
     }
@@ -1085,9 +1089,9 @@ export const PlaygroundPage: React.FC = () => {
 
   const handleAudioSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (audioLoading || !audioFile || !allTargets.some((item) => item.id === targetA)) return;
+    if (audioLoading || !audioFile || !targetReady) return;
     if (!audioFile.size || audioFile.size > 25_000_000) {
-      setAudioError(language === "ru" ? "Выберите непустой аудиофайл размером не более 25 МБ." : "Choose a nonempty audio file up to 25 MB.");
+      setAudioError(tr("Choose a nonempty audio file up to 25 MB."));
       return;
     }
     setAudioLoading(true);
@@ -1113,8 +1117,45 @@ export const PlaygroundPage: React.FC = () => {
     }
   };
 
+  useEffect(() => () => ttsControllerRef.current?.abort(), []);
+
+  useEffect(() => () => {
+    if (ttsOutput) URL.revokeObjectURL(ttsOutput.url);
+  }, [ttsOutput]);
+
+  const handleTtsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (ttsLoading || !targetReady) return;
+    if (!ttsText.trim() || ttsText.length > 4096 || ttsInstructions.length > 2048
+      || !Number.isFinite(ttsSpeed) || ttsSpeed < 0.25 || ttsSpeed > 4) {
+      setTtsError(tr("Enter 1–4096 characters, instructions up to 2048 characters, and speed 0.25–4."));
+      return;
+    }
+    const controller = new AbortController();
+    ttsControllerRef.current = controller;
+    setTtsLoading(true);
+    setTtsError(null);
+    setTtsOutput(null);
+    try {
+      const audio = await apiRequestBlob("/v1/audio/speech", {
+        method: "POST",
+        signal: controller.signal,
+        headers: selectedKey ? { "X-Router-Key-Id": String(selectedKey) } : {},
+        body: JSON.stringify({ model: targetA, input: ttsText, response_format: ttsFormat, speed: ttsSpeed,
+          ...(ttsVoice.trim() ? { voice: ttsVoice.trim() } : {}),
+          ...(ttsInstructions.trim() ? { instructions: ttsInstructions.trim() } : {}) }),
+      });
+      if (!controller.signal.aborted) setTtsOutput({ url: URL.createObjectURL(audio), format: ttsFormat });
+    } catch (err: any) {
+      setTtsError(err.message || tr("Speech generation failed"));
+    } finally {
+      setTtsLoading(false);
+    }
+  };
+
   // Generate Export Code
   const getExportCode = () => {
+    const apiBase = `${window.location.origin}/v1`;
     const token = "sk-router-YOUR-KEY";
     const target = targetA || "google-ai/gemini-2.5-flash";
 
@@ -1132,7 +1173,7 @@ export const PlaygroundPage: React.FC = () => {
       };
 
       if (codeTab === "curl") {
-        return `curl http://localhost:8000/v1/systemone \\
+        return `curl ${apiBase}/systemone \\
   -H "Authorization: Bearer ${token}" \\
   -H "Content-Type: application/json" \\
   -d '${JSON.stringify(jevBody, null, 2)}'`;
@@ -1141,7 +1182,7 @@ export const PlaygroundPage: React.FC = () => {
       if (codeTab === "python") {
         return `import requests
 
-url = "http://localhost:8000/v1/systemone"
+url = "${apiBase}/systemone"
 headers = {
     "Authorization": "Bearer ${token}",
     "Content-Type": "application/json"
@@ -1154,7 +1195,7 @@ print(response.json())`;
 
       return `import fetch from "node-fetch";
 
-const response = await fetch("http://localhost:8000/v1/systemone", {
+const response = await fetch("${apiBase}/systemone", {
   method: "POST",
   headers: {
     "Authorization": "Bearer ${token}",
@@ -1182,7 +1223,7 @@ console.log(JSON.stringify(data, null, 2));`;
 
 client = OpenAI(
     api_key="${token}",
-    base_url="http://localhost:8000/v1"
+    base_url="${apiBase}"
 )
 
 response = client.chat.completions.create(
@@ -1210,7 +1251,7 @@ ${
         stream: isStream,
         ...extraKwargs,
       };
-      return `curl http://localhost:8000/v1/chat/completions \\
+      return `curl ${apiBase}/chat/completions \\
   -H "Authorization: Bearer ${token}" \\
   -H "Content-Type: application/json" \\
   -d '${JSON.stringify(curlBody, null, 2)}'`;
@@ -1220,7 +1261,7 @@ ${
 
 const client = new OpenAI({
   apiKey: "${token}",
-  baseURL: "http://localhost:8000/v1",
+  baseURL: "${apiBase}",
 });
 
 async function main() {
@@ -1244,9 +1285,10 @@ async function main() {
 main();`;
   };
 
-  const handleCopyCode = () => {
-    navigator.clipboard.writeText(getExportCode());
-    setCopiedCode(true);
+  const handleCopyCode = async () => {
+    const ok = await copy(getExportCode());
+    setCopiedCode(ok);
+    if (!ok) return;
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
@@ -1326,11 +1368,15 @@ main();`;
             >
               {audioLabel}
             </button>
+            <button
+              onClick={() => { setMode("tts"); setTargetTypeFilter("models"); setTargetSearch(""); }}
+              className={`btn-press px-3 py-1.5 rounded-lg font-semibold transition-all ${mode === "tts" ? "bg-cyan-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
+            >{ttsLabel}</button>
           </div>
 
           {/* Code Export Button */}
-          {mode !== "audio" && <button
-            onClick={() => setShowCodeModal(true)}
+          {!isAudioMode && <button
+            onClick={() => { setCopyFailed(false); setCopiedCode(false); setShowCodeModal(true); }}
             className="btn-press flex items-center gap-1.5 px-3 py-1.5 bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 rounded-xl text-xs font-semibold border border-white/[0.08] transition-all shadow-xs"
             title={tr("Export code (cURL / Python / Node.js)")}
           >
@@ -1339,6 +1385,15 @@ main();`;
           </button>}
         </div>
       </div>
+
+      {(catalogLoading || copyFailed || failedCatalogs.length > 0 || (requestedTarget && !allTargets.some(item => item.id === targetA))) && <div className="space-y-2">
+        {catalogLoading && <p role="status">{t.common.loading}</p>}
+        {failedCatalogs.length > 0 && <LoadError loading={catalogLoading} onRetry={loadData} message={tr("Some Playground lists could not be loaded. Available targets can still be used.")} />}
+        {!catalogLoading && requestedTarget && !allTargets.some(item => item.id === targetA) && <p role="alert" className="text-amber-300">{tr("Requested model is unavailable. Choose another model to continue.")}</p>}
+        {copyFailed && !showCodeModal && <p role="alert" className="text-rose-300">{tr("Could not copy to clipboard.")}</p>}
+      </div>}
+
+      {fromLog && <p role="status" className="text-xs text-amber-300">{tr("Saved request input may be incomplete.")}</p>}
 
       {/* Main Grid: Controls on Left, Output on Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -1357,7 +1412,7 @@ main();`;
             </div>
 
             {/* Target Category Tabs */}
-            {mode !== "audio" && <div className="grid grid-cols-5 gap-1 p-1 bg-slate-950/80 rounded-xl border border-white/[0.06] text-[10px] font-medium text-slate-400">
+            {!isAudioMode && <div className="grid grid-cols-5 gap-1 p-1 bg-slate-950/80 rounded-xl border border-white/[0.06] text-[10px] font-medium text-slate-400">
               <button
                 type="button"
                 onClick={() => setTargetTypeFilter("all")}
@@ -1428,7 +1483,8 @@ main();`;
             {/* Target Select Dropdown */}
             <select
               value={targetA}
-              onChange={(e) => setTargetA(e.target.value)}
+              aria-label={t.playground.selectModel}
+              onChange={(e) => { setRequestedTarget(undefined); setTargetA(e.target.value); }}
               className="w-full px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-lg text-slate-100 text-xs font-mono focus:border-indigo-500 focus:outline-none truncate"
             >
               {!targetA && <option value="">{t.common.none}</option>}
@@ -1465,13 +1521,13 @@ main();`;
                   ? "Fusion Ensemble"
                   : targetA.startsWith("route/")
                   ? "Route Fallback"
-                  : mode === "audio" ? audioLabel : "Direct Model"}
+                  : mode === "tts" ? ttsLabel : mode === "audio" ? audioLabel : "Direct Model"}
               </span>
             </div>
           </div>
 
           {/* Thinking Level Card for Target A (When Supported) */}
-          {mode !== "audio" && supportsThinkingA && (
+          {!isAudioMode && supportsThinkingA && (
             <div className="bg-slate-900/90 border border-purple-900/60 rounded-xl p-3.5 space-y-2.5 shadow-sm">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-purple-200 flex items-center gap-1.5">
@@ -1672,6 +1728,7 @@ main();`;
             </label>
             <select
               value={selectedKey}
+              disabled={catalogLoading || failedCatalogs.includes("keys")}
               onChange={(e) => setSelectedKey(e.target.value)}
               className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-slate-200 text-xs focus:border-indigo-500 focus:outline-none truncate"
             >
@@ -1688,10 +1745,10 @@ main();`;
           </div>
 
           {/* Mode-specific Left Sidebar Controls */}
-          {mode === "audio" ? (
+          {isAudioMode ? (
             <div className="bg-slate-900/90 border border-cyan-500/30 rounded-xl p-3.5 text-xs text-slate-400">
-              <p>{audioHelp}</p>
-              <code className="block mt-2 text-cyan-300">POST /v1/audio/transcriptions</code>
+              <p>{mode === "tts" ? ttsHelp : audioHelp}</p>
+              <code className="block mt-2 text-cyan-300">{mode === "tts" ? "POST /v1/audio/speech" : "POST /v1/audio/transcriptions"}</code>
             </div>
           ) : mode === "jev" ? (
             <>
@@ -1891,15 +1948,7 @@ main();`;
                 </div>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() =>
-                      setChatMessages([
-                        {
-                          id: "init-1",
-                          role: "assistant",
-                          content: "Chat history cleared. Ready for new questions!",
-                        },
-                      ])
-                    }
+                    onClick={() => setChatMessages([])}
                     className="btn-press flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-rose-300 px-2.5 py-1 rounded-lg hover:bg-white/[0.05] transition-colors"
                     title={t.playground.clearChat}
                   >
@@ -2055,7 +2104,7 @@ main();`;
                 ) : (
                   <button
                     type="submit"
-                    disabled={!chatInput.trim() || !targetA}
+                    disabled={!chatInput.trim() || !targetReady}
                     className="btn-press px-5 bg-gradient-to-r from-indigo-600 via-indigo-500 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-md shadow-indigo-600/25 border border-indigo-400/20"
                   >
                     <Send size={13} />
@@ -2113,7 +2162,7 @@ main();`;
                   ) : (
                     <button
                       type="submit"
-                      disabled={loadingA || !userPrompt.trim()}
+                      disabled={loadingA || !userPrompt.trim() || !targetReady}
                       className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-900/60 disabled:text-slate-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
                     >
                       <Send size={13} />
@@ -2254,7 +2303,7 @@ main();`;
                   ) : (
                     <button
                       type="submit"
-                      disabled={!userPrompt.trim() || isAnyLoading}
+                      disabled={!userPrompt.trim() || !targetReady || isAnyLoading}
                       className="px-4 py-1 bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-900/60 text-white rounded text-xs font-semibold flex items-center gap-1 shadow-xs"
                     >
                       <Send size={12} />
@@ -2433,11 +2482,50 @@ main();`;
             </div>
           )}
 
+          {mode === "tts" && (
+            <form onSubmit={handleTtsSubmit} className="glass-panel card-specular rounded-2xl border border-white/[0.07] p-5 shadow-xl space-y-4">
+              <h2 className="text-base font-bold text-slate-100">{ttsLabel}</h2>
+              <label className="block text-xs text-slate-300 space-y-2">
+                <span>{tr("Text to speak")}</span>
+                <textarea required maxLength={4096} rows={6} value={ttsText} onChange={(e) => setTtsText(e.target.value)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg" />
+              </label>
+              <label className="block text-xs text-slate-300 space-y-2">
+                <span>{tr("Voice")}</span>
+                <input value={ttsVoice} maxLength={128} placeholder="Kore / alloy" onChange={(e) => setTtsVoice(e.target.value)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg" />
+              </label>
+              <label className="block text-xs text-slate-300 space-y-2">
+                <span>{tr("Instructions (optional)")}</span>
+                <textarea maxLength={2048} rows={2} value={ttsInstructions} onChange={(e) => setTtsInstructions(e.target.value)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg" />
+              </label>
+              <div className="flex flex-wrap gap-4">
+                <label className="text-xs text-slate-300 space-y-2">
+                  <span className="block">{tr("Audio format")}</span>
+                  <select value={ttsFormat} onChange={(e) => setTtsFormat(e.target.value as "wav" | "mp3")} className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg">
+                    <option value="wav">WAV</option><option value="mp3">MP3</option>
+                  </select>
+                </label>
+                <label className="text-xs text-slate-300 space-y-2">
+                  <span className="block">{tr("Speech speed")}</span>
+                  <input type="number" required min={0.25} max={4} step={0.05} value={ttsSpeed} onChange={(e) => setTtsSpeed(Number(e.target.value))} className="w-24 px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg" />
+                </label>
+              </div>
+              {!allTargets.length && <p className="text-xs text-amber-300">{tr("No TTS models available. Set a speech model to Speech (TTS) in the catalog.")}</p>}
+              <button type="submit" disabled={ttsLoading || !ttsText.trim() || !targetReady} className="btn-press px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white rounded-xl text-xs font-semibold">
+                {ttsLoading ? t.common.loading : tr("Generate speech")}
+              </button>
+              {ttsError && <p role="alert" className="text-rose-300 text-xs">{ttsError}</p>}
+              {ttsOutput && <div className="space-y-3">
+                <audio controls src={ttsOutput.url} aria-label={tr("Generated speech")} className="w-full" />
+                <a href={ttsOutput.url} download={`speech.${ttsOutput.format}`} className="text-xs text-cyan-300">{tr("Download audio")}</a>
+              </div>}
+            </form>
+          )}
+
           {mode === "audio" && (
             <form onSubmit={handleAudioSubmit} className="glass-panel card-specular rounded-2xl border border-white/[0.07] p-5 shadow-xl space-y-4">
               <h2 className="text-base font-bold text-slate-100">{audioLabel}</h2>
               <label className="block text-xs text-slate-300 space-y-2">
-                <span>{language === "ru" ? "Аудиофайл (до 25 МБ)" : "Audio file (up to 25 MB)"}</span>
+                <span>{tr("Audio file (up to 25 MB)")}</span>
                 <input
                   type="file"
                   accept="audio/*,.flac,.mp3,.mp4,.mpeg,.mpga,.m4a,.ogg,.wav,.webm"
@@ -2448,19 +2536,19 @@ main();`;
                 />
               </label>
               <label className="block text-xs text-slate-300 space-y-2">
-                <span>{language === "ru" ? "Язык (необязательно, например ru или en)" : "Language (optional, e.g. ru or en)"}</span>
+                <span>{tr("Language (optional, e.g. ru or en)")}</span>
                 <input
                   type="text"
                   value={audioLanguage}
                   onChange={(e) => setAudioLanguage(e.target.value)}
-                  placeholder={language === "ru" ? "Автоопределение" : "Auto-detect"}
+                  placeholder={tr("Auto-detect")}
                   className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs focus:border-cyan-500 focus:outline-none"
                 />
               </label>
-              {!allTargets.length && <p className="text-xs text-amber-300">{language === "ru" ? "Нет доступных аудиомоделей. В каталоге выберите тип Аудио (STT) для модели Whisper." : "No audio models available. Set a Whisper model to Audio (STT) in the catalog."}</p>}
-              <button type="submit" disabled={audioLoading || !audioFile || !targetA} className="btn-press px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white rounded-xl text-xs font-semibold flex items-center gap-2">
+              {!allTargets.length && <p className="text-xs text-amber-300">{tr("No audio models available. Set a Whisper model to Audio (STT) in the catalog.")}</p>}
+              <button type="submit" disabled={audioLoading || !audioFile || !targetReady} className="btn-press px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white rounded-xl text-xs font-semibold flex items-center gap-2">
                 {audioLoading ? <RefreshCw size={13} className="animate-spin" /> : <Send size={13} />}
-                {audioLoading ? t.common.loading : language === "ru" ? "Распознать речь" : "Transcribe"}
+                {audioLoading ? t.common.loading : tr("Transcribe")}
               </button>
               {audioError && <p role="alert" className="p-3 bg-rose-950/60 border border-rose-800 rounded-xl text-rose-300 text-xs">{audioError}</p>}
               {audioResponse && (
@@ -2539,7 +2627,7 @@ main();`;
                     {/* Run Decision Button */}
                     <button
                       type="button"
-                      disabled={jevLoading || !targetA}
+                      disabled={jevLoading || !targetReady}
                       onClick={handleRunJevDecision}
                       className="btn-press px-4 py-1.5 bg-gradient-to-r from-violet-600 via-purple-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-md shadow-violet-600/25 border border-violet-400/20"
                     >
@@ -3048,15 +3136,15 @@ main();`;
                       <div className="relative">
                         <button
                           type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(JSON.stringify(jevResponse, null, 2));
+                          onClick={async () => {
+                            if (!await copy(JSON.stringify(jevResponse, null, 2))) return;
                             setCopiedJevJson(true);
                             setTimeout(() => setCopiedJevJson(false), 2000);
                           }}
                           className="absolute top-2.5 right-2.5 p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs flex items-center gap-1 z-10"
                         >
                           {copiedJevJson ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
-                          {copiedJevJson ? "Copied" : tr("Copy")}
+                          {copiedJevJson ? t.common.copied : t.common.copy}
                         </button>
                         <pre className="p-3 bg-slate-950 border border-white/[0.08] rounded-xl text-xs font-mono text-violet-200 overflow-x-auto max-h-[380px]">
                           {JSON.stringify(jevResponse, null, 2)}
@@ -3120,6 +3208,7 @@ main();`;
               </button>
             </div>
 
+            {copyFailed && <p role="alert" className="text-xs text-rose-300">{tr("Could not copy to clipboard.")}</p>}
             {/* Code snippet */}
             <div className="relative group">
               <pre className="p-3.5 bg-slate-950 border border-slate-800 rounded-lg text-slate-200 text-xs font-mono overflow-x-auto max-h-[380px] leading-relaxed">

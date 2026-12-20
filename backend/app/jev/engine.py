@@ -1,6 +1,5 @@
 import asyncio
 import json
-import random
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,6 +26,7 @@ from app.core.circuit_breaker import circuit_breaker
 from app.core.crypto import decrypt_secret
 from app.core.http_client import http_client_manager
 from app.adapters.factory import get_adapter
+from app.services.credential_service import CredentialService
 from app.services.proxy_service import ProxyService
 from app.services.log_service import LogService
 
@@ -153,7 +153,7 @@ class JevEngine:
         attempts_trace = []
         last_exception = None
 
-        for attempt_idx, (cred, model_obj) in enumerate(candidates, start=1):
+        for attempt_idx, (cred, model_obj) in enumerate(RoutingEngine._direct_attempts(candidates), start=1):
             provider = cred.provider
             api_key = decrypt_secret(cred.encrypted_api_key)
             proxy_url = ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None
@@ -289,24 +289,42 @@ class JevEngine:
             raise RouterException(f"Routing profile '{slug}' has no active candidates", ErrorCategory.MODEL_NOT_FOUND, status_code=503)
 
         active_cands = RoutingEngine._order_candidates(profile, active_cands, request)
+        deadline = RoutingEngine._dispatch_deadline(profile.timeout_seconds)
 
         attempts_trace = []
         last_exception = None
 
         for attempt_idx, cand in enumerate(active_cands, start=1):
+            if time.monotonic() >= deadline:
+                last_exception = RoutingEngine._route_timeout(req_id)
+                break
             if isinstance(last_exception, RouterException) and (not last_exception.is_fallback_eligible or
                     (profile.fallback_conditions is not None and last_exception.category.value not in profile.fallback_conditions)):
                 break
             model_obj = cand.model
             provider = cand.provider or model_obj.provider
-            creds = await RoutingEngine._candidate_credentials(db, provider, model_obj,
-                credential_id=cand.credential_id, credential_group=cand.credential_group)
-            if profile.randomize_keys:
-                random.shuffle(creds)
-
-            for cred in creds:
+            try:
+                creds = await RoutingEngine._candidate_credentials(db, provider, model_obj,
+                    credential_id=cand.credential_id, credential_group=cand.credential_group,
+                    explain_unavailable=True)
+            except RouterException as error:
+                if not error.replay_safe:
+                    raise
+                last_exception = error
+                attempts_trace.append({'attempt_number': len(attempts_trace) + 1,
+                    'provider_name': provider.name, 'credential_name': 'None',
+                    'model_name': model_obj.display_name or model_obj.provider_model_id,
+                    'status': 'SKIPPED', 'http_status': error.status_code,
+                    'error_category': error.category.value, 'error_message': error.message, 'latency_ms': 0.0})
+                continue
+            for cred in RoutingEngine._route_credentials(profile, cand, creds):
                 if not circuit_breaker.is_available(cred.id, model_obj.provider_model_id)[0]:
+                    last_exception = circuit_breaker.availability_error(cred.id, model_obj.provider_model_id) or last_exception
                     continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    last_exception = RoutingEngine._route_timeout(req_id)
+                    break
 
                 api_key = decrypt_secret(cred.encrypted_api_key)
                 proxy_url = ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None
@@ -314,7 +332,7 @@ class JevEngine:
 
                 try:
                     is_native_jev = cls._is_native_jev_provider(provider, model_obj)
-                    answers, usage = await cls._dispatch_decision(cred, provider, model_obj, request, proxy_url, profile.timeout_seconds, retry_count=profile.retry_count)
+                    answers, usage = await cls._dispatch_decision(cred, provider, model_obj, request, proxy_url, remaining, retry_count=profile.retry_count)
 
                     cand_latency = round((time.perf_counter() - cand_t0) * 1000, 2)
 
@@ -437,6 +455,8 @@ class JevEngine:
             raise RouterException('Native JEV needs a known output ceiling for finite TPM', ErrorCategory.RATE_LIMIT,
                 status_code=429, retry_after=60, raw_error={'local_admission': True})
         for attempt in range(retry_count + 1):
+            if time.monotonic() >= deadline:
+                raise RoutingEngine._route_timeout(None)
             if not RoutingEngine._eligible(provider, model_obj, cred):
                 raise RouterException('JEV credential unavailable', ErrorCategory.MODEL_NOT_FOUND, status_code=503)
             quota, _ = await QuotaService.reserve_dispatch(provider, model_obj, request, credential=cred)
@@ -447,10 +467,13 @@ class JevEngine:
                 if quota is not None:
                     await quota.finish(dispatched=False)
                 raise
-            dispatch = LogService.start_dispatch(provider, model_obj, telemetry_request, stream=False)
+            dispatch = None
             started = time.perf_counter()
             actual_usage, dispatched = None, False
             try:
+                if time.monotonic() >= deadline:
+                    raise RoutingEngine._route_timeout(None)
+                dispatch = LogService.start_dispatch(provider, model_obj, telemetry_request, stream=False)
                 async with asyncio.timeout(max(0, deadline - time.monotonic())):
                     dispatched = True
                     answers, usage = await cls._call_native_jev_upstream(provider, decrypt_secret(cred.encrypted_api_key),
@@ -465,8 +488,9 @@ class JevEngine:
             except Exception as exc:
                 LogService.finish_dispatch(dispatch, 'FAILED', (time.perf_counter() - started) * 1000)
                 error = exc if isinstance(exc, RouterException) else normalize_upstream_error(exception=exc)
-                if attempt >= retry_count or not error.is_retryable or error.category == ErrorCategory.RATE_LIMIT:
-                    circuit_breaker.record_failure(cred.id, error.category, error.retry_after, error.message, model_obj.provider_model_id)
+                if not dispatched or attempt >= retry_count or not error.is_retryable or error.category == ErrorCategory.RATE_LIMIT:
+                    if dispatched:
+                        RoutingEngine._record_dispatch_failure(cred, model_obj, error)
                     raise error
             finally:
                 reservation.finish()
@@ -475,7 +499,7 @@ class JevEngine:
                 if dispatch is not None and dispatch['status'] == 'RUNNING':
                     LogService.finish_dispatch(dispatch, 'CANCELLED', (time.perf_counter() - started) * 1000)
             if not await RoutingEngine._pause_retry(error, attempt, deadline):
-                circuit_breaker.record_failure(cred.id, error.category, error.retry_after, error.message, model_obj.provider_model_id)
+                RoutingEngine._record_dispatch_failure(cred, model_obj, error)
                 raise error
 
     @classmethod
@@ -781,6 +805,8 @@ class JevEngine:
             request=chat_req, extra_headers=provider.extra_headers, configuration=provider.adapter_configuration,
             proxy_url=proxy_url, timeout=timeout)
         if credential is not None:
+            if RoutingEngine._uses_profile_chain(provider):
+                dispatch_kwargs['configuration'] = CredentialService.module_runtime_configuration(provider, credential)
             resp = await RoutingEngine._dispatch_chat(adapter, credential, provider, model_obj,
                 retry_count=retry_count, **dispatch_kwargs)
         else:

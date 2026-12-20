@@ -1,3 +1,4 @@
+import { speechExample, transcriptionExample } from "./audio";
 import { DocContent } from "./types";
 
 export const fr: DocContent = {
@@ -80,7 +81,7 @@ export const fr: DocContent = {
           "code": {
             "title": "Réponse de chat avec cURL",
             "lang": "bash",
-            "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
+            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
           }
         },
         {
@@ -88,7 +89,7 @@ export const fr: DocContent = {
           "code": {
             "title": "Client Python (diffusion continue)",
             "lang": "python",
-            "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"http://localhost:8000/v1\",\n    api_key=\"sk-router-YOUR_KEY\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
+            "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"{{origin}}/v1\",\n    api_key=\"<ROUTER_API_KEY>\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
           }
         },
         {
@@ -96,7 +97,7 @@ export const fr: DocContent = {
           "code": {
             "title": "Client OpenAI en TypeScript",
             "lang": "typescript",
-            "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"http://localhost:8000/v1\",\n  apiKey: \"sk-router-YOUR_KEY\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
+            "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"{{origin}}/v1\",\n  apiKey: \"<ROUTER_API_KEY>\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
           }
         }
       ],
@@ -158,14 +159,14 @@ export const fr: DocContent = {
       "id": "ollama",
       "title": "Compatibilité API Ollama",
       "group": "models",
-      "description": "Prise en charge native directe d'Ollama CLI, Continue.dev, Open WebUI et Obsidian Copilot sans modifier le code client.",
+      "description": "Listez et inspectez les modèles via les endpoints compatibles Ollama. Pour l’inférence, utilisez l’API compatible OpenAI.",
       "subsections": [
         {
           "title": "Intégration Ollama CLI",
           "code": {
             "title": "Bash / terminal",
             "lang": "bash",
-            "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST=http://localhost:8000\n\n# View all registered models, route profiles, and fusion profiles\nollama list\n\n# Execute queries directly through the OpenAI-compatible gateway\nollama run gemini-2.5-flash \"Write a Fibonacci function in Go\" "
+            "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST={{origin}}\n\n# View all registered models, route profiles, and fusion profiles\nollama list"
           }
         },
         {
@@ -284,7 +285,7 @@ export const fr: DocContent = {
           "code": {
             "title": "Requête de raisonnement avec cURL",
             "lang": "bash",
-            "content": "# Send standard reasoning_effort to any provider\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
+            "content": "# Send standard reasoning_effort to any provider\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
           }
         },
         {
@@ -338,7 +339,7 @@ export const fr: DocContent = {
           "code": {
             "title": "Requêtes de routage direct",
             "lang": "bash",
-            "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
+            "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
           }
         }
       ],
@@ -396,7 +397,7 @@ export const fr: DocContent = {
           "code": {
             "title": "Flux de fusion SSE",
             "lang": "bash",
-            "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
+            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
           }
         },
         {
@@ -471,7 +472,7 @@ export const fr: DocContent = {
           "code": {
             "title": "Requête de décision System One",
             "lang": "bash",
-            "content": "curl http://localhost:8000/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
+            "content": "curl {{origin}}/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
           }
         },
         {
@@ -598,7 +599,7 @@ export const fr: DocContent = {
           "code": {
             "title": "Ajouter Ollama par API ou interface",
             "lang": "bash",
-            "content": "curl -X POST http://localhost:8000/api/v1/credentials \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -d '{\n    \"provider\": \"ollama\",\n    \"name\": \"Local Workstation Ollama\",\n    \"api_key\": \"keyless\",\n    \"base_url\": \"http://127.0.0.1:11434\",\n    \"is_active\": true\n  }'"
+            "content": "curl \"{{origin}}/api/admin/providers\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Replace 123 with the ID of an existing Ollama provider configured with No Auth.\ncurl -X POST \"{{origin}}/api/admin/credentials\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"provider_id\":123,\"name\":\"Local Ollama\",\"api_key\":\"\"}'"
           }
         }
       ],
@@ -621,7 +622,7 @@ export const fr: DocContent = {
           "code": {
             "title": "Point de contrôle de santé",
             "lang": "bash",
-            "content": "curl -X POST http://localhost:8000/api/v1/credentials/cred_abc123/health-check \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\"\n\n# Response:\n# {\n#   \"status\": \"healthy\",\n#   \"latency_ms\": 142.5,\n#   \"checked_at\": \"2026-09-13T14:15:00Z\"\n# }"
+            "content": "# Replace 123 with the credential ID.\ncurl -X POST \"{{origin}}/api/admin/credentials/123/test\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Example response:\n# {\"success\":true,\"latency_ms\":142.5,\"message\":\"OK\",\"models_found\":1,\"error_category\":null}"
           }
         }
       ],
@@ -718,22 +719,22 @@ export const fr: DocContent = {
       "id": "backup-restore",
       "title": "Sauvegarde chiffrée et reprise après sinistre",
       "group": "system",
-      "description": "Exportez et restaurez des configurations complètes avec chiffrement AES-GCM basé sur mot de passe, couvrant modèles, routes et proxys.",
+      "description": "Exportez ou importez les fournisseurs, leurs identifiants et, au besoin, les proxys en JSON chiffré.",
       "subsections": [
         {
           "title": "Exporter la sauvegarde via API",
           "code": {
             "title": "Point de sauvegarde chiffrée",
             "lang": "bash",
-            "content": "curl -X POST http://localhost:8000/api/v1/system/backup \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\": \"<BACKUP_PASSPHRASE>\"}' \\\n  -o router_backup_2026-09-13.enc"
+            "content": "curl --fail -X POST \"{{origin}}/api/admin/backup/export\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\":\"<PASSPHRASE_MIN_12_CHARACTERS>\"}' \\\n  -o myairouter-backup.json"
           }
         }
       ],
       "badge": "Reprise après sinistre",
       "highlights": [
-        "Dérivation de clé PBKDF2 HMAC-SHA256 avec sel aléatoire de 16 octets et tag AES-256-GCM",
-        "Instantané système complet : modèles, identifiants, routes, jurys de fusion, proxys et clés",
-        "Restauration sélective ou totale : option pour fusionner avec l'existant ou remplacement complet",
+        "Chiffrement Fernet avec une clé dérivée par PBKDF2-HMAC-SHA256 et un sel aléatoire de 16 octets.",
+        "La sauvegarde ne contient ni les profils de routage ni les clés API du routeur.",
+        "Prévisualisez l’importation avant de fusionner les données sur le serveur cible.",
         "Zéro dépendance : migration facile entre serveurs VPS, conteneurs Docker ou régions cloud"
       ]
     },
@@ -885,6 +886,18 @@ export const fr: DocContent = {
               ],
               [
                 "POST",
+                "/v1/audio/speech",
+                "Bearer sk-router-...",
+                "Envoyez model et input en JSON. La réponse contient l’audio."
+              ],
+              [
+                "POST",
+                "/v1/audio/transcriptions",
+                "Bearer sk-router-...",
+                "Envoyez model et file dans un formulaire multipart. La réponse est en JSON par défaut."
+              ],
+              [
+                "POST",
                 "/v1/systemone",
                 "Bearer sk-router-...",
                 "Moteur Jev System One : évaluer l’état selon des critères discrets (choice, score, noul)"
@@ -921,35 +934,51 @@ export const fr: DocContent = {
               ],
               [
                 "GET",
-                "/api/v1/credentials",
+                "/api/admin/credentials",
                 "Session administrateur / jeton",
                 "Lister les identifiants chiffrés des fournisseurs avec leurs métriques de santé"
               ],
               [
                 "POST",
-                "/api/v1/routes",
+                "/api/admin/routes",
                 "Session administrateur / jeton",
-                "Créer ou modifier les politiques de routage de secours prioritaire"
+                "Créer une route Priority Fallback"
               ],
               [
                 "POST",
-                "/api/v1/fusion",
+                "/api/admin/fusion",
                 "Session administrateur / jeton",
-                "Créer ou modifier les configurations des jurys de fusion"
+                "Créer un profil Model Fusion"
               ],
               [
                 "GET",
-                "/api/v1/system/stats",
+                "/api/admin/dashboard/detailed-stats",
                 "Session administrateur / jeton",
                 "Obtenir les volumes de jetons, distributions de latence et coûts en temps réel"
               ],
               [
                 "POST",
-                "/api/v1/system/backup",
+                "/api/admin/backup/export",
                 "Session administrateur / jeton",
                 "Générer une archive de sauvegarde JSON chiffrée protégée par phrase secrète"
               ]
             ]
+          }
+        },
+        {
+          "title": "Synthèse vocale",
+          "code": {
+            "title": "cURL",
+            "lang": "bash",
+            "content": speechExample
+          }
+        },
+        {
+          "title": "Transcription audio",
+          "code": {
+            "title": "cURL",
+            "lang": "bash",
+            "content": transcriptionExample
           }
         }
       ],
@@ -957,9 +986,9 @@ export const fr: DocContent = {
       "highlights": [
         "Ingestion OpenAI : /v1/chat/completions, /v1/models (remplacement direct pour tout client)",
         "Décisions Jev System One : /v1/systemone, /v1/decisions (évaluation discrète et probabilités calibrées)",
-        "Protocole Ollama : /api/tags, /api/show, /api/version, /api/chat",
-        "Gestion principale : /api/v1/credentials, /api/v1/models, /api/v1/routes, /api/v1/fusion",
-        "Système et santé : /health, /api/v1/system/backup, /api/v1/system/restore, /api/v1/system/stats"
+        "Protocole Ollama : /api/tags, /api/show, /api/version",
+        "Gestion principale : /api/admin/credentials, /api/admin/models, /api/admin/routes, /api/admin/fusion",
+        "Système et santé : /api/health/ready, /api/admin/backup/export, /api/admin/backup/preview, /api/admin/backup/import, /api/admin/dashboard/detailed-stats"
       ]
     },
     {

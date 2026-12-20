@@ -19,7 +19,7 @@ import { LoadError } from "../components/LoadError";
 import { useI18n } from "../i18n/context";
 
 export const DashboardPage: React.FC = () => {
-  const { t } = useI18n();
+  const { t, language, tr } = useI18n();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [recentLogs, setRecentLogs] = useState<RequestLog[]>([]);
@@ -53,13 +53,13 @@ export const DashboardPage: React.FC = () => {
     {
       title: t.dashboard.activeProviders,
       value: stats?.total_providers ?? 0,
-      sub: `${providers.filter((p) => p.enabled).length} ${t.common.enabled}`,
+      sub: `${tr("Enabled providers")}: ${providers.filter(p => p.enabled).length.toLocaleString(language)}`,
       icon: <Cpu size={18} className="text-indigo-400" />,
     },
     {
       title: t.credentials.title,
       value: stats?.total_credentials ?? 0,
-      sub: `${stats?.healthy_credentials ?? 0} ${t.common.active}`,
+      sub: `${tr("Active credentials")}: ${(stats?.healthy_credentials ?? 0).toLocaleString(language)}`,
       icon: <KeyRound size={18} className="text-emerald-400" />,
     },
     {
@@ -137,7 +137,7 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
             <div className="mt-3 text-2xl font-extrabold tracking-tight text-white font-mono">
-              {card.value}
+              {typeof card.value === "number" ? card.value.toLocaleString(language) : card.value}
             </div>
             <div className="mt-1 text-[11px] text-slate-400 font-medium">
               {card.sub}

@@ -101,6 +101,11 @@ else:
     if 'stderr-secret' in prompt:
         print('fixture-secret MUST NOT LEAK', file=sys.stderr)
         sys.exit(1)
+    if 'native-error-' in prompt:
+        code = json.loads(prompt.splitlines()[-1])[-1]['content'].removeprefix('native-error-')
+        print(json.dumps({'type': 'result', 'subtype': 'error_during_execution', 'is_error': True,
+                          'error_code': code if code == '119' else int(code), 'errors': ['fixture-secret 429']}))
+        sys.exit(0 if code == '119' else 1)
     if 'bad-terminal' in prompt:
         print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': True, 'result': 'not a completion'}))
     else:
@@ -239,6 +244,20 @@ async def test_browser_rotation_is_serialized_and_retained(fake_cli):
     try:
         await asyncio.gather(adapter.chat_completions(request(), ctx()), adapter.chat_completions(request(), ctx()))
         assert len(saved) == 1 and json.loads(saved[0]['auth_json'])['user'] == base64.b64encode(b'rotated').decode()
+    finally:
+        await adapter.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('code, scope', [(113, 'model'), (119, 'model'), (118, 'credential'), (80411, None)])
+async def test_native_limit_scope_without_replay(fake_cli, code, scope):
+    adapter = QoderAdapter()
+    try:
+        with pytest.raises(RouterException) as exc:
+            await adapter.chat_completions(request(f'native-error-{code}'), context(fake_cli))
+        error = exc.value
+        assert (error.status_code, error.quota_scope) == (429 if scope else 502, scope)
+        assert error.replay_safe is False and 'fixture-secret' not in str(error)
     finally:
         await adapter.close()
 

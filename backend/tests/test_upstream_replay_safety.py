@@ -91,7 +91,8 @@ def test_dispatch_fences_actual_request(parts, stream, submitted, failure):
                 await Router._dispatch_chat(adapter, creds[0], provider, model,
                      request=original, retry_count=1, timeout=.01 if failure == 'timeout' else 1)
         assert caught.value.replay_safe is not submitted
-        assert len(seen) == (1 if submitted or failure in ('auth', 'rate') else 2)
+        # An exhausted shared deadline forbids retry even before upstream submission.
+        assert len(seen) == (1 if submitted or failure in ('auth', 'rate', 'timeout') else 2)
         assert not getattr(original, '_upstream_submission_started', False)
     asyncio.run(run())
 

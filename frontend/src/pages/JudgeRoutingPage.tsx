@@ -38,32 +38,33 @@ import {
 import { Modal } from "../components/Modal";
 import { ProfileContextWindow, contextPresetFor } from "../components/ProfileContextWindow";
 import { useI18n } from "../i18n/context";
+import { copyText } from "../utils/clipboard";
 import { getHiddenModelIds, isModelVisible } from "../utils/models";
 
 export const JUDGE_TEMP_PRESETS = [
-  { id: "0.0", label: "0.0", value: 0.0, desc: "Строгий / Детерминированный" },
-  { id: "0.1", label: "0.1", value: 0.1, desc: "Рекомендуемый для судьи" },
-  { id: "0.3", label: "0.3", value: 0.3, desc: "Сбалансированный" },
-  { id: "0.7", label: "0.7", value: 0.7, desc: "Стандартный" },
-  { id: "inherit", label: "Inherit", value: null, desc: "По умолчанию" },
+  { id: "0.0", label: "0.0", value: 0.0, desc: "Deterministic" },
+  { id: "0.1", label: "0.1", value: 0.1, desc: "Recommended for the judge" },
+  { id: "0.3", label: "0.3", value: 0.3, desc: "Balanced" },
+  { id: "0.7", label: "0.7", value: 0.7, desc: "Standard" },
+  { id: "inherit", label: "Inherit", value: null, desc: "Default" },
 ];
 
 export const REASONING_EFFORT_PRESETS = [
-  { id: "inherit", label: "Inherit", desc: "По умолчанию модели / запроса" },
-  { id: "none", label: "none (off)", desc: "Отключить рассуждения" },
-  { id: "low", label: "low", desc: "Низкий уровень" },
-  { id: "medium", label: "medium", desc: "Средний уровень" },
-  { id: "high", label: "high", desc: "Высокий уровень" },
-  { id: "auto", label: "auto", desc: "Автоматический выбор" },
-  { id: "custom", label: "Custom...", desc: "Свой вариант" },
+  { id: "inherit", label: "Inherit", desc: "Use the model or request default" },
+  { id: "none", label: "Off", desc: "Disable reasoning (reasoning_effort: none)" },
+  { id: "low", label: "Low", desc: "Low effort: fast response, basic checks" },
+  { id: "medium", label: "Medium", desc: "Medium effort: balanced depth and latency" },
+  { id: "high", label: "High", desc: "High effort: deep analysis for complex reasoning" },
+  { id: "auto", label: "Auto", desc: "Automatic selection" },
+  { id: "custom", label: "Custom", desc: "Custom" },
 ];
 
 export const COMPLEXITY_PRESETS = [
-  { id: "all", label: "Любая сложность (All)", desc: "Все типы запросов" },
-  { id: "low", label: "Низкая сложность (Low)", desc: "Простые вопросы, быстрый чат" },
-  { id: "medium", label: "Средняя сложность (Medium)", desc: "Аналитика, стандартный код" },
-  { id: "high", label: "Высокая сложность (High)", desc: "Глубокая логика, сложные алгоритмы" },
-  { id: "custom", label: "Свой уровень сложности (Custom)...", desc: "Пользовательский" },
+  { id: "all", label: "Any complexity", desc: "All request types" },
+  { id: "low", label: "Low", desc: "Simple questions, quick chat" },
+  { id: "medium", label: "Medium", desc: "Analysis, routine coding" },
+  { id: "high", label: "High", desc: "Deep reasoning, complex algorithms" },
+  { id: "custom", label: "Custom", desc: "" },
 ];
 
 export const TASK_TYPE_PRESETS = [
@@ -80,7 +81,7 @@ export const TASK_TYPE_PRESETS = [
 ];
 
 export const JudgeRoutingPage: React.FC = () => {
-  const { t , tr } = useI18n();
+  const { t, tr, language } = useI18n();
   const [profiles, setProfiles] = useState<JudgeProfile[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [credentials, setCredentials] = useState<Credential[]>([]);
@@ -188,8 +189,11 @@ export const JudgeRoutingPage: React.FC = () => {
     loadData();
   }, []);
 
-  const copyToClipboard = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
+  const copyToClipboard = async (text: string, id: string) => {
+    if (!(await copyText(text))) {
+      alert(tr("Could not copy to clipboard."));
+      return;
+    }
     setCopiedSlug(id);
     setTimeout(() => setCopiedSlug(null), 2000);
   };
@@ -435,7 +439,7 @@ export const JudgeRoutingPage: React.FC = () => {
 
   const handleAddCandidate = () => {
     if (candType === "model" && (!candModelId || candModels.length === 0)) {
-      alert("Выберите видимую модель кандидата из каталога");
+      alert(tr("Select a visible candidate model from the catalog."));
       return;
     }
     let credId: number | null = null;
@@ -633,22 +637,22 @@ export const JudgeRoutingPage: React.FC = () => {
       return;
     }
     if (formContextPreset === "custom" && (!Number.isInteger(Number(formContextLength)) || Number(formContextLength) <= 0)) {
-      alert("Размер контекстного окна должен быть положительным целым числом");
+      alert(tr("Enter a positive whole number for the context window."));
       return;
     }
     if (!formName.trim()) {
-      alert("Пожалуйста, укажите название профиля");
+      alert(tr("Enter a profile name."));
       return;
     }
     const cleanSlug = formSlug.trim() || formName.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
 
     if (formCandidates.length === 0) {
-      alert("Необходимо добавить хотя бы одного кандидата");
+      alert(tr("Add at least one candidate."));
       return;
     }
 
     if (formJudgeType === "model" && (!formJudgeModelId || judgeModels.length === 0)) {
-      alert("Выберите видимую модель-судью из каталога");
+      alert(tr("Select a visible judge model from the catalog."));
       return;
     }
 
@@ -728,17 +732,17 @@ export const JudgeRoutingPage: React.FC = () => {
       setIsModalOpen(false);
       await loadData();
     } catch (err: any) {
-      alert(`Ошибка сохранения: ${err.message || err}`);
+      alert(tr("Failed to save judge profile: {error}", { error: err.message || String(err) }));
     }
   };
 
   const handleDeleteProfile = async (id: number, name: string) => {
-    if (!confirm(`Удалить профиль судейской маршрутизации "${name}"?`)) return;
+    if (!confirm(tr("Delete {name}?", { name }))) return;
     try {
       await apiRequest(`/api/admin/judges/${id}`, { method: "DELETE" });
       await loadData();
     } catch (err: any) {
-      alert(`Ошибка удаления: ${err.message || err}`);
+      alert(tr("Failed to delete profile: {error}", { error: err.message || String(err) }));
     }
   };
 
@@ -750,7 +754,7 @@ export const JudgeRoutingPage: React.FC = () => {
       });
       await loadData();
     } catch (err: any) {
-      alert(`Ошибка изменения статуса: ${err.message || err}`);
+      alert(tr("Failed to change status: {error}", { error: err.message || String(err) }));
     }
   };
 
@@ -780,21 +784,28 @@ export const JudgeRoutingPage: React.FC = () => {
     }
   };
 
+  const strategyLabels: Record<string, string> = {
+    auto: tr("Auto (complexity and task type)"),
+    complexity: tr("Complexity only"),
+    task_type: tr("Task type only"),
+  };
+  const formatNumber = new Intl.NumberFormat(language);
+
   const getComplexityBadge = (level: string) => {
     switch (level) {
       case "high":
-        return <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">Сложные (High)</span>;
+        return <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">{tr("High")}</span>;
       case "medium":
-        return <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">Средние (Medium)</span>;
+        return <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">{tr("Medium")}</span>;
       case "low":
-        return <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">Простые (Low)</span>;
+        return <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">{tr("Low")}</span>;
       case "all":
-        return <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/20">Любая (All)</span>;
+        return <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/20">{tr("Any complexity")}</span>;
       default:
         return (
           <span
             className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30 flex items-center gap-1"
-            title={`Пользовательский уровень сложности: ${level}`}
+            title={tr("Custom complexity: {level}", { level })}
           >
             <Tag size={9} className="text-purple-400 shrink-0" />
             <span className="truncate max-w-[120px]">{level}</span>
@@ -814,13 +825,13 @@ export const JudgeRoutingPage: React.FC = () => {
             </div>
             <div>
               <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-                Судейская маршрутизация
+                {t.nav.judge}
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400">
-                  AI Classifier
+                  {tr("AI classifier")}
                 </span>
               </h1>
               <p className="text-xs text-slate-400 mt-0.5">
-                Модель-судья оценивает сложность и специфику запроса, перенаправляя его подходящему кандидату
+                {tr("The judge classifies each request and routes it to a suitable candidate.")}
               </p>
             </div>
           </div>
@@ -831,37 +842,39 @@ export const JudgeRoutingPage: React.FC = () => {
           className="btn-press flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-amber-500/20 border border-amber-400/20 transition-all cursor-pointer"
         >
           <Plus size={16} />
-          <span>Создать профиль судьи</span>
+          <span>{tr("Create judge profile")}</span>
         </button>
       </div>
 
       {/* Control Bar: Search & Strategy Filter */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
-          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search size={14} className="absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Поиск по названию, slug, кандидатам или описанию..."
-            className="w-full bg-slate-900/60 border border-white/[0.08] rounded-xl pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500/50"
+            placeholder={tr("Search judge profiles…")}
+            aria-label={tr("Search judge profiles…")}
+            className="w-full bg-slate-900/60 border border-white/[0.08] rounded-xl ps-9 pe-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500/50"
           />
         </div>
         <div className="flex items-center gap-2">
           <select
+            aria-label={tr("Evaluation strategy")}
             value={strategyFilter}
             onChange={(e) => setStrategyFilter(e.target.value)}
             className="bg-slate-900/60 border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-amber-500/50"
           >
-            <option value="all">Все стратегии</option>
-            <option value="auto">Авто (Сложность + Тип задач)</option>
-            <option value="complexity">Только сложность (Complexity)</option>
-            <option value="task_type">Только тип задач (Task Type)</option>
+            <option value="all">{tr("All strategies")}</option>
+            <option value="auto">{strategyLabels.auto}</option>
+            <option value="complexity">{strategyLabels.complexity}</option>
+            <option value="task_type">{strategyLabels.task_type}</option>
           </select>
           <button
             onClick={loadData}
             className="p-2 bg-slate-900/60 hover:bg-slate-800 border border-white/[0.08] rounded-xl text-slate-400 hover:text-white transition-colors"
-            title="Обновить список"
+            title={tr("Refresh")}
           >
             <RotateCcw size={14} />
           </button>
@@ -870,13 +883,13 @@ export const JudgeRoutingPage: React.FC = () => {
 
       {/* Profile Cards Grid */}
       {loading ? (
-        <div className="p-12 text-center text-xs text-slate-500">Загрузка судейских профилей...</div>
+        <div className="p-12 text-center text-xs text-slate-500">{tr("Loading profiles...")}</div>
       ) : filteredProfiles.length === 0 ? (
         <div className="p-12 text-center rounded-2xl bg-slate-900/30 border border-white/[0.06] text-slate-400 space-y-3">
           <Scale size={32} className="mx-auto text-slate-600 opacity-60" />
-          <div className="text-sm font-medium text-slate-300">Профили судейской маршрутизации не найдены</div>
+          <div className="text-sm font-medium text-slate-300">{tr("No judge profiles found")}</div>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Создайте первый профиль, выберите модель-судью (обычный LLM или JEV) и настройте кандидатов под разные типы задач и сложность.
+            {tr("Create a profile, choose a judge, and add candidates for different task types and complexity levels.")}
           </p>
           <button
             onClick={openCreateModal}
@@ -902,12 +915,12 @@ export const JudgeRoutingPage: React.FC = () => {
                       <button
                         onClick={() => copyToClipboard(`judge/${p.slug}`, `p_${p.id}`)}
                         className="flex items-center gap-1 px-2 py-0.5 bg-slate-950/70 hover:bg-white/[0.08] text-slate-300 hover:text-white rounded-lg text-[11px] font-mono border border-white/[0.06] transition-colors"
-                        title="Скопировать модель для API запросов"
+                        title={tr("Copy model ID")}
                       >
                         {copiedSlug === `p_${p.id}` ? (
                           <>
                             <Check size={12} className="text-emerald-400" />
-                            <span className="text-emerald-400">Скопировано</span>
+                            <span className="text-emerald-400">{tr("Copied!")}</span>
                           </>
                         ) : (
                           <>
@@ -917,15 +930,15 @@ export const JudgeRoutingPage: React.FC = () => {
                         )}
                       </button>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/20">
-                        {p.strategy === "auto" ? "Авто (Сложность + Тип)" : p.strategy}
+                        {strategyLabels[p.strategy] ?? p.strategy}
                       </span>
                       {p.fallback_strongest_on_overflow && (
                         <span
                           className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-400/10 text-amber-400 border border-amber-400/25 flex items-center gap-1"
-                          title={`При переполнении контекста судьи (${p.context_length ? p.context_length + ' токенов' : 'из модели'}) автоматически выбирается сильнейший кандидат`}
+                          title={tr("Use the strongest candidate when the judge context overflows.")}
                         >
                           <Zap size={10} />
-                          <span>Контекст → Сильнейший</span>
+                          <span>{tr("Context overflow fallback")}</span>
                         </span>
                       )}
                     </div>
@@ -936,7 +949,7 @@ export const JudgeRoutingPage: React.FC = () => {
                     <a
                       href={`/playground?model=judge/${encodeURIComponent(p.slug)}`}
                       className="btn-press flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 hover:text-amber-200 border border-amber-500/20 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
-                      title="Открыть и протестировать в Playground"
+                      title={tr("Test in Playground")}
                     >
                       <MessageSquare size={13} />
                       <span>{tr("Playground")}</span>
@@ -944,10 +957,10 @@ export const JudgeRoutingPage: React.FC = () => {
                     <button
                       onClick={() => openTestModal(p)}
                       className="btn-press flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 hover:text-indigo-200 border border-indigo-500/20 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
-                      title="Протестировать решение судьи на тестовом промпте"
+                      title={tr("Test judge")}
                     >
                       <Play size={13} />
-                      <span>Тест судьи</span>
+                      <span>{tr("Test judge")}</span>
                     </button>
                     <button
                       onClick={() => handleToggleEnabled(p)}
@@ -958,7 +971,7 @@ export const JudgeRoutingPage: React.FC = () => {
                       }`}
                     >
                       {p.enabled ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
-                      <span>{p.enabled ? tr("Active") : "Отключен"}</span>
+                      <span>{p.enabled ? tr("Enabled") : tr("Disabled")}</span>
                     </button>
                     <button
                       onClick={() => openEditModal(p)}
@@ -981,7 +994,7 @@ export const JudgeRoutingPage: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-950/50 p-3 rounded-xl border border-white/[0.04] text-xs">
                   <div className="space-y-1">
                     <span className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold flex items-center gap-1.5">
-                      <Scale size={13} className="text-amber-400" /> Модель-Судья
+                      <Scale size={13} className="text-amber-400" /> {tr("Judge Model")}
                     </span>
                     <div className="font-medium text-slate-200 flex items-center gap-1.5">
                       {p.judge_type === "profile" ? (
@@ -990,7 +1003,7 @@ export const JudgeRoutingPage: React.FC = () => {
                         </span>
                       ) : (
                         <>
-                          <span>{p.judge_model_name || p.judge_canonical_slug || "Не выбрана"}</span>
+                          <span>{p.judge_model_name || p.judge_canonical_slug || tr("None")}</span>
                           {judgeIsJev && (
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
                               JEV
@@ -1000,38 +1013,38 @@ export const JudgeRoutingPage: React.FC = () => {
                       )}
                     </div>
                     {p.judge_type === "model" && p.judge_provider_name && (
-                      <div className="text-[11px] text-slate-400">Провайдер: {p.judge_provider_name}</div>
+                      <div className="text-[11px] text-slate-400">{tr("Provider")}: {p.judge_provider_name}</div>
                     )}
                   </div>
 
                   <div className="space-y-1">
                     <span className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold flex items-center gap-1.5">
-                      <Thermometer size={13} className="text-amber-400" /> Параметры Судьи
+                      <Thermometer size={13} className="text-amber-400" /> {tr("Judge settings")}
                     </span>
                     <div className="text-slate-300">
-                      Температура: <span className="font-mono text-amber-300">{p.judge_temperature ?? "default"}</span>
+                      {tr("Temperature")}: <span className="font-mono text-amber-300">{p.judge_temperature ?? tr("Default")}</span>
                       {p.judge_thinking_effort && (
-                        <span className="ml-2 font-mono text-purple-300">effort: {p.judge_thinking_effort}</span>
+                        <span className="ms-2 font-mono text-purple-300">{tr("Judge Reasoning Effort")}: {p.judge_thinking_effort}</span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-400">Таймаут: {p.timeout_seconds}s</div>
+                    <div className="text-[11px] text-slate-400">{tr("Timeout (seconds)")}: {formatNumber.format(p.timeout_seconds)}</div>
                   </div>
 
                   <div className="space-y-1">
                     <span className="text-[11px] text-slate-500 uppercase tracking-wider font-semibold flex items-center gap-1.5">
-                      <Zap size={13} className="text-amber-400" /> Кандидатов в пуле
+                      <Zap size={13} className="text-amber-400" /> {tr("Candidate pool")}
                     </span>
                     <div className="text-slate-300 font-semibold flex items-center gap-2">
-                      <span>{p.candidates.length} активных</span>
+                      <span>{formatNumber.format(p.candidates.length)}</span>
                       {p.fallback_candidate_id && (
                         <span className="text-[10px] text-emerald-400 font-normal">
-                          (Резерв: ID #{p.fallback_candidate_id})
+                          ({tr("Fallback candidate")}: #{p.fallback_candidate_id})
                         </span>
                       )}
                     </div>
                     {p.system_prompt && (
                       <div className="text-[11px] text-slate-400 truncate max-w-xs" title={p.system_prompt}>
-                        Промпт: "{p.system_prompt}"
+                        {tr("System Prompt")}: {p.system_prompt}
                       </div>
                     )}
                   </div>
@@ -1040,7 +1053,7 @@ export const JudgeRoutingPage: React.FC = () => {
                 {/* Candidates List Preview */}
                 <div className="space-y-2">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-                    <span>Кандидаты для маршрутизации:</span>
+                    <span>{tr("Ordered Candidates")}</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {p.candidates.map((c, idx) => (
@@ -1059,7 +1072,7 @@ export const JudgeRoutingPage: React.FC = () => {
                             {c.thinking_effort && (
                               <span
                                 className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-purple-500/15 text-purple-300 border border-purple-500/25 flex items-center gap-1"
-                                title={`Уровень размышления кандидата: ${c.thinking_effort}`}
+                                title={tr("Reasoning Effort (CoT)")}
                               >
                                 <Brain size={10} className="text-purple-400 shrink-0" />
                                 <span>{c.thinking_effort}</span>
@@ -1107,24 +1120,24 @@ export const JudgeRoutingPage: React.FC = () => {
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingProfile ? `Редактирование: ${editingProfile.name}` : "Новый профиль судейской маршрутизации"}
+        title={editingProfile ? tr("Edit profile: {name}", { name: editingProfile.name }) : tr("New judge profile")}
         maxWidth="2xl"
       >
         <div className="space-y-5 text-xs">
           {/* Main Info */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-400 font-medium mb-1">Название профиля *</label>
+              <label className="block text-slate-400 font-medium mb-1">{tr("Profile name")} *</label>
               <input
                 type="text"
                 value={formName}
                 onChange={(e) => setFormName(e.target.value)}
-                placeholder="например: Smart Routing Expert"
+                placeholder={tr("Profile name")}
                 className="w-full bg-slate-950 border border-white/[0.09] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500"
               />
             </div>
             <div>
-              <label className="block text-slate-400 font-medium mb-1">Slug (URL / API ID) *</label>
+              <label className="block text-slate-400 font-medium mb-1">{t.common.slug} (URL / API ID) *</label>
               <div className="flex items-center">
                 <span className="px-2.5 py-2 bg-slate-800 text-slate-400 border border-r-0 border-white/[0.09] rounded-l-xl font-mono text-xs">
                   judge/
@@ -1141,12 +1154,12 @@ export const JudgeRoutingPage: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-slate-400 font-medium mb-1">Описание (опционально)</label>
+            <label className="block text-slate-400 font-medium mb-1">{tr("Description (optional)")}</label>
             <input
               type="text"
               value={formDescription}
               onChange={(e) => setFormDescription(e.target.value)}
-              placeholder="Например: Маршрутизирует сложный код в Sonnet, а легкие диалоги в Mini"
+              placeholder={tr("Description (optional)")}
               className="w-full bg-slate-950 border border-white/[0.09] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500"
             />
           </div>
@@ -1154,15 +1167,15 @@ export const JudgeRoutingPage: React.FC = () => {
           {/* Strategy, Timeout & Active */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-slate-400 font-medium mb-1">Стратегия оценки</label>
+              <label className="block text-slate-400 font-medium mb-1">{tr("Evaluation strategy")}</label>
               <select
                 value={formStrategy}
                 onChange={(e) => setFormStrategy(e.target.value as any)}
                 className="w-full bg-slate-950 border border-white/[0.09] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500"
               >
-                <option value="auto">Авто (Сложность + Тип задач)</option>
-                <option value="complexity">Только сложность (Complexity)</option>
-                <option value="task_type">Только тип задач (Task Type)</option>
+                <option value="auto">{strategyLabels.auto}</option>
+                <option value="complexity">{strategyLabels.complexity}</option>
+                <option value="task_type">{strategyLabels.task_type}</option>
               </select>
             </div>
             <div>
@@ -1182,7 +1195,7 @@ export const JudgeRoutingPage: React.FC = () => {
                   onChange={(e) => setFormEnabled(e.target.checked)}
                   className="rounded bg-slate-950 border-white/[0.09] text-amber-500 focus:ring-0"
                 />
-                <span className="text-slate-300 font-medium">Профиль активен</span>
+                <span className="text-slate-300 font-medium">{tr("Enabled")}</span>
               </label>
             </div>
           </div>
@@ -1193,10 +1206,10 @@ export const JudgeRoutingPage: React.FC = () => {
           {/* Section: Judge Model Configuration */}
           <div className="p-4 bg-slate-950/60 border border-amber-500/20 rounded-2xl space-y-3">
             <h4 className="font-bold text-amber-400 text-xs flex items-center gap-2">
-              <Scale size={15} /> Конфигурация Модели-Судьи (Judge Model)
+              <Scale size={15} /> {tr("Judge settings")}
             </h4>
             <p className="text-[11px] text-slate-400">
-              Модель-судья получает запрос пользователя, классифицирует его и решает, какому кандидату отдать выполнение.
+              {tr("The judge classifies each request and routes it to a suitable candidate.")}
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1207,14 +1220,14 @@ export const JudgeRoutingPage: React.FC = () => {
                   onChange={(e) => setFormJudgeType(e.target.value as any)}
                   className="w-full bg-slate-900 border border-white/[0.09] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500"
                 >
-                  <option value="model">Прямая модель (LLM или JEV SystemOne)</option>
-                  <option value="profile">Профиль маршрутизации (Fallback Route)</option>
+                  <option value="model">{tr("Direct model (LLM or JEV SystemOne)")}</option>
+                  <option value="profile">{tr("Judge Fallback Route")}</option>
                 </select>
               </div>
 
               {formJudgeType === "profile" ? (
                 <div>
-                  <label className="block text-slate-400 font-medium mb-1">Профиль маршрутизации</label>
+                  <label className="block text-slate-400 font-medium mb-1">{tr("Judge Fallback Route")}</label>
                   <select
                     value={formJudgeRoutingProfileId || ""}
                     onChange={(e) => setFormJudgeRoutingProfileId(parseInt(e.target.value, 10))}
@@ -1229,7 +1242,7 @@ export const JudgeRoutingPage: React.FC = () => {
                 </div>
               ) : (
                 <div>
-                  <label className="block text-slate-400 font-medium mb-1">Провайдер судьи</label>
+                  <label className="block text-slate-400 font-medium mb-1">{tr("Provider")}</label>
                   <select
                     value={formJudgeProviderId}
                     onChange={(e) => {
@@ -1245,7 +1258,7 @@ export const JudgeRoutingPage: React.FC = () => {
                       const count = getProviderVisibleCount(pr.id);
                       return (
                         <option key={pr.id} value={pr.id}>
-                          {pr.name} ({count} {count === 1 ? "модель" : count >= 2 && count <= 4 ? "модели" : "моделей"})
+                          {pr.name} ({formatNumber.format(count)})
                         </option>
                       );
                     })}
@@ -1258,7 +1271,7 @@ export const JudgeRoutingPage: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-400 font-medium mb-1">
-                    Модель судьи ({judgeModels.length} видимых)
+                    {tr("Judge Model")} — {tr("Visible: {count}", { count: formatNumber.format(judgeModels.length) })}
                   </label>
                   <select
                     value={formJudgeModelId}
@@ -1267,7 +1280,7 @@ export const JudgeRoutingPage: React.FC = () => {
                     disabled={judgeModels.length === 0}
                   >
                     {judgeModels.length === 0 ? (
-                      <option value="">Нет видимых моделей из каталога для этого провайдера</option>
+                      <option value="">{tr("No visible models for this provider")}</option>
                     ) : (
                       judgeModels.map((m) => (
                         <option key={m.id} value={m.id}>
@@ -1279,21 +1292,21 @@ export const JudgeRoutingPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-slate-400 font-medium mb-1">Учетные данные (Ключ / Группа)</label>
+                  <label className="block text-slate-400 font-medium mb-1">{tr("Credentials")}</label>
                   <select
                     value={formJudgeCredTarget}
                     onChange={(e) => setFormJudgeCredTarget(e.target.value)}
                     className="w-full bg-slate-900 border border-white/[0.09] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500"
                   >
-                    <option value="all">Авто (Любой активный ключ провайдера)</option>
+                    <option value="all">{tr("Auto (any enabled key)")}</option>
                     {judgeGroups.map((g) => (
                       <option key={g} value={`group_${g}`}>
-                        Группа: {g}
+                        {tr("Group")}: {g}
                       </option>
                     ))}
                     {judgeCredentials.map((c) => (
                       <option key={c.id} value={`cred_${c.id}`}>
-                        Ключ: {c.name}
+                        {tr("API key")}: {c.name}
                       </option>
                     ))}
                   </select>
@@ -1306,7 +1319,7 @@ export const JudgeRoutingPage: React.FC = () => {
                 <div>
                   <label className="block text-slate-400 font-medium mb-1 flex items-center gap-1.5">
                     <Brain size={12} className="text-purple-400" />
-                    <span>Размышление судьи</span>
+                    <span>{tr("Judge Reasoning Effort")}</span>
                   </label>
                   <div className="flex gap-2">
                     <select
@@ -1316,7 +1329,7 @@ export const JudgeRoutingPage: React.FC = () => {
                     >
                       {REASONING_EFFORT_PRESETS.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.label}
+                          {tr(p.label)}
                         </option>
                       ))}
                     </select>
@@ -1325,7 +1338,8 @@ export const JudgeRoutingPage: React.FC = () => {
                         type="text"
                         value={formJudgeCustomThinking}
                         onChange={(e) => setFormJudgeCustomThinking(e.target.value)}
-                        placeholder="e.g. high"
+                        placeholder="high"
+                        aria-label={tr("Judge Reasoning Effort")}
                         className="w-24 bg-slate-900 border border-purple-500/40 rounded-xl px-2 py-2 text-purple-200 font-mono text-xs"
                       />
                     )}
@@ -1343,10 +1357,10 @@ export const JudgeRoutingPage: React.FC = () => {
                   >
                     {JUDGE_TEMP_PRESETS.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.label} - {p.desc}
+                        {tr(p.label)} — {tr(p.desc)}
                       </option>
                     ))}
-                    <option value="custom">Пользовательская...</option>
+                    <option value="custom">{tr("Custom")}</option>
                   </select>
                   {formJudgeTempPreset === "custom" && (
                     <input
@@ -1364,13 +1378,13 @@ export const JudgeRoutingPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-slate-400 font-medium mb-1">Резервный кандидат</label>
+                <label className="block text-slate-400 font-medium mb-1">{tr("Fallback candidate")}</label>
                 <select
                   value={formFallbackCandidateId || ""}
                   onChange={(e) => setFormFallbackCandidateId(e.target.value ? parseInt(e.target.value, 10) : undefined)}
                   className="w-full bg-slate-900 border border-white/[0.09] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500 text-xs"
                 >
-                  <option value="">По умолчанию (Кандидат #1)</option>
+                  <option value="">{tr("Default (candidate #1)")}</option>
                   {formCandidates.map((c, idx) => (
                     <option key={c.id || idx} value={c.id || idx}>
                       #{idx + 1}: {c.label}
@@ -1385,10 +1399,10 @@ export const JudgeRoutingPage: React.FC = () => {
                 <div className="space-y-0.5">
                   <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer" htmlFor="toggle-overflow-strongest">
                     <Zap size={14} className="text-amber-400" />
-                    Выбирать сильнейшего кандидата при переполнении контекста
+                    {tr("Use the strongest candidate when the judge context overflows.")}
                   </label>
                   <p className="text-[11px] text-slate-400 leading-relaxed">
-                    Если промпт превышает контекстное окно судьи (или модель возвращает ошибку переполнения контекста), запрос автоматически отдаётся самому сильному кандидату без вызова судьи.
+                    {tr("If the prompt exceeds the context window or the judge reports an overflow, the strongest candidate handles the request without the judge.")}
                   </p>
                 </div>
                 <input
@@ -1405,13 +1419,13 @@ export const JudgeRoutingPage: React.FC = () => {
 
             <div>
               <label className="block text-slate-400 font-medium mb-1">
-                Инструкция / Системный промпт для судьи (опционально)
+                {tr("System Prompt")}
               </label>
               <textarea
                 rows={2}
                 value={formSystemPrompt}
                 onChange={(e) => setFormSystemPrompt(e.target.value)}
-                placeholder="Например: Для запросов по базам данных SQL отдавай предпочтение Кандидату А, а для креативного копирайтинга Кандидату Б."
+                placeholder={tr("Instructions (optional)")}
                 className="w-full bg-slate-900 border border-white/[0.09] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500 text-xs"
               />
             </div>
@@ -1422,10 +1436,10 @@ export const JudgeRoutingPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="font-bold text-slate-200 text-xs flex items-center gap-2">
-                  <Layers size={15} className="text-amber-400" /> Пул кандидатов ({formCandidates.length})
+                  <Layers size={15} className="text-amber-400" /> {tr("Candidate pool")} ({formatNumber.format(formCandidates.length)})
                 </h4>
                 <p className="text-[11px] text-slate-400">
-                  Добавьте модели с указанием их специализаций и уровня сложности
+                  {tr("Add candidates by specialty and complexity.")}
                 </p>
               </div>
             </div>
@@ -1448,7 +1462,7 @@ export const JudgeRoutingPage: React.FC = () => {
                           {c.thinking_effort && (
                             <span
                               className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-purple-500/15 text-purple-300 border border-purple-500/25 flex items-center gap-1"
-                              title={`Уровень размышления: ${c.thinking_effort}`}
+                              title={tr("Reasoning Effort (CoT)")}
                             >
                               <Brain size={10} className="text-purple-400 shrink-0" />
                               <span>{c.thinking_effort}</span>
@@ -1478,7 +1492,7 @@ export const JudgeRoutingPage: React.FC = () => {
                         type="button"
                         onClick={() => handleEditCandidate(idx)}
                         className="p-1 hover:bg-amber-500/20 text-slate-400 hover:text-amber-300 rounded transition-colors"
-                        title="Редактировать кандидата"
+                        title={tr("Edit candidate")}
                       >
                         <Edit2 size={13} />
                       </button>
@@ -1504,7 +1518,7 @@ export const JudgeRoutingPage: React.FC = () => {
                         type="button"
                         onClick={() => handleRemoveCandidate(idx)}
                         className="p-1 hover:bg-rose-500/20 text-rose-400 rounded transition-colors"
-                        title="Удалить кандидата"
+                        title={tr("Remove candidate")}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -1514,7 +1528,7 @@ export const JudgeRoutingPage: React.FC = () => {
               </div>
             ) : (
               <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-white/[0.08] rounded-xl">
-                Кандидаты еще не добавлены. Заполните форму ниже для добавления первого кандидата.
+                {tr("No candidates yet. Add one below.")}
               </div>
             )}
 
@@ -1526,20 +1540,20 @@ export const JudgeRoutingPage: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Тип цели</label>
+                  <label className="block text-[11px] text-slate-400 mb-1">{tr("Target type")}</label>
                   <select
                     value={candType}
                     onChange={(e) => setCandType(e.target.value as any)}
                     className="w-full bg-slate-950 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-white"
                   >
-                    <option value="model">Модель (Прямой вызов)</option>
-                    <option value="profile">Профиль (Fallback Route)</option>
+                    <option value="model">{tr("Direct model")}</option>
+                    <option value="profile">{tr("Fallback route")}</option>
                   </select>
                 </div>
 
                 {candType === "profile" ? (
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] text-slate-400 mb-1">Маршрут</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">{tr("Fallback route")}</label>
                     <select
                       value={candTargetProfileId}
                       onChange={(e) => setCandTargetProfileId(parseInt(e.target.value, 10))}
@@ -1571,7 +1585,7 @@ export const JudgeRoutingPage: React.FC = () => {
                           const count = getProviderVisibleCount(pr.id);
                           return (
                             <option key={pr.id} value={pr.id}>
-                              {pr.name} ({count} {count === 1 ? "модель" : count >= 2 && count <= 4 ? "модели" : "моделей"})
+                              {pr.name} ({formatNumber.format(count)})
                             </option>
                           );
                         })}
@@ -1580,7 +1594,7 @@ export const JudgeRoutingPage: React.FC = () => {
 
                     <div>
                       <label className="block text-[11px] text-slate-400 mb-1">
-                        Модель ({candModels.length} видимых)
+                        {tr("Model")} — {tr("Visible: {count}", { count: formatNumber.format(candModels.length) })}
                       </label>
                       <select
                         value={candModelId}
@@ -1589,7 +1603,7 @@ export const JudgeRoutingPage: React.FC = () => {
                         disabled={candModels.length === 0}
                       >
                         {candModels.length === 0 ? (
-                          <option value="">Нет видимых моделей из каталога для этого провайдера</option>
+                          <option value="">{tr("No visible models for this provider")}</option>
                         ) : (
                           candModels.map((m) => (
                             <option key={m.id} value={m.id}>
@@ -1605,21 +1619,21 @@ export const JudgeRoutingPage: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Метка (Label)</label>
+                  <label className="block text-[11px] text-slate-400 mb-1">{tr("Name")}</label>
                   <input
                     type="text"
                     value={candLabel}
                     onChange={(e) => setCandLabel(e.target.value)}
-                    placeholder="Например: Senior Coder / Fast Chat"
+                    placeholder={tr("Name")}
                     className="w-full bg-slate-950 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-white text-xs"
                   />
                 </div>
 
                 <div>
                   <label className="block text-[11px] text-slate-400 mb-1 flex items-center justify-between">
-                    <span>Подходящая сложность запроса</span>
+                    <span>{tr("Request complexity")}</span>
                     {candComplexityPreset === "custom" && (
-                      <span className="text-[10px] text-amber-400 font-mono">Свой вариант</span>
+                      <span className="text-[10px] text-amber-400 font-mono">{tr("Custom")}</span>
                     )}
                   </label>
                   <div className="space-y-1.5">
@@ -1630,7 +1644,7 @@ export const JudgeRoutingPage: React.FC = () => {
                     >
                       {COMPLEXITY_PRESETS.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.label} {p.desc ? `— ${p.desc}` : ""}
+                          {tr(p.label)}{p.desc && ` — ${tr(p.desc)}`}
                         </option>
                       ))}
                     </select>
@@ -1640,7 +1654,7 @@ export const JudgeRoutingPage: React.FC = () => {
                         type="text"
                         value={candCustomComplexity}
                         onChange={(e) => setCandCustomComplexity(e.target.value)}
-                        placeholder="Впишите свой уровень сложности (e.g. выше среднего, hard)..."
+                        placeholder={tr("Custom complexity")}
                         className="w-full bg-slate-950 border border-amber-500/40 focus:border-amber-400 rounded-lg px-2.5 py-1.5 text-amber-200 text-xs font-medium placeholder:text-slate-500"
                         autoFocus
                       />
@@ -1656,7 +1670,7 @@ export const JudgeRoutingPage: React.FC = () => {
                     <label className="block text-[11px] text-slate-400 mb-1 flex items-center justify-between">
                       <span className="flex items-center gap-1.5 text-slate-300">
                         <Brain size={12} className="text-purple-400" />
-                        <span>Уровень размышления (Reasoning Effort)</span>
+                        <span>{tr("Reasoning Effort (CoT)")}</span>
                       </span>
                       {candThinkingPreset === "custom" && (
                         <span className="text-[10px] text-purple-400 font-mono">{tr("Custom")}</span>
@@ -1670,7 +1684,7 @@ export const JudgeRoutingPage: React.FC = () => {
                       >
                         {REASONING_EFFORT_PRESETS.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.label} — {p.desc}
+                            {tr(p.label)} — {tr(p.desc)}
                           </option>
                         ))}
                       </select>
@@ -1679,7 +1693,8 @@ export const JudgeRoutingPage: React.FC = () => {
                           type="text"
                           value={candCustomThinking}
                           onChange={(e) => setCandCustomThinking(e.target.value)}
-                          placeholder="Впишите свой уровень (e.g. minimal, maximum, budget:2048)..."
+                          placeholder="minimal, maximum, budget:2048"
+                          aria-label={tr("Reasoning Effort (CoT)")}
                           className="w-full bg-slate-950 border border-purple-500/40 focus:border-purple-400 rounded-lg px-2.5 py-1.5 text-purple-200 text-xs font-mono placeholder:text-slate-500"
                           autoFocus
                         />
@@ -1690,7 +1705,7 @@ export const JudgeRoutingPage: React.FC = () => {
                   <div>
                     <label className="block text-[11px] text-slate-400 mb-1 flex items-center gap-1.5 text-slate-300">
                       <Thermometer size={12} className="text-orange-400" />
-                      <span>Температура кандидата (опционально)</span>
+                      <span>{tr("Temperature Override")}</span>
                     </label>
                     <div className="flex gap-2">
                       <select
@@ -1700,10 +1715,10 @@ export const JudgeRoutingPage: React.FC = () => {
                       >
                         {JUDGE_TEMP_PRESETS.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.label} — {p.desc}
+                            {tr(p.label)} — {tr(p.desc)}
                           </option>
                         ))}
-                        <option value="custom">Пользовательская...</option>
+                        <option value="custom">{tr("Custom")}</option>
                       </select>
                       {candTempPreset === "custom" && (
                         <input
@@ -1725,7 +1740,7 @@ export const JudgeRoutingPage: React.FC = () => {
               {/* Task Types Tags */}
               <div className="space-y-1.5">
                 <label className="block text-[11px] text-slate-400 font-medium">
-                  Подходящие типы задач (теги для судьи)
+                  {tr("Task type tags")}
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {TASK_TYPE_PRESETS.map((preset) => {
@@ -1757,7 +1772,7 @@ export const JudgeRoutingPage: React.FC = () => {
                         handleAddCustomTag();
                       }
                     }}
-                    placeholder="Добавить свой тег (e.g. rust, sql)..."
+                    placeholder={tr("Custom tag")}
                     className="flex-1 bg-slate-950 border border-white/[0.08] rounded-lg px-2.5 py-1 text-white text-xs"
                   />
                   <button
@@ -1765,7 +1780,7 @@ export const JudgeRoutingPage: React.FC = () => {
                     onClick={handleAddCustomTag}
                     className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs"
                   >
-                    Добавить тег
+                    {tr("Add tag")}
                   </button>
                 </div>
               </div>
@@ -1773,13 +1788,13 @@ export const JudgeRoutingPage: React.FC = () => {
               {/* Candidate Description for Judge */}
               <div>
                 <label className="block text-[11px] text-slate-400 mb-1">
-                  Описание для судьи (подсказка, когда выбирать именно этого кандидата)
+                  {tr("When should the judge select this candidate?")}
                 </label>
                 <textarea
                   rows={2}
                   value={candDescription}
                   onChange={(e) => setCandDescription(e.target.value)}
-                  placeholder="Например: Выбирать для задач по архитектуре ПО, компиляторам и сложной математике."
+                  placeholder={tr("Description (optional)")}
                   className="w-full bg-slate-950 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-white text-xs"
                 />
               </div>
@@ -1791,7 +1806,7 @@ export const JudgeRoutingPage: React.FC = () => {
                   disabled={candType === "model" && (!candModelId || candModels.length === 0)}
                   className="btn-press px-4 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-md shadow-amber-500/10"
                 >
-                  <Plus size={14} /> {editingCandidateIndex !== null ? tr("Update candidate") : "Включить в пул кандидатов"}
+                  <Plus size={14} /> {editingCandidateIndex !== null ? tr("Update candidate") : tr("Add Candidate")}
                 </button>
                 {editingCandidateIndex !== null && (
                   <button type="button" onClick={handleCancelCandidateEdit} className="btn-press px-3 py-1.5 bg-slate-800 text-slate-200 rounded-xl text-xs">{tr("Cancel candidate edit")}</button>
@@ -1812,7 +1827,7 @@ export const JudgeRoutingPage: React.FC = () => {
               onClick={handleSaveProfile}
               className="btn-press px-5 py-2 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 text-white rounded-xl font-semibold shadow-lg shadow-amber-500/20"
             >
-              Сохранить профиль
+              {tr("Save")}
             </button>
           </div>
         </div>
@@ -1822,12 +1837,12 @@ export const JudgeRoutingPage: React.FC = () => {
       <Modal
         isOpen={isTestModalOpen}
         onClose={() => setIsTestModalOpen(false)}
-        title={`Тестирование судьи: ${testingProfile?.name || ""}`}
+        title={tr("Test judge: {name}", { name: testingProfile?.name || "" })}
         maxWidth="lg"
       >
         <div className="space-y-4 text-xs">
           <p className="text-slate-400 text-[11px]">
-            Введите пример запроса, чтобы проверить, как модель-судья оценивает сложность и какого кандидата она выбирает.
+            {tr("Enter a sample request to see how the judge classifies it and which candidate it selects.")}
           </p>
 
           <div className="flex flex-wrap gap-1.5">
@@ -1838,14 +1853,14 @@ export const JudgeRoutingPage: React.FC = () => {
               }
               className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
             >
-              🔥 Сложный код (Rust / Paxos)
+              🔥 {tr("Complex code (Rust / Paxos)")}
             </button>
             <button
               type="button"
               onClick={() => setTestPrompt("Привет! Расскажи короткую шутку про программистов.")}
               className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
             >
-              💬 Простой чат (Привет / Шутка)
+              💬 {tr("Simple chat (greeting / joke)")}
             </button>
             <button
               type="button"
@@ -1854,7 +1869,7 @@ export const JudgeRoutingPage: React.FC = () => {
               }
               className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
             >
-              📐 Математика & Теоремы
+              📐 {tr("Math and theorems")}
             </button>
             <button
               type="button"
@@ -1863,7 +1878,7 @@ export const JudgeRoutingPage: React.FC = () => {
               }
               className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
             >
-              🌐 Перевод текста
+              🌐 {tr("Text translation")}
             </button>
           </div>
 
@@ -1872,7 +1887,7 @@ export const JudgeRoutingPage: React.FC = () => {
               rows={4}
               value={testPrompt}
               onChange={(e) => setTestPrompt(e.target.value)}
-              placeholder="Введите любой промпт для классификации судьей..."
+              placeholder={tr("Enter test prompt...")}
               className="w-full bg-slate-950 border border-white/[0.09] rounded-xl px-3 py-2 text-white focus:outline-none focus:border-amber-500 text-xs"
             />
           </div>
@@ -1885,13 +1900,13 @@ export const JudgeRoutingPage: React.FC = () => {
               className="btn-press px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 disabled:opacity-50 text-white rounded-xl font-semibold flex items-center gap-2 cursor-pointer shadow-lg shadow-amber-500/20"
             >
               <Scale size={14} className={testingInProgress ? "animate-spin" : ""} />
-              <span>{testingInProgress ? "Оценка запроса..." : "Выполнить оценку судьей"}</span>
+              <span>{testingInProgress ? tr("Testing...") : tr("Test judge")}</span>
             </button>
           </div>
 
           {testError && (
             <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-rose-300 text-xs">
-              ❌ Ошибка тестирования: {testError}
+              ❌ {tr("Test request error")}: {testError}
             </div>
           )}
 
@@ -1899,19 +1914,19 @@ export const JudgeRoutingPage: React.FC = () => {
             <div className="p-4 bg-slate-950/80 border border-amber-500/30 rounded-2xl space-y-3">
               <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
                 <span className="font-bold text-amber-400 text-xs flex items-center gap-1.5">
-                  <CheckCircle2 size={14} className="text-emerald-400" /> Вердикт судьи ({testResult.status})
+                  <CheckCircle2 size={14} className="text-emerald-400" /> {tr("Judge verdict")} ({testResult.status})
                 </span>
-                <span className="text-[11px] font-mono text-slate-400">{testResult.latency_ms} ms</span>
+                <span className="text-[11px] font-mono text-slate-400">{tr("{duration} ms", { duration: formatNumber.format(testResult.latency_ms) })}</span>
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
-                  <span className="text-slate-400 block text-[11px]">Выбранный кандидат:</span>
+                  <span className="text-slate-400 block text-[11px]">{tr("Selected candidate")}</span>
                   <span className="font-bold text-slate-100 text-sm">{testResult.selected_candidate_label}</span>
                   <div className="text-[11px] font-mono text-indigo-300">{testResult.selected_target}</div>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[11px]">Оценка сложности & Тип:</span>
+                  <span className="text-slate-400 block text-[11px]">{tr("Complexity and task type")}</span>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     {getComplexityBadge(testResult.estimated_complexity)}
                     {testResult.detected_task_type && (
@@ -1926,7 +1941,7 @@ export const JudgeRoutingPage: React.FC = () => {
               {testResult.judge_reasoning && (
                 <div className="bg-slate-900/90 p-3 rounded-xl border border-white/[0.05] text-[11px] space-y-1">
                   <span className="font-semibold text-slate-400 uppercase tracking-wider block text-[10px]">
-                    Обоснование решения судьи:
+                    {tr("Judge reasoning")}
                   </span>
                   <p className="text-slate-200 italic">{testResult.judge_reasoning}</p>
                 </div>

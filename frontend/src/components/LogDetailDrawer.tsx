@@ -1,5 +1,8 @@
 import { useI18n } from "../i18n";
-import React, { useState, useEffect } from "react";
+import { copyText } from "../utils/clipboard";
+import { replayLog } from "../utils/requestLogTelemetry";
+import { containDialogFocus } from "./Modal";
+import React, { useState, useLayoutEffect, useRef } from "react";
 import {
   X,
   Copy,
@@ -70,7 +73,9 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
   onClose,
   onReplayInPlayground,
 }) => {
-  const { tr } = useI18n();
+  const { t, tr } = useI18n();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [activeTab, setActiveTab] = useState<"overview" | "messages" | "waterfall" | "json">("overview");
   const [copiedId, setCopiedId] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
@@ -81,50 +86,40 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
   const [copiedDeliberation, setCopiedDeliberation] = useState(false);
   const [expandedCandidates, setExpandedCandidates] = useState<Record<number, boolean>>({});
 
-  // Close on Escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!log || !dialog) return;
+    const trigger = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [log]);
 
   if (!log) return null;
   const telemetry = getRequestLogTelemetry(log);
   const compression = telemetry.compression;
   const lastDispatch = telemetry.dispatches.at(-1);
+  const replay = replayLog(log);
+  const canCopyCurl = replay?.mode !== "audio" && !!replay?.prompt.trim();
 
-  const handleCopyId = () => {
-    navigator.clipboard.writeText(log.request_id);
-    setCopiedId(true);
-    setTimeout(() => setCopiedId(false), 2000);
-  };
-
-  const handleCopyJson = () => {
-    navigator.clipboard.writeText(JSON.stringify(log, null, 2));
-    setCopiedJson(true);
-    setTimeout(() => setCopiedJson(false), 2000);
+  const copy = async (text: string, markCopied: (copied: boolean) => void) => {
+    const ok = await copyText(text);
+    setCopyFailed(!ok);
+    markCopied(ok);
+    if (ok) setTimeout(() => markCopied(false), 2000);
   };
 
   const handleCopyCurl = () => {
-    const host = window.location.origin;
-    let bodyObj: any = {
-      model: log.requested_model,
-      messages: [{ role: "user", content: log.prompt_content || "Hello!" }],
-      stream: !!log.metadata_json?.stream,
-    };
-    if (log.metadata_json?.temperature !== undefined) {
-      bodyObj.temperature = log.metadata_json.temperature;
-    }
-    const curl = `curl -X POST "${host}/v1/chat/completions" \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer YOUR_ROUTER_API_KEY" \\
-  -d '${JSON.stringify(bodyObj, null, 2)}'`;
-
-    navigator.clipboard.writeText(curl);
-    setCopiedCurl(true);
-    setTimeout(() => setCopiedCurl(false), 2000);
+    if (!replay || !canCopyCurl) return;
+    const speech = replay.mode === "tts";
+    const url = `${window.location.origin}/v1/${speech ? "audio/speech" : "chat/completions"}`;
+    const body = speech
+      ? { model: replay.model, input: replay.prompt, response_format: replay.format }
+      : { model: replay.model, messages: [{ role: "user", content: replay.prompt }], stream: !!log.metadata_json?.stream, temperature: log.metadata_json?.temperature };
+    const data = JSON.stringify(body, null, 2).replace(/'/g, "'\"'\"'");
+    void copy(`curl -X POST "${url}" -H 'Content-Type: application/json' -H 'Authorization: Bearer YOUR_ROUTER_KEY' --data-raw '${data}'`, setCopiedCurl);
   };
 
   // Helper for status code colors
@@ -148,12 +143,11 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden flex justify-end animate-in fade-in duration-200">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-      />
+    <dialog ref={dialogRef} aria-label={t.common.details} onKeyDown={containDialogFocus}
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-transparent text-slate-200 overflow-hidden backdrop:bg-black/60">
+      <div className="flex h-full justify-end" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
 
       {/* Slide-over Drawer Panel */}
       <div className="relative w-full max-w-3xl bg-slate-900 border-l border-slate-800 shadow-2xl z-50 flex flex-col h-full text-slate-200">
@@ -175,7 +169,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                 {log.request_id}
               </span>
               <button
-                onClick={handleCopyId}
+                onClick={() => copy(log.request_id, setCopiedId)}
                 className="text-slate-400 hover:text-slate-200 p-1 rounded hover:bg-slate-800 transition-colors"
                 title="Copy Request ID"
               >
@@ -479,15 +473,11 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                         <span>User Prompt</span>
                       </div>
                       <button
-                        onClick={() => {
-                          navigator.clipboard.writeText(log.prompt_content || "");
-                          setCopiedPrompt(true);
-                          setTimeout(() => setCopiedPrompt(false), 2000);
-                        }}
+                        onClick={() => copy(log.prompt_content || "", setCopiedPrompt)}
                         className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded hover:bg-slate-800 transition-colors cursor-pointer"
                       >
                         {copiedPrompt ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                        <span>{copiedPrompt ? "Copied" : tr("Copy")}</span>
+                        <span>{copiedPrompt ? t.common.copied : t.common.copy}</span>
                       </button>
                     </div>
                     <div className="p-3 text-xs font-mono whitespace-pre-wrap break-words text-slate-200 max-h-72 overflow-y-auto select-text">
@@ -550,16 +540,12 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                                 {p.content && (
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      navigator.clipboard.writeText(p.content || "");
-                                      setCopiedCandidateIdx(idx);
-                                      setTimeout(() => setCopiedCandidateIdx(null), 2000);
-                                    }}
+                                    onClick={() => copy(p.content || "", copied => setCopiedCandidateIdx(copied ? idx : null))}
                                     className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded hover:bg-slate-800 transition-colors cursor-pointer"
                                     title="Copy candidate draft"
                                   >
                                     {copiedCandidateIdx === idx ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                                    <span>{copiedCandidateIdx === idx ? "Copied" : tr("Copy")}</span>
+                                    <span>{copiedCandidateIdx === idx ? t.common.copied : t.common.copy}</span>
                                   </button>
                                 )}
                                 <button
@@ -604,15 +590,11 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                           </div>
                           <button
                             type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(deliberation || judge?.reasoning || "");
-                              setCopiedDeliberation(true);
-                              setTimeout(() => setCopiedDeliberation(false), 2000);
-                            }}
+                            onClick={() => copy(deliberation || judge?.reasoning || "", setCopiedDeliberation)}
                             className="flex items-center gap-1 text-[11px] text-purple-300 hover:text-white px-2 py-0.5 rounded hover:bg-purple-900/40 transition-colors cursor-pointer"
                           >
                             {copiedDeliberation ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                            <span>{copiedDeliberation ? "Copied" : tr("Copy")}</span>
+                            <span>{copiedDeliberation ? t.common.copied : t.common.copy}</span>
                           </button>
                         </div>
                         <div className="p-3 font-mono whitespace-pre-wrap break-words text-purple-200 text-xs max-h-64 overflow-y-auto leading-relaxed select-text">
@@ -636,15 +618,11 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                         </span>
                       </div>
                       <button
-                        onClick={() => {
-                          navigator.clipboard.writeText(log.response_content || "");
-                          setCopiedResponse(true);
-                          setTimeout(() => setCopiedResponse(false), 2000);
-                        }}
+                        onClick={() => copy(log.response_content || "", setCopiedResponse)}
                         className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded hover:bg-slate-800 transition-colors cursor-pointer"
                       >
                         {copiedResponse ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                        <span>{copiedResponse ? "Copied" : tr("Copy")}</span>
+                        <span>{copiedResponse ? t.common.copied : t.common.copy}</span>
                       </button>
                     </div>
                     <div className="p-3 text-xs font-mono whitespace-pre-wrap break-words text-slate-200 max-h-72 overflow-y-auto select-text">
@@ -672,7 +650,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
               <div className="flex items-center justify-between">
                 <span className="text-xs text-slate-400 font-semibold">Complete Log Record JSON:</span>
                 <button
-                  onClick={handleCopyJson}
+                  onClick={() => copy(JSON.stringify(log, null, 2), setCopiedJson)}
                   className="flex items-center gap-1 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg border border-slate-700 transition-colors"
                 >
                   {copiedJson ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
@@ -686,43 +664,38 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
           )}
         </div>
 
+        {copyFailed && <p role="alert" className="px-4 py-2 text-xs text-rose-300">{tr("Could not copy to clipboard.")}</p>}
         {/* Footer Actions */}
         <div className="p-3.5 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
             <button
               onClick={handleCopyCurl}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white rounded-lg border border-slate-800 text-xs font-medium transition-colors"
-              title="Generate and copy curl command to replay request in terminal"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-slate-300 hover:text-white rounded-lg border border-slate-800 text-xs font-medium transition-colors"
+              disabled={!canCopyCurl}
+              title={!canCopyCurl ? tr("This request cannot be copied as cURL from the saved log.") : undefined}
             >
               {copiedCurl ? <Check size={13} className="text-emerald-400" /> : <Terminal size={13} />}
-              <span>{copiedCurl ? "cURL copied!" : "Copy cURL"}</span>
+              <span>{copiedCurl ? t.common.copied : `${t.common.copy} cURL`}</span>
             </button>
 
             <button
-              onClick={handleCopyJson}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white rounded-lg border border-slate-800 text-xs font-medium transition-colors"
+              onClick={() => copy(JSON.stringify(log, null, 2), setCopiedJson)}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-slate-300 hover:text-white rounded-lg border border-slate-800 text-xs font-medium transition-colors"
             >
               <FileCode size={13} />
               <span>JSON</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                if (onReplayInPlayground) {
-                  onReplayInPlayground(log);
-                } else {
-                  // Fallback redirect with query params
-                  window.location.href = `/playground?model=${encodeURIComponent(log.requested_model)}`;
-                }
-              }}
+          <div className="flex items-center gap-2 flex-wrap">
+            {replay && onReplayInPlayground && <button
+              onClick={() => onReplayInPlayground(log)}
               className="flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors"
-              title="Open prompt and model in Playground for interactive testing"
+              title={tr("Open in Playground")}
             >
               <Play size={13} />
-              <span>Replay in Playground</span>
-            </button>
+              <span>{tr("Open in Playground")}</span>
+            </button>}
 
             <button
               onClick={onClose}
@@ -733,6 +706,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </dialog>
   );
 };

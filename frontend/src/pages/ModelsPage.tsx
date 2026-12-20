@@ -31,7 +31,9 @@ import { DiscoveredModel, Provider } from "../types";
 import { Modal } from "../components/Modal";
 import { LoadError } from "../components/LoadError";
 import { ModelIntelligenceBadge } from "../components/ModelIntelligenceBadge";
+import { isTtsModel } from "../utils/models";
 import { useI18n } from "../i18n";
+import { copyText } from "../utils/clipboard";
 
 export const CONTEXT_PRESETS = [
   { label: "4K", value: 4096 },
@@ -72,10 +74,10 @@ interface ProviderGroup {
 
 export const ModelsPage: React.FC = () => {
   const { t, language, tr } = useI18n();
-  const audioLabel = language === "ru" ? "Аудио (STT)" : "Audio (STT)";
-  const audioHelp = language === "ru"
-    ? "Распознавание речи из файла через /v1/audio/transcriptions. Groq: whisper-large-v3 и whisper-large-v3-turbo. Не используется для чата."
-    : "Transcribe an audio file via /v1/audio/transcriptions. Groq: whisper-large-v3 and whisper-large-v3-turbo. Not a chat model.";
+  const audioLabel = tr("Audio (STT)");
+  const audioHelp = tr("Upload an audio file to transcribe speech. Direct audio models only; no routing profiles.");
+  const ttsLabel = tr("Speech (TTS)");
+  const ttsHelp = tr("Generate speech from text. Direct TTS models only; no routing profiles.");
   const [models, setModels] = useState<DiscoveredModel[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
@@ -146,7 +148,7 @@ export const ModelsPage: React.FC = () => {
   const [savingTemp, setSavingTemp] = useState(false);
 
   // Model Type (Engine) state
-  const [modelTypeFilter, setModelTypeFilter] = useState<"all" | "openai" | "jev" | "audio">("all");
+  const [modelTypeFilter, setModelTypeFilter] = useState<"all" | "openai" | "jev" | "audio" | "tts">("all");
   const [modelTypeModalModel, setModelTypeModalModel] = useState<DiscoveredModel | null>(null);
   const [isBatchModelTypeModalOpen, setIsBatchModelTypeModalOpen] = useState(false);
   const [selectedModelType, setSelectedModelType] = useState<string>("openai");
@@ -438,9 +440,13 @@ export const ModelsPage: React.FC = () => {
     });
   };
 
-  const handleCopySlug = (slug: string, e?: React.MouseEvent) => {
+  const handleCopySlug = async (slug: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    navigator.clipboard.writeText(slug);
+    if (!await copyText(slug)) {
+      setCopiedSlug(null);
+      setStatusMessage({ text: tr("Could not copy to clipboard."), ok: false });
+      return;
+    }
     setCopiedSlug(slug);
     setTimeout(() => setCopiedSlug(null), 2000);
   };
@@ -851,7 +857,7 @@ export const ModelsPage: React.FC = () => {
 
   const openModelTypeModal = (model: DiscoveredModel) => {
     setModelTypeModalModel(model);
-    setSelectedModelType(model.model_type || "openai");
+    setSelectedModelType(isTtsModel(model) ? "tts" : model.model_type || "openai");
   };
 
   const handleSaveModelType = async () => {
@@ -873,7 +879,7 @@ export const ModelsPage: React.FC = () => {
         )
       );
       setStatusMessage({
-        text: `Model ${modelTypeModalModel.canonical_slug} set to ${selectedModelType === "audio" ? audioLabel : selectedModelType === "jev" ? "Jev (System One)" : "OpenAI Compatible"}.`,
+        text: tr("Model {model} set to {type}.", { model: modelTypeModalModel.canonical_slug, type: selectedModelType === "tts" ? ttsLabel : selectedModelType === "audio" ? audioLabel : selectedModelType === "jev" ? "Jev (System One)" : "OpenAI Compatible" }),
         ok: true,
       });
       setModelTypeModalModel(null);
@@ -915,7 +921,7 @@ export const ModelsPage: React.FC = () => {
         )
       );
       setStatusMessage({
-        text: `Set ${selectedModelIds.size} models to ${batchSelectedModelType === "audio" ? audioLabel : batchSelectedModelType === "jev" ? "Jev (System One)" : "OpenAI Compatible"}.`,
+        text: tr("Set {count} models to {type}.", { count: selectedModelIds.size, type: batchSelectedModelType === "tts" ? ttsLabel : batchSelectedModelType === "audio" ? audioLabel : batchSelectedModelType === "jev" ? "Jev (System One)" : "OpenAI Compatible" }),
         ok: true,
       });
       setIsBatchModelTypeModalOpen(false);
@@ -1111,7 +1117,7 @@ export const ModelsPage: React.FC = () => {
       if (visibilityFilter === "hidden" && !isHidden) return;
 
       // Model type filter check
-      const mType = m.model_type || "openai";
+      const mType = isTtsModel(m) ? "tts" : m.model_type || "openai";
       if (modelTypeFilter !== "all" && mType !== modelTypeFilter) return;
 
       // Search filter check
@@ -1308,7 +1314,7 @@ export const ModelsPage: React.FC = () => {
             <Boxes size={22} className="text-indigo-400" />
             <span>{t.models.title}</span>
             <span className="text-xs font-mono font-normal bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 px-2.5 py-0.5 rounded-full shadow-xs">
-              {totalUniqueModels} models
+              {tr("Models")}: {totalUniqueModels.toLocaleString(language)}
             </span>
             {totalRatedModels > 0 && (
               <span className="text-xs font-mono font-normal bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full flex items-center gap-1 shadow-xs" title="Models with Artificial Analysis benchmark scores">
@@ -1319,7 +1325,7 @@ export const ModelsPage: React.FC = () => {
             {hiddenCount > 0 && (
               <span className="text-xs font-mono font-normal bg-slate-800/80 text-slate-400 border border-white/[0.06] px-2.5 py-0.5 rounded-full flex items-center gap-1">
                 <EyeOff size={12} />
-                {hiddenCount} {t.models.showHidden.toLowerCase()}
+                {tr("Hidden")}: {hiddenCount.toLocaleString(language)}
               </span>
             )}
           </h2>
@@ -1335,14 +1341,14 @@ export const ModelsPage: React.FC = () => {
             title="Sync intelligence benchmark ratings from artificialanalysis.ai"
           >
             <Brain size={14} className={syncingRatings ? "animate-pulse text-indigo-400" : "text-indigo-400"} />
-            <span>{syncingRatings ? "Syncing..." : "Sync Ratings"}</span>
+            <span>{syncingRatings ? t.common.loading : tr("Sync ratings")}</span>
           </button>
           <button
             onClick={() => setIsManualModalOpen(true)}
             className="btn-press flex items-center gap-1.5 px-3 py-2 bg-slate-900/80 hover:bg-slate-800 text-slate-200 text-xs font-semibold rounded-xl border border-white/[0.08] shadow-sm transition-all cursor-pointer"
           >
             <Plus size={14} />
-            <span>Add Manually</span>
+            <span>{tr("Add Model Manually")}</span>
           </button>
           <button
             onClick={handleFetchAll}
@@ -1549,7 +1555,7 @@ export const ModelsPage: React.FC = () => {
                                 ? "bg-violet-950/80 border-violet-500/60 text-violet-200 hover:bg-violet-900 shadow-xs"
                                 : "bg-slate-800/80 border-slate-700/60 text-slate-400 hover:bg-slate-700 hover:text-slate-200"
                             }`}
-                            title={`Model Mode: ${m.model_type === "audio" ? audioLabel : m.model_type === "jev" ? "Jev (System One Decision Model)" : "OpenAI Compatible"}. Click to change.`}
+                            title={`Model Mode: ${isTtsModel(m) ? ttsLabel : m.model_type === "audio" ? audioLabel : m.model_type === "jev" ? "Jev (System One Decision Model)" : "OpenAI Compatible"}. Click to change.`}
                           >
                             {m.model_type === "jev" ? (
                               <>
@@ -1559,7 +1565,7 @@ export const ModelsPage: React.FC = () => {
                             ) : (
                               <>
                                 <Cpu size={10} className="text-slate-400" />
-                                <span>{m.model_type === "audio" ? audioLabel : "OpenAI"}</span>
+                                <span>{isTtsModel(m) ? ttsLabel : m.model_type === "audio" ? audioLabel : "OpenAI"}</span>
                               </>
                             )}
                           </button>
@@ -1795,7 +1801,7 @@ export const ModelsPage: React.FC = () => {
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                Hidden ({hiddenCount})
+                {tr("Hidden")} ({hiddenCount.toLocaleString(language)})
               </button>
             </div>
 
@@ -1814,16 +1820,16 @@ export const ModelsPage: React.FC = () => {
             <button
               onClick={() => handleSetAllVisibility(false)}
               className="btn-press px-3 py-1.5 bg-slate-950/80 hover:bg-amber-950/40 border border-amber-800/60 rounded-xl text-amber-300 text-xs transition-colors cursor-pointer"
-              title="Hide ALL models from API (to keep only needed ones)"
+              title={tr("Hide all models")}
             >
-              Hide All
+              {tr("Hide all models")}
             </button>
             <button
               onClick={() => handleSetAllVisibility(true)}
               className="btn-press px-3 py-1.5 bg-slate-950/80 hover:bg-slate-800 border border-white/[0.06] rounded-xl text-slate-300 text-xs transition-colors cursor-pointer"
-              title="Make ALL models visible in API"
+              title={tr("Show all models")}
             >
-              Show All
+              {tr("Show all models")}
             </button>
 
             {/* Select All Visible models toggle */}
@@ -1877,7 +1883,7 @@ export const ModelsPage: React.FC = () => {
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="px-3 py-1.5 text-[11px] text-slate-400 font-semibold border-b border-slate-800 flex items-center justify-between">
-                      <span>Selected: {selectedModelIds.size} models</span>
+                      <span>{tr("Selected models: {count}", { count: selectedModelIds.size.toLocaleString(language) })}</span>
                       <button
                         type="button"
                         onClick={clearSelection}
@@ -2129,6 +2135,14 @@ export const ModelsPage: React.FC = () => {
                 title={audioHelp}
               >
                 {audioLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => setModelTypeFilter("tts")}
+                className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${modelTypeFilter === "tts" ? "bg-cyan-600/30 text-cyan-300" : "text-slate-400 hover:text-slate-200"}`}
+                title={ttsHelp}
+              >
+                {ttsLabel}
               </button>
             </div>
           </div>
@@ -2489,7 +2503,7 @@ export const ModelsPage: React.FC = () => {
                                         ? "bg-violet-950/80 border-violet-500/60 text-violet-200 hover:bg-violet-900 shadow-xs"
                                         : "bg-slate-800/80 border-slate-700/60 text-slate-400 hover:bg-slate-700 hover:text-slate-200"
                                     }`}
-                                    title={`Model Mode: ${m.model_type === "audio" ? audioLabel : m.model_type === "jev" ? "Jev (System One Decision Model)" : "OpenAI Compatible"}. Click to change.`}
+                                    title={`Model Mode: ${isTtsModel(m) ? ttsLabel : m.model_type === "audio" ? audioLabel : m.model_type === "jev" ? "Jev (System One Decision Model)" : "OpenAI Compatible"}. Click to change.`}
                                   >
                                     {m.model_type === "jev" ? (
                                       <>
@@ -2499,7 +2513,7 @@ export const ModelsPage: React.FC = () => {
                                     ) : (
                                       <>
                                         <Cpu size={10} className="text-slate-400" />
-                                        <span>{m.model_type === "audio" ? audioLabel : "OpenAI"}</span>
+                                        <span>{isTtsModel(m) ? ttsLabel : m.model_type === "audio" ? audioLabel : "OpenAI"}</span>
                                       </>
                                     )}
                                   </button>
@@ -2755,7 +2769,9 @@ export const ModelsPage: React.FC = () => {
               <option value="openai">OpenAI Compatible (Default - Chat, Completions, Tools)</option>
               <option value="jev">Jev (System One Decision Model - Choice, Score, Noul)</option>
               <option value="audio">{audioLabel}</option>
+                <option value="tts">{ttsLabel}</option>
             </select>
+            {manualModelType === "tts" && <p className="text-[11px] text-slate-400 mt-2">{ttsHelp}</p>}
             {manualModelType === "audio" && <p className="text-[11px] text-slate-400 mt-2">{audioHelp}</p>}
           </div>
 
@@ -3641,7 +3657,7 @@ export const ModelsPage: React.FC = () => {
                 <span>
                   Current type:{" "}
                   <span className="text-violet-400 font-mono font-semibold">
-                    {modelTypeModalModel.model_type === "audio" ? audioLabel : modelTypeModalModel.model_type === "jev" ? "Jev (System One)" : "OpenAI Compatible"}
+                    {isTtsModel(modelTypeModalModel) ? ttsLabel : modelTypeModalModel.model_type === "audio" ? audioLabel : modelTypeModalModel.model_type === "jev" ? "Jev (System One)" : "OpenAI Compatible"}
                   </span>
                 </span>
               </div>
@@ -3704,6 +3720,14 @@ export const ModelsPage: React.FC = () => {
               >
                 <span className="font-semibold text-xs">{audioLabel}</span>
                 <p className="text-[11px] text-slate-400 mt-2">{audioHelp}</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedModelType("tts")}
+                className={`w-full p-3.5 rounded-xl border text-left transition-all ${selectedModelType === "tts" ? "bg-cyan-950/50 border-cyan-500 text-cyan-100" : "bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700"}`}
+              >
+                <span className="font-semibold text-xs">{ttsLabel}</span>
+                <p className="text-[11px] text-slate-400 mt-2">{ttsHelp}</p>
               </button>
             </div>
 
@@ -3797,6 +3821,14 @@ export const ModelsPage: React.FC = () => {
             >
               <span className="font-semibold text-xs">{audioLabel}</span>
               <p className="text-[11px] text-slate-400 mt-2">{audioHelp}</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBatchSelectedModelType("tts")}
+              className={`w-full p-3.5 rounded-xl border text-left transition-all ${batchSelectedModelType === "tts" ? "bg-cyan-950/50 border-cyan-500 text-cyan-100" : "bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700"}`}
+            >
+              <span className="font-semibold text-xs">{ttsLabel}</span>
+              <p className="text-[11px] text-slate-400 mt-2">{ttsHelp}</p>
             </button>
           </div>
 

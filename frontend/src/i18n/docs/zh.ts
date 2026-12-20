@@ -1,3 +1,4 @@
+import { speechExample, transcriptionExample } from "./audio";
 import { DocContent } from "./types";
 
 export const zh: DocContent = {
@@ -73,14 +74,14 @@ export const zh: DocContent = {
       "id": "quickstart",
       "title": "快速上手指南",
       "group": "intro",
-      "description": "秒级将任何 OpenAI SDK、cURL 脚本或本地 Ollama 客户端连接至 MyAIrouter 智能网关。",
+      "description": "使用任何兼容 OpenAI 的客户端库或 cURL 连接 MyAIrouter 网关，也可通过 Ollama 客户端查看模型。",
       "subsections": [
         {
           "title": "1. cURL 命令行调用",
           "code": {
             "title": "cURL 聊天生成",
             "lang": "bash",
-            "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
+            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
           }
         },
         {
@@ -88,7 +89,7 @@ export const zh: DocContent = {
           "code": {
             "title": "Python 客户端（流式）",
             "lang": "python",
-            "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"http://localhost:8000/v1\",\n    api_key=\"sk-router-YOUR_KEY\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
+            "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"{{origin}}/v1\",\n    api_key=\"<ROUTER_API_KEY>\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
           }
         },
         {
@@ -96,7 +97,7 @@ export const zh: DocContent = {
           "code": {
             "title": "TypeScript OpenAI 客户端",
             "lang": "typescript",
-            "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"http://localhost:8000/v1\",\n  apiKey: \"sk-router-YOUR_KEY\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
+            "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"{{origin}}/v1\",\n  apiKey: \"<ROUTER_API_KEY>\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
           }
         }
       ],
@@ -158,14 +159,14 @@ export const zh: DocContent = {
       "id": "ollama",
       "title": "Ollama 协议兼容接口",
       "group": "models",
-      "description": "原生兼容 Ollama CLI 命令行工具、Continue.dev、Open WebUI 和 Obsidian Copilot，无需修改现有客户端代码。",
+      "description": "使用兼容 Ollama 的接口列出和查看模型。生成内容请使用 OpenAI 兼容 API。",
       "subsections": [
         {
           "title": "使用 Ollama CLI 访问网关",
           "code": {
             "title": "Bash／终端",
             "lang": "bash",
-            "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST=http://localhost:8000\n\n# View all registered models, route profiles, and fusion profiles\nollama list\n\n# Execute queries directly through the OpenAI-compatible gateway\nollama run gemini-2.5-flash \"Write a Fibonacci function in Go\" "
+            "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST={{origin}}\n\n# View all registered models, route profiles, and fusion profiles\nollama list"
           }
         },
         {
@@ -284,7 +285,7 @@ export const zh: DocContent = {
           "code": {
             "title": "cURL 推理请求",
             "lang": "bash",
-            "content": "# Send standard reasoning_effort to any provider\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
+            "content": "# Send standard reasoning_effort to any provider\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
           }
         },
         {
@@ -338,7 +339,7 @@ export const zh: DocContent = {
           "code": {
             "title": "直接路由请求",
             "lang": "bash",
-            "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
+            "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
           }
         }
       ],
@@ -396,7 +397,7 @@ export const zh: DocContent = {
           "code": {
             "title": "SSE 融合流",
             "lang": "bash",
-            "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
+            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
           }
         },
         {
@@ -471,7 +472,7 @@ export const zh: DocContent = {
           "code": {
             "title": "System One 决策请求",
             "lang": "bash",
-            "content": "curl http://localhost:8000/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
+            "content": "curl {{origin}}/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
           }
         },
         {
@@ -598,7 +599,7 @@ export const zh: DocContent = {
           "code": {
             "title": "通过 API 或界面添加 Ollama",
             "lang": "bash",
-            "content": "curl -X POST http://localhost:8000/api/v1/credentials \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -d '{\n    \"provider\": \"ollama\",\n    \"name\": \"Local Workstation Ollama\",\n    \"api_key\": \"keyless\",\n    \"base_url\": \"http://127.0.0.1:11434\",\n    \"is_active\": true\n  }'"
+            "content": "curl \"{{origin}}/api/admin/providers\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Replace 123 with the ID of an existing Ollama provider configured with No Auth.\ncurl -X POST \"{{origin}}/api/admin/credentials\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"provider_id\":123,\"name\":\"Local Ollama\",\"api_key\":\"\"}'"
           }
         }
       ],
@@ -621,7 +622,7 @@ export const zh: DocContent = {
           "code": {
             "title": "健康检查端点",
             "lang": "bash",
-            "content": "curl -X POST http://localhost:8000/api/v1/credentials/cred_abc123/health-check \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\"\n\n# Response:\n# {\n#   \"status\": \"healthy\",\n#   \"latency_ms\": 142.5,\n#   \"checked_at\": \"2026-09-13T14:15:00Z\"\n# }"
+            "content": "# Replace 123 with the credential ID.\ncurl -X POST \"{{origin}}/api/admin/credentials/123/test\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Example response:\n# {\"success\":true,\"latency_ms\":142.5,\"message\":\"OK\",\"models_found\":1,\"error_category\":null}"
           }
         }
       ],
@@ -718,22 +719,22 @@ export const zh: DocContent = {
       "id": "backup-restore",
       "title": "加密备份与全量灾难恢复",
       "group": "system",
-      "description": "通过密码学 PBKDF2 与 AES-GCM 算法全量导出并恢复网关配置，涵盖模型映射、路由规则、加密密钥池、代理池及客户端凭证。",
+      "description": "以加密 JSON 导出或导入提供商、上游凭据和可选的代理。",
       "subsections": [
         {
           "title": "通过 API 导出加密备份包",
           "code": {
             "title": "加密备份端点",
             "lang": "bash",
-            "content": "curl -X POST http://localhost:8000/api/v1/system/backup \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\": \"<BACKUP_PASSPHRASE>\"}' \\\n  -o router_backup_2026-09-13.enc"
+            "content": "curl --fail -X POST \"{{origin}}/api/admin/backup/export\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\":\"<PASSPHRASE_MIN_12_CHARACTERS>\"}' \\\n  -o myairouter-backup.json"
           }
         }
       ],
       "badge": "灾难恢复",
       "highlights": [
-        "高强度密钥派生：基于 PBKDF2 HMAC-SHA256 算法生成高防碰撞密码衍生密钥并结合 AES-256-GCM",
-        "全量系统快照：一键打包模型映射、上游密钥库、路由链路、融合评审团、代理列表及客户端授权",
-        "增量合并或全量覆盖：支持与目标环境现有数据并集导入，或选择彻底重置后覆盖恢复",
+        "使用 Fernet 加密，密钥由 PBKDF2-HMAC-SHA256 和随机 16 字节盐派生。",
+        "备份不包含路由配置和路由器 API 密钥。",
+        "将备份合并到目标服务器之前，先预览导入内容。",
         "无云端依赖：纯自托管离线迁移，秒级实现跨机房、跨 VPS 或 Docker 容器的高可用平滑迁移"
       ]
     },
@@ -885,6 +886,18 @@ export const zh: DocContent = {
               ],
               [
                 "POST",
+                "/v1/audio/speech",
+                "Bearer sk-router-...",
+                "以 JSON 发送 model 和 input，返回音频。"
+              ],
+              [
+                "POST",
+                "/v1/audio/transcriptions",
+                "Bearer sk-router-...",
+                "以 multipart 表单上传 model 和 file，默认返回 JSON。"
+              ],
+              [
+                "POST",
                 "/v1/systemone",
                 "Bearer sk-router-...",
                 "Jev System One 决策引擎：按离散标准评估状态（choice、score、noul）"
@@ -921,35 +934,51 @@ export const zh: DocContent = {
               ],
               [
                 "GET",
-                "/api/v1/credentials",
+                "/api/admin/credentials",
                 "管理员会话／令牌",
                 "列出加密的上游凭据及健康指标"
               ],
               [
                 "POST",
-                "/api/v1/routes",
+                "/api/admin/routes",
                 "管理员会话／令牌",
-                "创建或更新优先回退路由策略"
+                "创建 Priority Fallback 路由"
               ],
               [
                 "POST",
-                "/api/v1/fusion",
+                "/api/admin/fusion",
                 "管理员会话／令牌",
-                "创建或更新模型融合评审组配置"
+                "创建 Model Fusion 配置"
               ],
               [
                 "GET",
-                "/api/v1/system/stats",
+                "/api/admin/dashboard/detailed-stats",
                 "管理员会话／令牌",
                 "实时获取令牌用量、延迟分布和费用"
               ],
               [
                 "POST",
-                "/api/v1/system/backup",
+                "/api/admin/backup/export",
                 "管理员会话／令牌",
                 "生成以口令保护的加密 JSON 备份归档"
               ]
             ]
+          }
+        },
+        {
+          "title": "文本转语音",
+          "code": {
+            "title": "cURL",
+            "lang": "bash",
+            "content": speechExample
+          }
+        },
+        {
+          "title": "音频转录",
+          "code": {
+            "title": "cURL",
+            "lang": "bash",
+            "content": transcriptionExample
           }
         }
       ],
@@ -957,9 +986,9 @@ export const zh: DocContent = {
       "highlights": [
         "OpenAI 标准推理接口：/v1/chat/completions, /v1/models（主流客户端无缝无感替换）",
         "Jev System One 决策端点：/v1/systemone, /v1/decisions（离散评估与校准概率）",
-        "Ollama 原生协议接口：/api/tags, /api/show, /api/version, /api/chat（兼容各类本地工具）",
-        "核心配置控制面：/api/v1/credentials, /api/v1/models, /api/v1/routes, /api/v1/fusion",
-        "系统运维与探针：/health, /api/v1/system/backup, /api/v1/system/restore, /api/v1/system/stats"
+        "Ollama 原生协议接口：/api/tags, /api/show, /api/version（兼容各类本地工具）",
+        "核心配置控制面：/api/admin/credentials, /api/admin/models, /api/admin/routes, /api/admin/fusion",
+        "系统运维与探针：/api/health/ready, /api/admin/backup/export, /api/admin/backup/preview, /api/admin/backup/import, /api/admin/dashboard/detailed-stats"
       ]
     },
     {

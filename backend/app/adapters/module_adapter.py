@@ -1,4 +1,6 @@
 import json
+import hashlib
+import secrets
 from contextlib import aclosing
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
@@ -6,7 +8,7 @@ from app.adapters.base import BaseProviderAdapter, DiscoveredModelData
 from app.modules.base import ModuleExecutionContext
 from app.modules.loader import ModuleLoader
 from app.schemas.chat import ChatCompletionRequest, ChatCompletionResponse
-from app.core.errors import RouterException
+from app.core.errors import ErrorCategory, RouterException
 
 
 class CustomModuleAdapter(BaseProviderAdapter):
@@ -52,6 +54,12 @@ class CustomModuleAdapter(BaseProviderAdapter):
                     credentials["api_key"] = clean_k
             else:
                 credentials["api_key"] = clean_k
+
+        pin = credentials.get("_login_proxy_pin")
+        if pin is not None and (not isinstance(pin, str) or not pin.isascii() or len(pin) != 64 or not proxy_url or
+                not secrets.compare_digest(pin, hashlib.sha256(proxy_url.encode()).hexdigest())):
+            raise RouterException("Login proxy changed or is unavailable; authorize a new profile on the selected proxy",
+                                  ErrorCategory.INVALID_REQUEST)
 
         ctx = ModuleExecutionContext(
             credentials=credentials,

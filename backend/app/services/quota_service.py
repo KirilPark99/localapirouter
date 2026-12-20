@@ -158,13 +158,14 @@ class QuotaService:
                     await db.rollback()
                     return None, request
                 rules = [r for r, *_ in rows]
-                if getattr(request, 'is_audio_transcription', False) and any(
+                # ponytail: fail closed until provider-aware speech budgets can bound audio tokens/cost.
+                if (getattr(request, 'is_audio_transcription', False) or getattr(request, 'is_audio_speech', False)) and any(
                         r.get('tokens') is not None or r.get('usd') is not None for r in rules):
                     raise denied('Audio seconds cannot be safely metered by token/USD text quotas',
                         next((key_id for r, _, _, owner, _, key_id in rows if owner is ProviderCredential and
                               (r.get('tokens') is not None or r.get('usd') is not None)), None))
                 finite = any(r.get('tokens') is not None or r.get('usd') is not None for r in rules)
-                prices = LogService.price_snapshot(model_obj)
+                prices = {} if getattr(request, 'is_audio_speech', False) else LogService.price_snapshot(model_obj)
                 if any(r.get('usd') is not None for r in rules) and any(v is None for v in prices.values()):
                     raise denied('USD quota requires known input and output model prices (explicit zero is allowed)',
                         next((key_id for r, _, _, owner, _, key_id in rows if owner is ProviderCredential and r.get('usd') is not None), None))

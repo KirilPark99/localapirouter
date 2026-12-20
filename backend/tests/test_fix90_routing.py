@@ -146,6 +146,146 @@ async def seed():
 async def route(db,p,c,m,**kw):
     return await RoutingService.create_profile(db,RoutingProfileCreate(name='r',slug='r',retry_count=0,
         candidates=[RoutingCandidateInput(provider_id=p,credential_id=c,model_id=m)],**kw))
+sequential_modules = pytest.mark.parametrize('module_id', [
+    'codex_cli', 'agy_cli', 'grok_builder_cli', 'chatgpt_web', 'qoder',
+])
+
+
+@pytest.mark.asyncio
+@sequential_modules
+@pytest.mark.parametrize('mode', ['direct', 'pool', 'cache-optimized', 'pinned'])
+async def test_sequential_profile_chain(monkeypatch, mode, module_id):
+    pid, _, second, first, mid, _ = await seed()  # priority before database ID
+    monkeypatch.setattr(RoutingEngine, '_profile_positions', {})
+    monkeypatch.setattr(routing.random, 'shuffle', lambda pool: pool.reverse())
+
+    class LimitedAdapter(Adapter):
+        async def chat_completions(self, **kw):
+            self.calls.append(kw)
+            if self.fail:
+                self.fail = None
+                raise RouterException('limited', ErrorCategory.RATE_LIMIT, retry_after=60)
+            return response()
+
+        async def stream_chat(self, **kw):
+            await self.chat_completions(**kw)
+            yield 'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n'
+            yield 'data: [DONE]\n\n'
+
+    adapter = LimitedAdapter()
+    monkeypatch.setattr(routing, 'get_adapter', lambda _: adapter)
+    async with AsyncSessionLocal() as db:
+        provider = await db.get(Provider, pid)
+        provider.adapter_type = 'custom_module'
+        provider.configuration = {'module_id': module_id}
+        third = ProviderCredential(provider_id=pid, name='c3', priority=0, key_fingerprint='three',
+                                   encrypted_api_key=encrypt_secret('synthetic-three'), masked_key='synthetic')
+        from app.models.entities import Proxy
+        db.add(third)
+        await db.flush()
+        for cid in (first, second, third.id):
+            cred = await db.get(ProviderCredential, cid)
+            cred.proxy = Proxy(name=f'exit-{cid}', host='localhost', port=8000 + cid)
+        await db.commit()
+        model = 'synthetic/m1' if mode == 'direct' else 'route/r'
+        if mode == 'pinned':
+            # Discovery can create separate DB rows for the same upstream model.
+            copy = DiscoveredModel(provider_id=pid, credential_id=second, provider_model_id='m1',
+                                   canonical_slug='synthetic/m1', display_name='m1')
+            db.add(copy)
+            await db.flush()
+            await RoutingService.create_profile(db, RoutingProfileCreate(name='r', slug='r', retry_count=0,
+                randomize_candidates=True, candidates=[RoutingCandidateInput(provider_id=pid,
+                    model_id=copy.id if cid == second else mid, credential_id=cid)
+                    for cid in (first, second, third.id)]))
+        elif mode != 'direct':
+            await route(db, pid, None, mid, randomize_keys=True,
+                        strategy='cache-optimized' if mode == 'cache-optimized' else 'priority')
+
+        async def send(expected, *, stream=False, key=None, limited=False):
+            req = request(model, stream=stream, prompt_cache_key=key)
+            adapter.calls.clear()
+            adapter.fail = limited
+            if stream:
+                chunks = [chunk async for chunk in RoutingEngine.route_stream_chat(db, req, record_log=False)]
+                assert chunks[-1] == 'data: [DONE]\n\n'
+            else:
+                await RoutingEngine.route_chat_completions(db, req, record_log=False)
+            assert [c['configuration']['credential_id'] for c in adapter.calls] == expected
+            assert all(c['request'].prompt_cache_key == key for c in adapter.calls)
+            assert [c['proxy_url'] for c in adapter.calls] == [f'http://localhost:{8000 + cid}' for cid in expected]
+
+        await send([first])
+        await send([first], stream=True, key='chat-a')
+        await send([first, second], limited=True)
+        circuit_breaker.reset(first)
+        await send([second], key='chat-b')
+        await send([second, third.id], stream=True, limited=True)
+        circuit_breaker.reset(second)
+        await send([third.id], stream=True)
+        await send([third.id, first], limited=True)
+        circuit_breaker.reset(third.id)
+        await send([first], key='chat-a')
+        if mode == 'direct':
+            # An explicit group must neither borrow from nor redirect the automatic pool.
+            await RoutingService.create_profile(db, RoutingProfileCreate(name='r', slug='r', retry_count=0,
+                candidates=[RoutingCandidateInput(provider_id=pid, model_id=mid, credential_group='A')]))
+            model = 'route/r'
+            await send([second])
+            model = 'synthetic/m1'
+            await send([first])
+
+            # A submitted browser/CLI turn is not replayable. Only the next request moves.
+            adapter = Adapter()
+            adapter.fail = RouterException('limited', ErrorCategory.RATE_LIMIT, replay_safe=False)
+            with pytest.raises(RouterException, match='limited'):
+                await RoutingEngine.route_chat_completions(db, request(model), record_log=False)
+            assert [c['configuration']['credential_id'] for c in adapter.calls] == [first]
+            await send([second])
+            circuit_breaker.reset(first)
+            await send([second], stream=True)
+
+
+@pytest.mark.asyncio
+@sequential_modules
+@pytest.mark.parametrize('path', ['jev', 'jev-route', 'judge', 'fusion', 'fusion-stream'])
+async def test_auxiliary_paths_keep_current_profile(monkeypatch, path, module_id):
+    pid, _, second, first, mid, mid2 = await seed()
+    monkeypatch.setattr(RoutingEngine, '_profile_positions', {})
+    adapter = Adapter()
+    for module in (routing, jev, judge, fusion):
+        monkeypatch.setattr(module, 'get_adapter', lambda _: adapter)
+    async with AsyncSessionLocal() as db:
+        provider = await db.get(Provider, pid)
+        provider.adapter_type = 'custom_module'
+        provider.configuration = {'module_id': module_id}
+        await db.commit()
+        circuit_breaker.record_failure(first, ErrorCategory.RATE_LIMIT, retry_after=60)
+        await RoutingEngine.route_chat_completions(db, request('synthetic/m1'), record_log=False)
+        circuit_breaker.reset(first)
+        adapter.calls.clear()
+        if path.startswith('jev'):
+            await route(db, pid, None, mid, randomize_keys=False)
+            adapter.content = '{"answers":{"q":{"type":"noul","answer":true,"probability":1}}}'
+            req = JevRequest(model='route/r' if path == 'jev-route' else 'synthetic/m1',
+                             state='offline', questions={'q': {'type':'noul', 'instructions':'q'}})
+            await JevEngine.execute_decision(db, req, record_log=False)
+        elif path == 'judge':
+            # One candidate would skip the judge call entirely.
+            await JudgeService.create_profile(db, JudgeProfileCreate(name='j', slug='j',
+                judge_provider_id=pid, judge_model_id=mid2, candidates=[
+                    JudgeCandidateInput(provider_id=pid, model_id=model) for model in (mid, mid2)]))
+            await JudgeEngine.execute_judge(db, request('judge/j'))
+        else:
+            await ensemble(db, pid, None, None, mid, mid2)
+            if path == 'fusion':
+                await FusionEngine.execute_fusion(db, request('fusion/f'))
+            else:
+                chunks = [chunk async for chunk in FusionEngine.execute_fusion_stream(db, request('fusion/f'))]
+                assert chunks[-1] == 'data: [DONE]\n\n'
+        assert [call['configuration']['credential_id'] for call in adapter.calls] == (
+            [second] if path.startswith('jev') else [second, second])
+
 async def ensemble(db,p,c,c2,m,m2,**kw):
     return await FusionService.create_profile(db,FusionProfileCreate(name='f',slug='f',judge_provider_id=p,
         judge_model_id=m2,judge_credential_id=c2,min_successful_candidates=kw.pop("min_successful_candidates",1),
@@ -244,9 +384,9 @@ async def run_point(point):
                     await RoutingEngine.route_chat_completions(db,request('route/outer'),record_log=False)
                     assert (await db.execute(select(func.count()).select_from(RequestLog))).scalar_one()==0
                 else:
-                    assert adapter.calls[-1]['timeout']==1
+                    assert 0 < adapter.calls[-1]['timeout'] <= 1
                     chunks=[x async for x in RoutingEngine.route_stream_chat(db,request(),record_log=False)]
-                    assert adapter.calls[-1]['timeout']==1 and wire_usage(chunks)[-1]['total_tokens']==10
+                    assert 0 < adapter.calls[-1]['timeout'] <= 1 and wire_usage(chunks)[-1]['total_tokens']==10
             elif point==71:
                 await RoutingService.create_profile(db,RoutingProfileCreate(name='r',slug='r',retry_count=2,candidates=[RoutingCandidateInput(provider_id=p,credential_id=c,model_id=m)]))
                 adapter.fail=RouterException('offline retry',ErrorCategory.UPSTREAM_5XX)

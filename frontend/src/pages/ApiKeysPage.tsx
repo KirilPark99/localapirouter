@@ -6,6 +6,7 @@ import { Modal } from "../components/Modal";
 import { LoadError } from "../components/LoadError";
 import { NotesModal } from "../components/NotesModal";
 import { useI18n } from "../i18n/context";
+import { copyText } from "../utils/clipboard";
 import { quotaTranslations } from "../i18n/quotaTranslations";
 import { QuotaEditor, quotaSummary } from "../components/QuotaEditor";
 
@@ -36,6 +37,7 @@ export const ApiKeysPage: React.FC = () => {
 
   const [createdKeyData, setCreatedKeyData] = useState<RouterApiKeyCreated | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [quotaCatalog, setQuotaCatalog] = useState<{ models: string[]; profiles: string[] }>({ models: [], profiles: [] });
   const [catalogError, setCatalogError] = useState(false);
 
@@ -179,10 +181,12 @@ export const ApiKeysPage: React.FC = () => {
     }
   };
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     if (!createdKeyData) return;
-    navigator.clipboard.writeText(createdKeyData.raw_api_key);
-    setCopied(true);
+    const ok = await copyText(createdKeyData.raw_api_key);
+    setCopyFailed(!ok);
+    setCopied(ok);
+    if (!ok) return;
     setTimeout(() => setCopied(false), 2000);
   };
 
@@ -237,7 +241,7 @@ export const ApiKeysPage: React.FC = () => {
               {t.keys.createKey}
             </span>
             <button
-              onClick={() => setCreatedKeyData(null)}
+              onClick={() => { setCopyFailed(false); setCopied(false); setCreatedKeyData(null); }}
               className="btn-press text-xs text-slate-400 hover:text-slate-200 p-1 hover:bg-white/[0.06] rounded-lg transition-colors cursor-pointer"
             >
               {t.common.close}
@@ -261,6 +265,7 @@ export const ApiKeysPage: React.FC = () => {
               {copied ? t.common.copied : t.common.copy}
             </button>
           </div>
+          {copyFailed && <p role="alert" className="text-xs text-rose-300">{tr("Could not copy to clipboard.")}</p>}
         </div>
       )}
 

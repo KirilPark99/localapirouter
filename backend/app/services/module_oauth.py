@@ -7,6 +7,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 import os
 import re
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -63,6 +64,8 @@ class OAuthSession:
     server: asyncio.Server | None = field(default=None, repr=False)
     expiry_task: asyncio.Task | None = field(default=None, repr=False)
     native_task: asyncio.Task | None = field(default=None, repr=False)
+    browser: Any = field(default=None, repr=False)
+    cleanup_task: asyncio.Task | None = field(default=None, repr=False)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def public(self):
@@ -81,6 +84,11 @@ def discard(session_id: str):
     """Immediate cleanup, only while holding session.lock or when it is idle."""
     session = sessions.pop(session_id, None)
     if session:
+        if session.browser is not None:
+            session.cleanup_task = asyncio.create_task(session.browser.close())
+            _native_tasks.add(session.cleanup_task)
+            session.cleanup_task.add_done_callback(_native_tasks.discard)
+            session.browser = None
         if session.server:
             session.server.close()
         if session.expiry_task and session.expiry_task is not asyncio.current_task():
@@ -99,8 +107,9 @@ async def cancel(session_id: str):
     if session:
         async with session.lock:
             discard(session_id)
-        if session.native_task:
-            cleanup = asyncio.gather(session.native_task, return_exceptions=True)
+        tasks = [task for task in (session.native_task, session.cleanup_task) if task]
+        if tasks:
+            cleanup = asyncio.gather(*tasks, return_exceptions=True)
             try:
                 await asyncio.shield(cleanup)
             except asyncio.CancelledError:
@@ -124,14 +133,15 @@ async def start(module_id: str, owner: str, proxy_id: int | None, proxy_url: str
         return await _start(module_id, owner, proxy_id, proxy_url, cli_path)
 
 
-async def _start(module_id: str, owner: str, proxy_id: int | None, proxy_url: str | None, cli_path: str | None = None):
+async def _start(module_id: str, owner: str, proxy_id: int | None, proxy_url: str | None, cli_path: str | None = None,
+                 *, replace_existing: bool = True):
     if module_id not in CONFIG and module_id != "qoder":
         raise HTTPException(400, "Browser OAuth is not supported for this module")
     config = CONFIG.get(module_id)
     if config and (not config["client_id"] or (module_id == "agy_cli" and not config.get("client_secret"))):
         raise HTTPException(503, "OAuth application credentials are not configured; set the module's OAuth environment variables")
     for sid, existing in list(sessions.items()):
-        if existing.expires_at <= time.monotonic() or (existing.owner == owner and existing.module_id == module_id):
+        if existing.expires_at <= time.monotonic() or (replace_existing and existing.owner == owner and existing.module_id == module_id):
             await cancel(sid)
     if len(sessions) >= 32:
         raise HTTPException(429, "Too many pending OAuth sessions")

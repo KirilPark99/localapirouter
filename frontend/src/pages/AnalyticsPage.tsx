@@ -1,3 +1,4 @@
+import { csvRows } from "../utils/requestLogTelemetry";
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
   BarChart3,
@@ -1235,16 +1236,14 @@ export const AnalyticsPage: React.FC = () => {
       });
     }
 
-    const csvContent =
-      "data:text/csv;charset=utf-8,\uFEFF" +
-      rows.map((e) => e.map((val) => `"${val.replace(/"/g, '""')}"`).join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csvRows(rows)], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", url);
     link.setAttribute("download", filename);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
     setShowExportMenu(false);
   };
 

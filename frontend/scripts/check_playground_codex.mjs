@@ -60,7 +60,7 @@ for (const isStream of [false, true]) {
       }
       const executeTargetRequest = bind("executeTargetRequest", context);
       const state = {
-        mode, targetA: cliTarget, targetB: "google-ai/gemini", userPrompt: "Synthetic input", chatInput: "Synthetic input",
+        mode, targetReady: true, targetA: cliTarget, targetB: "google-ai/gemini", userPrompt: "Synthetic input", chatInput: "Synthetic input",
         loadingA: false, systemPrompt: "Synthetic system", chatMessages: [{ role: "assistant", content: "Synthetic history" }],
         setChatInput: noop, setChatMessages: noop, executeTargetRequest,
       };
@@ -121,6 +121,7 @@ let checkedExports = 0;
 for (const targetA of ["codex_cli/gpt-6-luna", "renamed/luna", "grok_builder_cli/grok-4.7", "renamed/grok", "google-ai/gemini", 'renamed/freebuff', 'module_freebuff/Solar-Mini-4']) {
   for (const codeTab of ["python", "curl", "node"]) {
     const code = bind("getExportCode", {
+      window: { location: { origin: "https://router.example:8443" } },
       supportsSampling, supportsOutputLimit, targetA, mode: "chat", chatInput: "Synthetic input", userPrompt: "", systemPrompt: "Synthetic system",
       supportsThinkingA: true, thinkingEffortA: "high", customThinkingA: "8192", codeTab,
       temperature: 0.7, maxTokens: 4096, isStream: false,
@@ -130,7 +131,17 @@ for (const targetA of ["codex_cli/gpt-6-luna", "renamed/luna", "grok_builder_cli
     assert.equal(code.includes('max_tokens'), supportsOutputLimit(targetA));
     assert.equal(code.includes('4096'), supportsOutputLimit(targetA));
     assert.ok(code.includes('high'));
+    assert.ok(code.includes("https://router.example:8443/v1"));
     checkedExports++;
   }
+}
+for (const codeTab of ["python", "curl", "node"]) {
+  const code = bind("getExportCode", {
+    window: { location: { origin: "https://router.example:8443" } },
+    mode: "jev", targetA: "typesafe/jev-latest", jevState: "Synthetic state", jevQuestions: {},
+    jevEditorMode: "form", codeTab,
+  })();
+  assert.ok(code.includes("https://router.example:8443/v1/systemone"));
+  checkedExports++;
 }
 console.log(`PASS: ${checkedRequests} captured offline requests; chat/single/compare, stream/JSON, Codex/Grok/Qoder/Freebuff aliases, other-provider parameters preserved, ${checkedExports} export examples.`);

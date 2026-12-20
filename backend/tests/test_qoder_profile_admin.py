@@ -22,10 +22,12 @@ async def test_qoder_profiles_require_actual_auth_and_keep_pat_encrypted(monkeyp
     manifest = ModuleManifest.model_validate_json((Path(__file__).parents[1] / 'modules/qoder/manifest.json').read_text())
     monkeypatch.setattr(ModuleLoader, '_modules', {'qoder': LoadedModule(manifest=manifest)})
     async with AsyncSessionLocal() as db:
-        provider = Provider(name='Qoder fixture', slug='module_qoder', adapter_type='custom_module',
-            base_url='module://qoder', configuration={'module_id': 'qoder'})
-        db.add(provider)
-        await db.commit()
+        provider = await db.scalar(select(Provider).where(Provider.slug == 'module_qoder'))
+        if provider is None:
+            provider = Provider(name='Qoder fixture', slug='module_qoder', adapter_type='custom_module',
+                base_url='module://qoder', configuration={'module_id': 'qoder'})
+            db.add(provider)
+            await db.commit()
         provider_id = provider.id
     app = FastAPI()
     app.include_router(modules.router, prefix='/api/admin')

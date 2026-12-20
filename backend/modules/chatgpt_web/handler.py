@@ -480,54 +480,54 @@ class ChatGPTWebAdapter(BaseModuleAdapter):
             return error
 
         try:
-            async with asyncio.timeout(ctx.timeout):
-                manager = await _playwright().start()
-                launch = {"headless": False}
-                if ctx.credentials.get("chrome_executable_path"):
-                    launch["executable_path"] = ctx.credentials["chrome_executable_path"]
-                proxy = playwright_proxy(ctx.proxy_url)
-                if proxy:
-                    launch["proxy"] = proxy
-                browser = await manager.chromium.launch(**launch)
-                context = await browser.new_context(storage_state=state, locale=ctx.credentials.get("locale") or "en-US",
-                                                    timezone_id=ctx.credentials.get("timezone") or "America/New_York")
-                page = await context.new_page()
+            # Shared dispatch owns streaming deadlines; setup and cleanup keep their own limits.
+            manager = await _playwright().start()
+            launch = {"headless": False}
+            if ctx.credentials.get("chrome_executable_path"):
+                launch["executable_path"] = ctx.credentials["chrome_executable_path"]
+            proxy = playwright_proxy(ctx.proxy_url)
+            if proxy:
+                launch["proxy"] = proxy
+            browser = await manager.chromium.launch(**launch)
+            context = await browser.new_context(storage_state=state, locale=ctx.credentials.get("locale") or "en-US",
+                                                timezone_id=ctx.credentials.get("timezone") or "America/New_York")
+            page = await context.new_page()
 
-                async def event(source, payload):
-                    nonlocal sent, accepted
-                    task = asyncio.current_task()
-                    bindings.add(task)
-                    try:
-                        if closing or source["page"] is not page or source["frame"] is not page.main_frame:
-                            raise invalid("foreign or closed browser event")
-                        kind = payload.get("type") if isinstance(payload, dict) else None
-                        if kind == "send_activated" and not sent:
-                            sent = True
-                            if on_send:
-                                on_send()
-                        elif kind == "accepted" and sent and not accepted:
-                            accepted = True
-                        elif kind == "chunk" and accepted:
-                            for delta in decoder.feed(payload.get("text")):
-                                await deliver(delta)
-                        else:
-                            raise invalid("unexpected browser event")
-                    finally:
-                        bindings.discard(task)
+            async def event(source, payload):
+                nonlocal sent, accepted
+                task = asyncio.current_task()
+                bindings.add(task)
+                try:
+                    if closing or source["page"] is not page or source["frame"] is not page.main_frame:
+                        raise invalid("foreign or closed browser event")
+                    kind = payload.get("type") if isinstance(payload, dict) else None
+                    if kind == "send_activated" and not sent:
+                        sent = True
+                        if on_send:
+                            on_send()
+                    elif kind == "accepted" and sent and not accepted:
+                        accepted = True
+                    elif kind == "chunk" and accepted:
+                        for delta in decoder.feed(payload.get("text")):
+                            await deliver(delta)
+                    else:
+                        raise invalid("unexpected browser event")
+                finally:
+                    bindings.discard(task)
 
-                await page.expose_binding("__myairouterChatGPTEvent", event)
-                await page.goto(PAGE_URL, wait_until="domcontentloaded", timeout=min(ctx.timeout * 1000, 30000))
-                if urlsplit(page.url).scheme != "https" or urlsplit(page.url).netloc != "chatgpt.com":
-                    raise RouterException("ChatGPT Web browser is not logged in at the first-party origin", ErrorCategory.AUTH_ERROR)
-                result = await page.evaluate(BROWSER_TURN, {"prompt": prompt, "selection": selection})
-                if result.get("status"):
-                    raise normalize_upstream_error(status_code=result["status"], response_body={"message": "ChatGPT Web conversation or session rejected"})
-                if not accepted or result.get("finished") is not True:
-                    raise RouterException("ChatGPT Web browser stream did not finish", ErrorCategory.UPSTREAM_5XX)
-                before = decoder.text
-                text = decoder.finish()
-                await deliver(text[len(before):])
-                return text
+            await page.expose_binding("__myairouterChatGPTEvent", event)
+            await page.goto(PAGE_URL, wait_until="domcontentloaded", timeout=min(ctx.timeout * 1000, 30000))
+            if urlsplit(page.url).scheme != "https" or urlsplit(page.url).netloc != "chatgpt.com":
+                raise RouterException("ChatGPT Web browser is not logged in at the first-party origin", ErrorCategory.AUTH_ERROR)
+            result = await page.evaluate(BROWSER_TURN, {"prompt": prompt, "selection": selection})
+            if result.get("status"):
+                raise normalize_upstream_error(status_code=result["status"], response_body={"message": "ChatGPT Web conversation or session rejected"})
+            if not accepted or result.get("finished") is not True:
+                raise RouterException("ChatGPT Web browser stream did not finish", ErrorCategory.UPSTREAM_5XX)
+            before = decoder.text
+            text = decoder.finish()
+            await deliver(text[len(before):])
+            return text
         except RouterException as error:
             raise fenced(error)
         except TimeoutError as error:
@@ -610,4 +610,10 @@ class ChatGPTWebAdapter(BaseModuleAdapter):
                         await task
 
     async def chat_completions(self, request, ctx):
-        return await collect_chat_completion(self.stream_chat(request, ctx), ctx.model_id or request.model, require_complete=True)
+        try:
+            async with asyncio.timeout(ctx.timeout):
+                return await collect_chat_completion(self.stream_chat(request, ctx), ctx.model_id or request.model, require_complete=True)
+        except TimeoutError as exc:
+            error = normalize_upstream_error(exception=exc)
+            error.replay_safe = not getattr(request, '_upstream_submission_started', False)
+            raise error from None

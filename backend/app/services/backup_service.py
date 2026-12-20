@@ -225,7 +225,7 @@ class BackupService:
             selectinload(Provider.credentials).selectinload(ProviderCredential.proxy),
             selectinload(Provider.credentials).selectinload(ProviderCredential.model_preferences)
             .selectinload(CredentialModelPreference.model)).order_by(Provider.id).execution_options(populate_existing=True)
-        if provider_ids:
+        if provider_ids is not None:
             query = query.where(Provider.id.in_(provider_ids))
         providers, credentials, proxies = [], [], []
         for provider in (await db.scalars(query)).all():
@@ -235,13 +235,13 @@ class BackupService:
                 item = {field: getattr(credential, field) for field in CREDENTIAL_SETTINGS}
                 item.update(provider_slug=provider.slug, provider_name=provider.name, api_key=raw,
                             metadata_json=_portable_metadata(credential.metadata_json or {}, raw),
-                            proxy_ref=None,
                             model_preferences=[{'canonical_slug': pref.model.canonical_slug,
                                 'provider_model_id': pref.model.provider_model_id,
                                 'display_name': pref.model.display_name, 'priority_order': pref.priority_order}
                                 for pref in credential.model_preferences])
-                if include_proxies and credential.proxy:
-                    item['proxy_ref'] = {field: getattr(credential.proxy, field) for field in ('name', 'scheme', 'host', 'port')}
+                if include_proxies:
+                    item['proxy_ref'] = ({field: getattr(credential.proxy, field)
+                                          for field in ('name', 'scheme', 'host', 'port')} if credential.proxy else None)
                 if (provider.configuration or {}).get('module_id') == 'lingling':
                     from app.services.proxy_service import ProxyService
                     fields = json.loads(raw)
@@ -253,7 +253,7 @@ class BackupService:
                 item = {field: getattr(proxy, field) for field in ProxyCreate.model_fields if field not in ('username', 'password')}
                 item.update(username=_decrypt(proxy.encrypted_username), password=_decrypt(proxy.encrypted_password))
                 proxies.append(item)
-        return encrypt_payload({'version': 1, 'type': 'myairouter_backup',
+        return encrypt_payload({'version': 1, 'type': 'myairouter_backup', 'include_proxies': include_proxies,
             'exported_at': datetime.now(timezone.utc).isoformat(),
             'metadata': {'providers_count': len(providers), 'credentials_count': len(credentials),
                          'proxies_count': len(proxies), 'groups': sorted({c['group_name'] for c in credentials if c['group_name']})},
@@ -391,8 +391,12 @@ class BackupService:
                     from app.modules.profile_loader import mark_profile_db_owned
                     credential.metadata_json = {**(credential.metadata_json or {}), **local_source}
                     mark_profile_db_owned(credential)
-                if 'proxy_ref' in item:
-                    credential.proxy_id = proxy_map[_proxy_key(item['proxy_ref'])] if item['proxy_ref'] else None
+                reference = item.get('proxy_ref')
+                if reference is not None:
+                    credential.proxy_id = proxy_map[_proxy_key(reference)]
+                elif 'proxy_ref' in item and data.get('include_proxies', bool(proxy_map)) is True:
+                    # Legacy archives with no proxies also used null for an omitted binding.
+                    credential.proxy_id = None
                 await db.flush()
                 if 'model_preferences' in item:
                     await db.execute(delete(CredentialModelPreference).where(CredentialModelPreference.credential_id == credential.id))

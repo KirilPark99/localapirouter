@@ -30,6 +30,7 @@ import { Modal } from "../components/Modal";
 import { LoadError } from "../components/LoadError";
 import { getCountryFlag } from "../utils/country";
 import { useI18n } from "../i18n/context";
+import { copyText } from "../utils/clipboard";
 
 export const ProxiesPage: React.FC = () => {
   const { t , tr } = useI18n();
@@ -38,6 +39,7 @@ export const ProxiesPage: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [serverIp, setServerIp] = useState<string>("");
   const [copiedIp, setCopiedIp] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -48,7 +50,7 @@ export const ProxiesPage: React.FC = () => {
   const [formName, setFormName] = useState("");
   const [formScheme, setFormScheme] = useState<"http" | "https" | "socks5">("socks5");
   const [formHost, setFormHost] = useState("");
-  const [formPort, setFormPort] = useState(1080);
+  const [formPort, setFormPort] = useState<number | "">(1080);
   const [formUsername, setFormUsername] = useState("");
   const [formPassword, setFormPassword] = useState("");
 
@@ -185,10 +187,12 @@ export const ProxiesPage: React.FC = () => {
     loadData();
   }, []);
 
-  const handleCopyIp = () => {
+  const handleCopyIp = async () => {
     if (!serverIp) return;
-    navigator.clipboard.writeText(serverIp);
-    setCopiedIp(true);
+    const ok = await copyText(serverIp);
+    setCopyFailed(!ok);
+    setCopiedIp(ok);
+    if (!ok) return;
     setTimeout(() => setCopiedIp(false), 2000);
   };
 
@@ -253,7 +257,7 @@ export const ProxiesPage: React.FC = () => {
         name: formName || "Test",
         scheme: formScheme,
         host: formHost,
-        port: formPort,
+        port: Number(formPort),
         username: formUsername || undefined,
         password: formPassword || undefined,
       };
@@ -280,7 +284,7 @@ export const ProxiesPage: React.FC = () => {
       name: formName.trim(),
       scheme: formScheme,
       host: formHost.trim(),
-      port: formPort,
+      port: Number(formPort),
       username: formUsername ? formUsername.trim() : undefined,
       password: formPassword ? formPassword.trim() : undefined,
     };
@@ -423,6 +427,7 @@ export const ProxiesPage: React.FC = () => {
               </button>
             )}
           </div>
+          {copyFailed && <p role="alert" className="text-xs text-rose-300">{tr("Could not copy to clipboard.")}</p>}
           <p className="text-[11px] text-slate-400 leading-relaxed">
             💡 <strong>Important for proxy access:</strong> Many proxy services (Proxy-Seller, Webshare, ProxyLine, etc.) require IP whitelisting or return error <code className="text-amber-300 font-mono">407</code> / <code className="text-amber-300 font-mono">SOCKS5 Auth failed</code> if the router server IP is not added to the proxy provider's whitelist.
           </p>
@@ -763,6 +768,7 @@ export const ProxiesPage: React.FC = () => {
               <input
                 type="text"
                 required
+                pattern=".*\S.*"
                 value={formHost}
                 onChange={(e) => setFormHost(e.target.value)}
                 placeholder="e.g.: 192.0.2.1"
@@ -779,8 +785,10 @@ export const ProxiesPage: React.FC = () => {
             <input
               type="number"
               required
+              min={1}
+              max={65535}
               value={formPort}
-              onChange={(e) => setFormPort(parseInt(e.target.value) || 1080)}
+              onChange={(e) => setFormPort(e.target.value === "" ? "" : e.target.valueAsNumber)}
               className="w-full px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-slate-100 text-xs focus:border-indigo-500 focus:outline-none font-mono"
             />
           </div>
@@ -848,7 +856,7 @@ export const ProxiesPage: React.FC = () => {
             <button
               type="button"
               onClick={handleModalTest}
-              disabled={modalTesting || !formHost}
+              disabled={modalTesting || !formHost.trim() || !formPort || formPort < 1 || formPort > 65535 || !Number.isInteger(formPort)}
               className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 disabled:opacity-50"
             >
               <Play size={12} className={modalTesting ? "animate-spin text-indigo-400" : ""} />

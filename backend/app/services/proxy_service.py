@@ -11,6 +11,7 @@ from app.schemas.entities import (
     ProxyRead,
     ProxyTestResult,
     ProxyParseResult,
+    split_proxy_host,
 )
 from app.core.crypto import encrypt_secret, decrypt_secret
 from app.core.http_client import http_client_manager
@@ -25,7 +26,10 @@ class ProxyService:
     @classmethod
     async def resolve_host_country(cls, host: str) -> tuple[Optional[str], Optional[str]]:
         """Resolves country name and ISO alpha-2 country code for a host or IP."""
-        clean_host, _ = cls.sanitize_host_and_port(host, 80)
+        try:
+            clean_host, _ = cls.sanitize_host_and_port(host, 80)
+        except ValueError:  # A legacy address must not break the proxy list.
+            return None, None
         if not clean_host or clean_host in ("localhost", "127.0.0.1", "0.0.0.0"):
             return None, None
         if clean_host in _COUNTRY_CACHE:
@@ -44,26 +48,8 @@ class ProxyService:
         except Exception:
             pass
         return None, None
-    @staticmethod
-    def sanitize_host_and_port(host: str, port: int) -> tuple[str, int]:
-        clean_host = (host or "").strip()
-        clean_port = port or 8080
-        if "://" in clean_host or clean_host.startswith("["):
-            parsed = urlparse(clean_host if "://" in clean_host else "//" + clean_host)
-            return parsed.hostname or "", parsed.port or clean_port
-        if "/" in clean_host:
-            clean_host = clean_host.split("/", 1)[0]
-        if clean_host.count(":") > 1:
-            from ipaddress import IPv6Address
-            return str(IPv6Address(clean_host)), clean_port
-        if ":" in clean_host:
-            h_part, p_part = clean_host.split(":", 1)
-            clean_host = h_part
-            try:
-                clean_port = int(p_part)
-            except ValueError:
-                pass
-        return clean_host, clean_port
+
+    sanitize_host_and_port = staticmethod(split_proxy_host)
 
     @staticmethod
     def build_proxy_url(proxy: Proxy) -> str:
@@ -205,71 +191,35 @@ class ProxyService:
         if not raw:
             return None
 
-        # 1. Scheme present: socks5://user:pass@host:port or http://...
-        if "://" in raw:
-            parsed = urlparse(raw)
-            scheme = (parsed.scheme or "http").lower()
+        try:
+            if "://" not in raw and "@" not in raw and not raw.startswith("[") and raw.count(":") >= 3:
+                host, port, user, pwd = raw.split(":", 3)
+                if not port.isascii() or not port.isdigit():
+                    return None
+                return ProxyParseResult(scheme="http", host=host, port=int(port), username=user,
+                                        password=pwd, suggested_name=f"Proxy-{host}")
+
+            has_scheme = "://" in raw
+            parsed = urlparse(raw if has_scheme else "//" + raw)
+            scheme = parsed.scheme or "http"
             if scheme == "socks5h":
                 scheme = "socks5"
             host = parsed.hostname or ""
-            port = parsed.port or (1080 if "socks" in scheme else 8080)
-            user = unquote(parsed.username) if parsed.username else None
-            pwd = unquote(parsed.password) if parsed.password else None
+            port = parsed.port
+            if parsed.netloc.endswith(":") or not has_scheme and parsed.username is None and port is None:
+                return None
             return ProxyParseResult(
-                scheme=scheme,
-                host=host,
-                port=port,
-                username=user,
-                password=pwd,
-                suggested_name=f"{scheme.upper()}-{host}",
+                scheme=scheme, host=host,
+                port=port if port is not None else (1080 if scheme == "socks5" else 8080),
+                username=unquote(parsed.username) if parsed.username else None,
+                password=unquote(parsed.password) if parsed.password else None,
+                suggested_name=f"{scheme.upper() if has_scheme else 'Proxy'}-{host}",
             )
-
-        # 2. Format: user:pass@host:port
-        if "@" in raw:
-            auth_part, host_part = raw.rsplit("@", 1)
-            user, pwd = auth_part.split(":", 1) if ":" in auth_part else (auth_part, None)
-            h, p = host_part.split(":", 1) if ":" in host_part else (host_part, "8080")
-            port = int(p) if p.isdigit() else 8080
-            return ProxyParseResult(
-                scheme="http",
-                host=h,
-                port=port,
-                username=user,
-                password=pwd,
-                suggested_name=f"Proxy-{h}",
-            )
-
-        # 3. Colon-separated: host:port:user:pass or host:port
-        parts = raw.split(":")
-        if len(parts) >= 4:
-            host = parts[0]
-            port = int(parts[1]) if parts[1].isdigit() else 8080
-            user = parts[2]
-            pwd = ":".join(parts[3:])  # in case password has colons
-            return ProxyParseResult(
-                scheme="http",
-                host=host,
-                port=port,
-                username=user,
-                password=pwd,
-                suggested_name=f"Proxy-{host}",
-            )
-        elif len(parts) == 2:
-            host = parts[0]
-            port = int(parts[1]) if parts[1].isdigit() else 8080
-            return ProxyParseResult(
-                scheme="http",
-                host=host,
-                port=port,
-                username=None,
-                password=None,
-                suggested_name=f"Proxy-{host}",
-            )
-
-        return None
+        except ValueError:
+            return None
 
     @classmethod
-    async def list_proxies(cls, db: AsyncSession) -> List[ProxyRead]:
+    async def list_proxies(cls, db: AsyncSession, *, resolve_country: bool = True) -> List[ProxyRead]:
         result = await db.execute(
             select(Proxy)
             .options(selectinload(Proxy.credentials).selectinload(ProviderCredential.provider))
@@ -281,7 +231,7 @@ class ProxyService:
         for p in proxies:
             country = p.country
             country_code = p.country_code
-            if not country and p.host:
+            if resolve_country and not country and p.host:
                 c_name, c_code = await cls.resolve_host_country(p.host)
                 if c_name:
                     p.country = c_name
@@ -411,7 +361,7 @@ class ProxyService:
                 host_changed = True
             proxy.host = h
             proxy.port = p
-        if data.port is not None:
+        elif data.port is not None:
             proxy.port = data.port
         if data.username is not None:
             proxy.encrypted_username = encrypt_secret(data.username.strip()) if data.username else None

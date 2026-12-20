@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { docsTranslations, DocSectionContent } from "../i18n/docs";
+import { copyText } from "../utils/clipboard";
 
 const sectionIcons: Record<string, React.ReactNode> = {
   overview: <BookOpen size={15} />,
@@ -142,11 +143,20 @@ function CodeBlock({
   copiedLabel?: string;
 }) {
   const { tr } = useI18n();
-  const [copied, setCopied] = useState(false);
-  const handleCopy = () => {
-    navigator.clipboard.writeText(children.trim());
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "pending" | "copied" | "error">("idle");
+  const code = children.trim().replaceAll("{{origin}}", () =>
+    typeof window === "undefined" ? "{{origin}}" : window.location.origin,
+  );
+  const copied = copyStatus === "copied";
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopyStatus("idle"), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const handleCopy = async () => {
+    if (copyStatus === "pending") return;
+    setCopyStatus("pending");
+    setCopyStatus(await copyText(code) ? "copied" : "error");
   };
   return (
     <div className="relative group my-4 rounded-xl border border-white/[0.08] overflow-hidden shadow-lg bg-slate-950/90">
@@ -163,12 +173,13 @@ function CodeBlock({
           )}
         </div>
       )}
-      <pre className="p-4 overflow-x-auto text-[12px] leading-relaxed font-mono text-slate-200 custom-scrollbar">
-        <code>{children.trim()}</code>
+      <pre dir="ltr" className="p-4 overflow-x-auto text-[12px] leading-relaxed font-mono text-slate-200 custom-scrollbar">
+        <code>{code}</code>
       </pre>
       <button
         onClick={handleCopy}
-        className="btn-press absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-slate-300 hover:text-white transition-all border border-white/10 cursor-pointer flex items-center gap-1.5 text-[11px]"
+        aria-disabled={copyStatus === "pending"}
+        className="btn-press absolute top-2 end-2 px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-slate-300 hover:text-white transition-all border border-white/10 cursor-pointer flex items-center gap-1.5 text-[11px]"
         title={copyLabel || tr("Copy")}
       >
         {copied ? (
@@ -185,6 +196,9 @@ function CodeBlock({
           </>
         )}
       </button>
+      <div role="status" className={copyStatus === "error" ? "px-4 pb-3 text-xs text-amber-300" : "sr-only"}>
+        {copyStatus === "error" ? tr("Could not copy to clipboard.") : copied ? copiedLabel : ""}
+      </div>
     </div>
   );
 }
@@ -268,8 +282,8 @@ export const DocsPage: React.FC = () => {
 
   // Search filtering across title, description, badge, highlights, and subsections
   const filteredSections = useMemo(() => {
-    if (!searchQuery.trim()) return sectionsList;
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return sectionsList;
     return sectionsList.filter((s) => {
       if (s.title.toLowerCase().includes(q)) return true;
       if (s.description.toLowerCase().includes(q)) return true;
@@ -323,14 +337,14 @@ export const DocsPage: React.FC = () => {
       {/* Sidebar Navigation */}
       <aside className="w-full lg:w-72 max-h-52 lg:max-h-none shrink-0 overflow-y-auto lg:pr-3 border-b lg:border-b-0 lg:border-r border-white/[0.08] py-2 space-y-5 custom-scrollbar">
         <div className="relative">
-          <Search size={13} className="absolute left-3 top-2.5 text-slate-400" />
+          <Search aria-hidden="true" size={13} className="absolute start-3 top-2.5 text-slate-400" />
           <input
             type="text"
             placeholder={docContent.ui.searchPlaceholder}
             aria-label={docContent.ui.searchPlaceholder}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-slate-900/90 border border-white/10 rounded-xl text-xs text-slate-200 placeholder-slate-400 focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/40 focus:outline-none transition-all shadow-inner"
+            className="w-full ps-9 pe-3 py-2 bg-slate-900/90 border border-white/10 rounded-xl text-xs text-slate-200 placeholder-slate-400 focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/40 focus:outline-none transition-all shadow-inner"
           />
         </div>
 
@@ -426,7 +440,7 @@ export const DocsPage: React.FC = () => {
               <div className="space-y-8 mt-6">
                 {currentSection.subsections.map((sub, idx) => (
                   <section
-                    key={idx}
+                    key={`${currentSection.id}-${idx}`}
                     className="pt-6 border-t border-white/[0.06] first:border-0 first:pt-0"
                   >
                     <h2 className="text-base font-semibold text-slate-100 mb-2 flex items-center gap-2 tracking-tight">

@@ -5,9 +5,7 @@ import uuid
 import json
 import logging
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 from app.core.database import AsyncSessionLocal, _safe_close_session
 from app.models.entities import FusionProfile, FusionParticipant, Provider, ProviderCredential, DiscoveredModel, RouterApiKey
 from app.schemas.chat import (
@@ -21,6 +19,7 @@ from app.core.errors import RouterException, ErrorCategory
 from app.core.circuit_breaker import circuit_breaker
 from app.core.crypto import decrypt_secret
 from app.adapters.factory import get_adapter
+from app.services.credential_service import CredentialService
 from app.services.proxy_service import ProxyService
 from app.services.fusion_service import FusionService
 from app.services.log_service import LogService
@@ -308,20 +307,7 @@ class FusionEngine:
                 if profile.judge_credential_id is not None and (not judge_cred or not judge_cred.enabled):
                     raise RouterException("Assigned judge credential unavailable", ErrorCategory.AUTH_ERROR)
                 if not judge_cred:
-                    j_query = select(ProviderCredential).where(
-                        ProviderCredential.provider_id == judge_provider.id,
-                        ProviderCredential.enabled == True,
-                    )
-                    if profile.judge_credential_group:
-                        j_query = j_query.where(ProviderCredential.group_name == profile.judge_credential_group)
-                    j_query = j_query.order_by(ProviderCredential.priority.asc(), ProviderCredential.weight.desc())
-                    j_res = await db.execute(j_query)
-                    judge_creds = j_res.scalars().all()
-                    avail_creds = [
-                        c for c in judge_creds
-                        if circuit_breaker.is_available(c.id, profile.judge_model.provider_model_id if profile.judge_model else None)[0]
-                    ]
-                    judge_cred = avail_creds[0] if avail_creds else None
+                    judge_cred = await RoutingEngine._judge_credential(db, profile)
 
                 if not judge_cred:
                     raise RouterException("Judge credential not found or disabled", ErrorCategory.AUTH_ERROR, request_id=req_id)
@@ -346,7 +332,8 @@ class FusionEngine:
                             model_id=profile.judge_model.provider_model_id,
                             request=judge_req,
                             extra_headers=judge_provider.extra_headers,
-                            configuration=judge_provider.adapter_configuration,
+                            configuration=(CredentialService.module_runtime_configuration(judge_provider, judge_cred)
+                                if RoutingEngine._uses_profile_chain(judge_provider) else judge_provider.adapter_configuration),
                             proxy_url=judge_proxy,
                             timeout=profile.timeout_seconds,
                         ),
@@ -622,15 +609,8 @@ class FusionEngine:
             creds_to_try = [part.credential] if (part.credential and part.credential.enabled) else []
         else:
             async with AsyncSessionLocal() as part_db:
-                cred_query = select(ProviderCredential).options(selectinload(ProviderCredential.proxy)).where(
-                    ProviderCredential.provider_id == provider.id,
-                    ProviderCredential.enabled == True,
-                )
-                if part.credential_group:
-                    cred_query = cred_query.where(ProviderCredential.group_name == part.credential_group)
-                cred_query = cred_query.order_by(ProviderCredential.priority.asc(), ProviderCredential.weight.desc())
-                c_res = await part_db.execute(cred_query)
-                creds_to_try = list(c_res.scalars().all())
+                creds_to_try = await RoutingEngine._candidate_credentials(part_db, provider, model_obj,
+                    credential_group=part.credential_group)
 
         if not creds_to_try:
             latency = round((time.perf_counter() - p_t0) * 1000, 2)
@@ -650,7 +630,7 @@ class FusionEngine:
 
         last_err = None
         last_status_code = 502
-        for cred in creds_to_try:
+        for cred in RoutingEngine._pool_attempts(provider, creds_to_try, part.credential_id, part.credential_group):
             cand_prov_model_id = model_obj.provider_model_id if model_obj else None
             is_avail, _ = circuit_breaker.is_available(cred.id, cand_prov_model_id)
             if not is_avail:
@@ -667,7 +647,8 @@ class FusionEngine:
                     model_id=model_obj.provider_model_id,
                     request=part_req,
                     extra_headers=provider.extra_headers,
-                    configuration=provider.adapter_configuration,
+                    configuration=(CredentialService.module_runtime_configuration(provider, cred)
+                        if RoutingEngine._uses_profile_chain(provider) else provider.adapter_configuration),
                     proxy_url=proxy_url,
                     timeout=timeout_seconds,
                 )
@@ -983,20 +964,7 @@ class FusionEngine:
                     if profile.judge_credential_id is not None and (not judge_cred or not judge_cred.enabled):
                         raise RouterException("Assigned judge credential unavailable", ErrorCategory.AUTH_ERROR)
                     if not judge_cred:
-                        j_query = select(ProviderCredential).where(
-                            ProviderCredential.provider_id == judge_provider.id,
-                            ProviderCredential.enabled == True,
-                        )
-                        if profile.judge_credential_group:
-                            j_query = j_query.where(ProviderCredential.group_name == profile.judge_credential_group)
-                        j_query = j_query.order_by(ProviderCredential.priority.asc(), ProviderCredential.weight.desc())
-                        j_res = await session.execute(j_query)
-                        judge_creds = j_res.scalars().all()
-                        avail_creds = [
-                            c for c in judge_creds
-                            if circuit_breaker.is_available(c.id, profile.judge_model.provider_model_id if profile.judge_model else None)[0]
-                        ]
-                        judge_cred = avail_creds[0] if avail_creds else None
+                        judge_cred = await RoutingEngine._judge_credential(session, profile)
 
                     if not judge_cred:
                         raise RouterException("Judge credential not found or disabled", ErrorCategory.AUTH_ERROR, request_id=req_id)
@@ -1020,7 +988,8 @@ class FusionEngine:
                         model_id=profile.judge_model.provider_model_id,
                         request=judge_req,
                         extra_headers=judge_provider.extra_headers,
-                        configuration=judge_provider.adapter_configuration,
+                        configuration=(CredentialService.module_runtime_configuration(judge_provider, judge_cred)
+                                if RoutingEngine._uses_profile_chain(judge_provider) else judge_provider.adapter_configuration),
                         proxy_url=judge_proxy,
                         timeout=profile.timeout_seconds,
                     )) as source:

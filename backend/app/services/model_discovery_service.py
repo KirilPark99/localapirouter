@@ -1,11 +1,12 @@
+import asyncio
 import re
 from datetime import datetime, timezone
 from typing import List, Optional
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.models.entities import DiscoveredModel, Provider, ProviderCredential
-from app.schemas.entities import DiscoveredModelRead, DiscoveredModelUpdate, ModelRatingInfo
+from app.schemas.entities import DiscoveredModelRead, DiscoveredModelUpdate, ModelRatingInfo, normalize_model_type
 from app.core.crypto import decrypt_secret
 from app.adapters.factory import get_adapter
 from app.services.proxy_service import ProxyService
@@ -15,16 +16,36 @@ from app.services.model_limits_service import ModelLimitsService
 from app.core.errors import RouterException
 from app.services.audio_service import AUDIO_ENDPOINT, audio_metadata, is_transcription_model
 
+class DuplicateModelError(ValueError):
+    pass
+
+
 class ModelDiscoveryService:
+    # ponytail: serialize manual adds in one process; use a DB constraint for multiple writers.
+    _manual_add_lock = asyncio.Lock()
+
     @staticmethod
     def _set_model_type(model, model_type):
-        model.model_type = model_type.lower().strip()
-        if model.model_type == "audio":
-            model.capabilities = audio_metadata(model.capabilities)
+        from app.services.audio_service import SPEECH_ENDPOINT, speech_metadata
+        previous_type = model.model_type
+        model.model_type = model_type
+        if model.model_type == "tts":
+            model.capabilities = speech_metadata(model.capabilities)
+            model.supported_endpoints = [SPEECH_ENDPOINT]
+        elif model.model_type == "audio":
+            model.capabilities = {**audio_metadata(model.capabilities), "text_to_speech": False}
             model.supported_endpoints = [AUDIO_ENDPOINT]
-        elif (model.capabilities or {}).get("transcription"):
-            model.capabilities = {**model.capabilities, "chat": True, "streaming": True, "transcription": False}
+        elif previous_type in ("audio", "tts") or any(
+                (model.capabilities or {}).get(key) is True for key in ("transcription", "text_to_speech")):
+            model.capabilities = {**(model.capabilities or {}), "chat": True, "streaming": True,
+                **{key: "unknown" for key in ("tools", "vision", "audio_input", "audio_output", "embeddings", "structured_output", "reasoning")},
+                "transcription": False, "text_to_speech": False}
             model.supported_endpoints = ["/chat/completions"]
+        endpoints = [path for path in model.supported_endpoints or [] if path not in ("/systemone", "/v1/systemone")]
+        if model_type == "jev":
+            endpoints = list(dict.fromkeys(["/chat/completions", *endpoints, "/v1/systemone"]))
+        model.supported_endpoints = endpoints
+        model.capabilities = {**(model.capabilities or {}), "system_one": model_type == "jev"}
 
     @classmethod
     def _validate_reasoning_effort(cls, val: Optional[str]) -> Optional[str]:
@@ -93,11 +114,10 @@ class ModelDiscoveryService:
         existing_models = {m.provider_model_id: m for m in existing_result.scalars().all()}
 
         # Upsert models
+        from app.services.audio_service import is_speech_model
         for item in discovered_data:
+            speech = is_speech_model(item.provider_model_id, item.supported_endpoints)
             transcription = is_transcription_model(item.provider_model_id, item.supported_endpoints)
-            if transcription:
-                item.capabilities = audio_metadata(item.capabilities)
-                item.supported_endpoints = [AUDIO_ENDPOINT]
             canonical_slug = cls.compute_canonical_slug(provider.slug, item.provider_model_id)
             if item.provider_model_id in existing_models:
                 # Update existing model without creating duplicate
@@ -110,12 +130,16 @@ class ModelDiscoveryService:
                 m.max_output_tokens = item.max_output_tokens or m.max_output_tokens
                 m.available = True
                 m.discovered_at = now
-                if transcription:
-                    m.model_type = "audio"
+                if m.model_type == "tts" or speech:
+                    cls._set_model_type(m, "tts")
+                elif transcription:
+                    cls._set_model_type(m, "audio")
+                elif m.model_type == "jev":
+                    cls._set_model_type(m, "jev")
             else:
                 # Insert new model
                 low_id = item.provider_model_id.lower()
-                auto_type = "audio" if transcription else "jev" if ("jev" in low_id or "typesafe" in low_id) and ("router" not in low_id) else "openai"
+                auto_type = "tts" if speech else "audio" if transcription else "jev" if ("jev" in low_id or "typesafe" in low_id) and ("router" not in low_id) else "openai"
                 new_model = DiscoveredModel(
                     provider_id=provider.id,
                     credential_id=credential_id,
@@ -134,6 +158,7 @@ class ModelDiscoveryService:
                     is_visible=True,
                     discovered_at=now,
                 )
+                cls._set_model_type(new_model, auto_type)
                 db.add(new_model)
                 existing_models[item.provider_model_id] = new_model
                 if new_models_out is not None:
@@ -235,20 +260,24 @@ class ModelDiscoveryService:
         if set_reasoning_effort:
             values["reasoning_effort"] = cls._validate_reasoning_effort(reasoning_effort)
         if set_temperature:
-            values["temperature"] = temperature if (temperature is not None and 0.0 <= temperature <= 2.0) else None
-        if set_model_type and model_type:
-            values["model_type"] = model_type.lower().strip()
+            values["temperature"] = DiscoveredModelUpdate.validate_temperature_range(temperature)
+        if set_model_type and model_type is not None:
+            model_type = normalize_model_type(model_type)
+            models = (await db.scalars(select(DiscoveredModel).where(DiscoveredModel.id.in_(model_ids)))).all()
+            for model in models:
+                for field, value in values.items():
+                    setattr(model, field, value)
+                cls._set_model_type(model, model_type)
+            await db.commit()
+            return len(models)
         if values:
-            await db.execute(
+            result = await db.execute(
                 update(DiscoveredModel)
                 .where(DiscoveredModel.id.in_(model_ids))
                 .values(**values)
             )
-            if set_model_type and model_type:
-                for model in (await db.scalars(select(DiscoveredModel).where(DiscoveredModel.id.in_(model_ids)))).all():
-                    cls._set_model_type(model, model_type)
             await db.commit()
-            return len(model_ids)
+            return result.rowcount or 0
         return 0
 
     @classmethod
@@ -262,8 +291,9 @@ class ModelDiscoveryService:
             )
         else:
             await db.execute(update(DiscoveredModel).values(is_visible=False))
+        count = await db.scalar(select(func.count()).select_from(DiscoveredModel).where(DiscoveredModel.is_visible.is_(True)))
         await db.commit()
-        return len(model_ids)
+        return count or 0
 
     @classmethod
     async def set_all_visibility(
@@ -297,12 +327,20 @@ class ModelDiscoveryService:
             credential = await db.get(ProviderCredential, credential_id)
             if credential is None or credential.provider_id != provider_id:
                 raise ValueError("Credential does not belong to the selected provider")
+        provider_model_id = provider_model_id.strip()
         canonical_slug = cls.compute_canonical_slug(provider.slug, provider_model_id)
+        if not canonical_slug.removeprefix(f"{provider.slug}/").strip():
+            raise ValueError("Provider model ID must not be blank")
+        if any(value is not None and value <= 0 for value in (context_length, max_output_tokens)):
+            raise ValueError("Model token limits must be positive")
         now = datetime.now(timezone.utc)
 
         clean_mid = provider_model_id.lower()
-        if model_type:
-            resolved_type = model_type.lower().strip()
+        from app.services.audio_service import is_speech_model
+        if model_type is not None:
+            resolved_type = normalize_model_type(model_type)
+        elif is_speech_model(provider_model_id):
+            resolved_type = "tts"
         elif is_transcription_model(provider_model_id):
             resolved_type = "audio"
         elif ("jev" in clean_mid or "typesafe" in clean_mid) and ("router" not in clean_mid):
@@ -310,17 +348,11 @@ class ModelDiscoveryService:
         else:
             resolved_type = "openai"
 
-        endpoints = ["/chat/completions"]
-        if resolved_type == "jev":
-            endpoints.append("/v1/systemone")
-        elif resolved_type == "audio":
-            endpoints = [AUDIO_ENDPOINT]
-
         model = DiscoveredModel(
             provider_id=provider_id,
             credential_id=credential_id,
-            provider_model_id=provider_model_id.strip(),
-            display_name=display_name.strip() or provider_model_id.strip(),
+            provider_model_id=provider_model_id,
+            display_name=display_name.strip() or provider_model_id,
             canonical_slug=canonical_slug,
             capabilities={
                 "chat": True,
@@ -332,9 +364,8 @@ class ModelDiscoveryService:
                 "embeddings": "unknown",
                 "structured_output": "unknown",
                 "reasoning": "unknown",
-                "system_one": resolved_type == "jev",
             },
-            supported_endpoints=endpoints,
+            supported_endpoints=["/chat/completions"],
             context_length=context_length,
             max_output_tokens=max_output_tokens,
             input_price_per_1m=None,
@@ -344,10 +375,17 @@ class ModelDiscoveryService:
             available=True,
             discovered_at=now,
         )
-        if resolved_type == "audio":
-            model.capabilities = audio_metadata(model.capabilities)
-        db.add(model)
-        await db.commit()
+        cls._set_model_type(model, resolved_type)
+        async with cls._manual_add_lock:
+            existing = await db.scalar(select(DiscoveredModel.id).where(
+                DiscoveredModel.provider_id == provider.id,
+                DiscoveredModel.credential_id == credential_id,
+                DiscoveredModel.canonical_slug == canonical_slug,
+            ).limit(1))
+            if existing is not None:
+                raise DuplicateModelError("Model already exists for this provider and credential")
+            db.add(model)
+            await db.commit()
         await db.refresh(model)
         return await cls.get_model_read(db, model.id)
 
@@ -452,7 +490,7 @@ class ModelDiscoveryService:
         if "reasoning_effort" in data.model_fields_set:
             m.reasoning_effort = cls._validate_reasoning_effort(data.reasoning_effort)
         if "temperature" in data.model_fields_set:
-            m.temperature = data.temperature if (data.temperature is not None and 0.0 <= data.temperature <= 2.0) else None
+            m.temperature = data.temperature
         if "model_type" in data.model_fields_set and data.model_type is not None:
             cls._set_model_type(m, data.model_type)
 

@@ -3,10 +3,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.api.deps import get_current_admin
-from app.services.model_discovery_service import ModelDiscoveryService
+from app.services.model_discovery_service import DuplicateModelError, ModelDiscoveryService
 from app.services.model_ratings_service import ModelRatingsService
 from app.services.model_limits_service import ModelLimitsService
-from app.schemas.entities import DiscoveredModelRead, DiscoveredModelUpdate, ModelLimitsRead
+from app.schemas.entities import DiscoveredModelRead, DiscoveredModelUpdate, ManualModelCreate, ModelLimitsRead
 from app.core.errors import RouterException
 
 router = APIRouter(prefix="/models", tags=["Admin Models"])
@@ -120,32 +120,14 @@ async def set_all_visibility(
 
 @router.post("/manual", response_model=DiscoveredModelRead, status_code=status.HTTP_201_CREATED)
 async def add_model_manually(
-    payload: dict,
+    payload: ManualModelCreate,
     username: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    provider_id = payload.get("provider_id")
-    provider_model_id = payload.get("provider_model_id")
-    display_name = payload.get("display_name", "")
-    credential_id = payload.get("credential_id")
-    context_length = payload.get("context_length")
-    max_output = payload.get("max_output_tokens")
-    model_type = payload.get("model_type")
-
-    if not provider_id or not provider_model_id:
-        raise HTTPException(status_code=400, detail="provider_id and provider_model_id are required")
-
     try:
-        return await ModelDiscoveryService.add_model_manually(
-            db=db,
-            provider_id=provider_id,
-            credential_id=credential_id,
-            provider_model_id=provider_model_id,
-            display_name=display_name,
-            context_length=context_length,
-            max_output_tokens=max_output,
-            model_type=model_type,
-        )
+        return await ModelDiscoveryService.add_model_manually(db, **payload.model_dump())
+    except DuplicateModelError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

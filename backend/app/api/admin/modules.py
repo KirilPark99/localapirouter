@@ -1,7 +1,9 @@
 import asyncio
 import json
+import hashlib
+import os
 import uuid
-from typing import Annotated, Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -19,7 +21,7 @@ from app.services.model_discovery_service import ModelDiscoveryService
 from app.core.circuit_breaker import CredentialStatus, circuit_breaker
 from app.services import module_oauth
 from app.services.proxy_service import ProxyService
-from app.schemas.entities import CredentialUpdate, CredentialQuotaRules
+from app.schemas.entities import CredentialUpdate, CredentialQuotaRules, ProxyId
 from app.services.api_key_service import ApiKeyService
 
 router = APIRouter(prefix="/modules", tags=["Modules Management"], dependencies=[Depends(get_current_admin)])
@@ -32,7 +34,7 @@ class ModuleProfileCreate(BaseModel):
     tpm_limit: Optional[int] = Field(None, ge=1)
     max_concurrency: Optional[int] = Field(None, ge=1)
     quota_rules: CredentialQuotaRules = Field(default_factory=list)
-    proxy_id: Optional[int] = Field(None, ge=1)
+    proxy_id: Optional[ProxyId] = None
     priority: int = 1
     weight: int = 1
     fields: Dict[str, Any] = Field(default_factory=dict)
@@ -46,7 +48,7 @@ class ModuleProfileUpdate(BaseModel):
     tpm_limit: Optional[int] = Field(None, ge=1)
     max_concurrency: Optional[int] = Field(None, ge=1)
     quota_rules: Optional[CredentialQuotaRules] = None
-    proxy_id: Optional[int] = Field(None, ge=1)
+    proxy_id: Optional[ProxyId] = None
     priority: Optional[int] = None
     weight: Optional[int] = None
     enabled: Optional[bool] = None
@@ -484,7 +486,10 @@ async def update_module_profile(
                                      data.proxy_id if "proxy_id" in changes else cred.proxy_id)
         if current_fields != original_fields:
             changes["api_key"] = json.dumps(current_fields)
-    result = await CredentialService.update_credential(db, profile_id, CredentialUpdate(**changes))
+    try:
+        result = await CredentialService.update_credential(db, profile_id, CredentialUpdate(**changes))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     return {**result.model_dump(mode="json"), "module_id": module_id}
 
 
@@ -668,7 +673,7 @@ async def sync_all_disk_profiles(
 
 
 class BrowserOAuthStart(BaseModel):
-    proxy_id: Optional[int] = Field(None, ge=1)
+    proxy_id: Optional[ProxyId] = None
     cli_path: Optional[str] = Field(None, max_length=4096)
 
 
@@ -725,14 +730,24 @@ async def save_browser_oauth(module_id: str, session_id: str, data: BrowserOAuth
     session = module_oauth.get_session(session_id, module_id, owner)
     async with session.lock:
         module_oauth.get_session(session_id, module_id, owner)
+        if session.browser is not None:
+            if data.profile_id is not None or data.name != session.browser.name or data.fields:
+                raise HTTPException(409, 'Agent login creates a new profile using its original name and browser credentials only')
+            await session.browser.ensure_proxy(db)
+            await session.browser.authorize_web()
+            module_oauth.get_session(session_id, module_id, owner)
         if session.status != "authorized" or not session.tokens:
             raise HTTPException(409, "Complete browser authorization before saving")
         if data.proxy_id != session.proxy_id:
             raise HTTPException(409, "Proxy changed; restart browser authorization")
-        if module_id == "qoder" and session.proxy_id is not None:
+        if session.proxy_id is not None:
             proxy = await db.get(Proxy, session.proxy_id, populate_existing=True)
             if not proxy or not proxy.enabled or ProxyService.build_proxy_url(proxy) != session.proxy_url:
-                raise HTTPException(409, "Qoder login proxy changed or became unavailable; start again")
+                raise HTTPException(409, "Login proxy changed or became unavailable; start again")
+        if session.browser is not None:
+            # Enforce at the shared persistence boundary, including ordinary OAuth save callers.
+            assert session.proxy_url is not None  # ensure_proxy above requires a live selected proxy.
+            session.tokens['_login_proxy_pin'] = hashlib.sha256(session.proxy_url.encode()).hexdigest()
         fields = {**data.fields, **session.tokens}
         if data.profile_id is not None:
             cred = (await db.execute(select(ProviderCredential).join(Provider).where(
@@ -754,4 +769,72 @@ async def save_browser_oauth(module_id: str, session_id: str, data: BrowserOAuth
                 **{**data.model_dump(exclude_unset=True, exclude={"profile_id", "fields"}), "fields": fields}), db)
         module_oauth.discard(session_id)
         return result
+
+
+AgentLoginModule = Literal['agy_cli', 'codex_cli', 'chatgpt_web']
+
+
+class AgentLoginStart(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    name: str = Field(min_length=1, max_length=100, pattern=r'\S')
+    proxy_id: ProxyId
+
+
+class AgentLoginAction(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    snapshot_id: str = Field(min_length=16, max_length=64, pattern=r'^[A-Za-z0-9_-]+$')
+    element_id: int = Field(ge=0, le=99)
+    action: Literal['click', 'fill_email']
+    email: Optional[str] = Field(default=None, max_length=254)
+
+
+def _agent_login_enabled():
+    if os.environ.get('MYAIROUTER_ENABLE_PROFILE_LOGIN') != '1':
+        raise HTTPException(404, 'Agent profile login is disabled')
+
+
+@router.post('/{module_id}/agent-login/start')
+async def start_agent_login(module_id: AgentLoginModule, data: AgentLoginStart,
+                            db: AsyncSession = Depends(get_db), owner: str = Depends(get_current_admin)):
+    _agent_login_enabled()
+    from app.services import profile_login
+    return await profile_login.start(db, module_id, owner, data.name, data.proxy_id)
+
+
+@router.get('/{module_id}/agent-login/{session_id}')
+async def agent_login_state(module_id: AgentLoginModule, session_id: str,
+                            db: AsyncSession = Depends(get_db), owner: str = Depends(get_current_admin)):
+    _agent_login_enabled()
+    from app.services import profile_login
+    return JSONResponse(await profile_login.state(db, session_id, module_id, owner), headers={'Cache-Control': 'no-store'})
+
+
+@router.post('/{module_id}/agent-login/{session_id}/action')
+async def agent_login_action(module_id: AgentLoginModule, session_id: str, data: AgentLoginAction,
+                             db: AsyncSession = Depends(get_db), owner: str = Depends(get_current_admin)):
+    _agent_login_enabled()
+    from app.services import profile_login
+    return await profile_login.state(db, session_id, module_id, owner, action=data.model_dump())
+
+
+@router.post('/{module_id}/agent-login/{session_id}/save')
+async def save_agent_login(module_id: AgentLoginModule, session_id: str,
+                           db: AsyncSession = Depends(get_db), owner: str = Depends(get_current_admin)):
+    _agent_login_enabled()
+    from app.services import profile_login
+    try:
+        return await profile_login.save(db, session_id, module_id, owner)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(502, 'Profile login save failed; inspect saved profiles before retrying') from None
+
+
+@router.delete('/{module_id}/agent-login/{session_id}')
+async def cancel_agent_login(module_id: AgentLoginModule, session_id: str, owner: str = Depends(get_current_admin)):
+    _agent_login_enabled()
+    from app.services import profile_login
+    profile_login.get(session_id, module_id, owner)
+    await module_oauth.cancel(session_id)
+    return {'success': True}
 

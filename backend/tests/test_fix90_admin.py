@@ -1,5 +1,6 @@
 """Admin-contract checks for fix90; all DB rows belong to the isolated pytest DB."""
 import uuid
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
 import httpx
@@ -9,11 +10,11 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.api.deps import get_current_admin
-from app.api.admin import settings as settings_api, providers, credentials, logs, dashboard
+from app.api.admin import settings as settings_api, providers, credentials, proxies, logs, dashboard, models
 from app.core.config import settings
 from app.core.crypto import encrypt_secret, compute_fingerprint
 from app.core.database import AsyncSessionLocal
-from app.models.entities import Provider, ProviderCredential, DiscoveredModel
+from app.models.entities import Provider, ProviderCredential, DiscoveredModel, RequestLog
 from app.schemas.entities import CredentialCreate, CredentialUpdate, ProviderCreate, RouterApiKeyCreate, RouterApiKeyUpdate, DiscoveredModelUpdate
 from app.services.credential_service import CredentialService
 from app.services.api_key_service import ApiKeyService
@@ -22,7 +23,7 @@ from app.services.model_discovery_service import ModelDiscoveryService
 
 def app():
     a=FastAPI()
-    for route in [settings_api.router,providers.router,credentials.router,logs.router,dashboard.router]:a.include_router(route,prefix='/api/admin')
+    for route in [settings_api.router,providers.router,credentials.router,proxies.router,logs.router,dashboard.router,models.router]:a.include_router(route,prefix='/api/admin')
     a.dependency_overrides[get_current_admin]=lambda:'synthetic-admin'
     return a
 
@@ -96,6 +97,223 @@ async def test_p47_bad_log_date_rejected_instead_of_widening_query(path):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app(),raise_app_exceptions=False),base_url='http://fixture') as client:
         r=await client.get(path,params={'start_date':'garbage-date'})
         assert r.status_code==422
+
+
+@pytest.fixture
+async def audit_client():
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app()), base_url='http://fixture') as client:
+        yield client
+
+
+async def test_invalid_proxy_assignment_preserves_binding(audit_client):
+    async with AsyncSessionLocal() as db:
+        p = await provider(db)
+    proxy = await audit_client.post('/api/admin/proxies', json={'name':'local', 'host':'localhost', 'port':1080})
+    proxy_id = proxy.json()['id']
+    path = '/api/admin/credentials'
+    payload = {'name':'fixture', 'provider_id':p.id, 'api_key':uuid.uuid4().hex, 'proxy_id':proxy_id}
+    cid = (await audit_client.post(path, json=payload)).json()['id']
+    bulk = path + '/bulk-assign-proxy'
+    assert (await audit_client.post(bulk, json={'credential_ids':[cid]})).status_code == 422
+    for bad in (-1, 0, False, 2**31, 2**64):
+        data = {'proxy_id':bad}
+        assert (await audit_client.put(f'{path}/{cid}', json=data)).status_code in (400, 422)
+        assert (await audit_client.post(bulk, json={**data, 'credential_ids':[cid]})).status_code in (400, 422)
+        assert (await audit_client.post(path, json={**payload, **data, 'api_key':uuid.uuid4().hex})).status_code in (400, 422)
+    assert (await audit_client.put(f'{path}/{cid}', json={'notes':'ok'})).json()['proxy_id'] == proxy_id
+    cleared = (await audit_client.put(f'{path}/{cid}', json={'proxy_id':None})).json()
+    assert cleared['proxy_id'] is None and cleared['proxy_name'] is None
+    assigned = (await audit_client.put(f'{path}/{cid}', json={'proxy_id':proxy_id})).json()
+    assert (assigned['proxy_id'], assigned['proxy_name']) == (proxy_id, 'local')
+    async with AsyncSessionLocal() as db:
+        loaded = await CredentialService.get_credential(db, cid)
+        assert loaded.proxy.id == proxy_id
+        cleared, = await CredentialService.bulk_assign_proxy(db, [cid], None)
+        assert cleared.proxy_id is None and cleared.proxy_name is None and loaded.proxy is None
+
+
+async def test_key_edits_check_other_credentials(audit_client):
+    async with AsyncSessionLocal() as db:
+        p = await provider(db)
+        other = await credential(db, p)
+    path = '/api/admin/credentials'
+    key = uuid.uuid4().hex
+    payload = {'provider_id':p.id, 'name':'first', 'api_key':key}
+    cid = (await audit_client.post(path, json=payload)).json()['id']
+    assert (await audit_client.put(f'{path}/{cid}', json={'api_key':key})).status_code == 200
+    clash = await audit_client.put(f'{path}/{other.id}', json={'api_key':f' {key} '})
+    assert clash.status_code == 400 and key not in clash.text
+    async with AsyncSessionLocal() as db:
+        row = await db.get(ProviderCredential, other.id)
+        assert row.key_fingerprint != compute_fingerprint(key)
+        # Simulate duplicates saved by an older version.
+        row.key_fingerprint = compute_fingerprint(key)
+        await db.commit()
+    assert (await audit_client.post(path, json=payload)).status_code == 400
+
+
+async def test_proxy_input_validation(audit_client):
+    path = '/api/admin/proxies'
+    good = {'name':'local', 'host':'localhost', 'port':1080}
+    pid = (await audit_client.post(path, json=good)).json()['id']
+    for change in ({'host':'  '}, {'host':'http://:90'}, {'host':'localhost:oops'}, {'port':70000}, {'port':0}):
+        assert (await audit_client.post(path, json={**good, **change})).status_code == 422
+        assert (await audit_client.put(f'{path}/{pid}', json=change)).status_code == 422
+    saved = (await audit_client.put(f'{path}/{pid}', json={'name':'renamed'})).json()
+    assert (saved['host'], saved['port']) == ('localhost', 1080)
+    for raw in ('http://[', 'http://localhost:x', 'socks5://localhost:70000', 'http://localhost:0', ':80', 'localhost:no', 'u:p@localhost:bad'):
+        assert (await audit_client.post(path+'/parse', json={'raw':raw})).status_code == 400
+    parsed = await audit_client.post(path+'/parse', json={'raw':'socks5://[::1]:1080'})
+    assert parsed.json()['host'] == '::1'
+    for raw in ('localhost:1080', 'u:p@localhost:1080', 'localhost:1080:u:p', 'socks5://localhost'):
+        result = await audit_client.post(path+'/parse', json={'raw':raw})
+        assert (result.json()['host'], result.json()['port']) == ('localhost', 1080)
+    from app.services.proxy_service import ProxyService
+    assert await ProxyService.resolve_host_country('   ') == (None, None)
+
+
+async def test_batch_temperature_rejects_invalid_without_clearing(audit_client):
+    async with AsyncSessionLocal() as db:
+        p = await provider(db)
+        model = await ModelDiscoveryService.add_model_manually(db, p.id, None, 'temp', '')
+    path = '/api/admin/models/batch-update'
+    ids = {'model_ids':[model.id]}
+    assert (await audit_client.post(path, json={**ids, 'temperature':0.4})).status_code == 200
+    for bad in (3, -0.1, 'bad', 'NaN', True):
+        result = await audit_client.post(path, json={**ids, 'temperature':bad, 'enabled':False})
+        assert result.status_code in (400, 422)
+    assert (await audit_client.post(path, json={**ids, 'is_visible':True})).status_code == 200
+    async with AsyncSessionLocal() as db:
+        row = await db.get(DiscoveredModel, model.id)
+        assert row.temperature == 0.4 and row.enabled
+    assert (await audit_client.post(path, json={**ids, 'temperature':None})).status_code == 200
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(DiscoveredModel, model.id)).temperature is None
+
+
+async def test_analytics_last_calendar_bucket(audit_client):
+    for step, size in [('hour', 24), ('day', 1)]:
+        result = await audit_client.get('/api/admin/dashboard/detailed-stats', params={
+            'start_date':'9999-12-31', 'end_date':'9999-12-31', 'granularity':step})
+        assert result.status_code == 200 and len(result.json()['timeline']) == size
+    wide = await audit_client.get('/api/admin/dashboard/detailed-stats', params={
+        'start_date':'9998-01-01', 'end_date':'9999-12-31', 'granularity':'hour'})
+    assert wide.status_code == 422
+
+
+async def seed_audit_logs(rows):
+    marker = 'backend-audit-' + uuid.uuid4().hex
+    async with AsyncSessionLocal() as db:
+        db.add_all([RequestLog(request_id=f'{marker}-{i}', requested_model=marker,
+            created_at=timestamp, status=status, status_code=code, mode='JUDGE')
+            for i, (timestamp, status, code) in enumerate(rows)])
+        await db.commit()
+    return marker
+
+
+@pytest.mark.parametrize('period,hours', [('24h', 24), ('7d', 168), ('30d', 720)])
+async def test_analytics_rolling_windows_include_current_bucket(audit_client, monkeypatch, period, hours):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2025, 3, 5, 10, 15, tzinfo=tz)
+
+    monkeypatch.setattr('app.services.log_service.datetime', Clock)
+    now = Clock.now(timezone.utc)
+    marker = await seed_audit_logs([(now - timedelta(minutes=1), 'SUCCESS', 200),
+        (now - timedelta(hours=hours), 'SUCCESS', 200),
+        (now - timedelta(hours=hours, seconds=1), 'FAILED', 500)])
+    res = await audit_client.get('/api/admin/dashboard/detailed-stats',
+        params={'period': period, 'filter_type': 'model', 'filter_value': marker})
+    assert res.status_code == 200
+    data = res.json()
+    assert data['summary']['total_requests'] == 2
+    assert data['summary']['failed_requests'] == 0
+    assert data['timeline'][-1]['requests'] == 1
+    assert data['comparison']['requests_change_pct'] == 100
+
+
+async def test_judge_fallback_statuses_are_successes_in_analytics_and_logs(audit_client):
+    now = datetime.now(timezone.utc)
+    marker = await seed_audit_logs([(now, status, 200) for status in
+        ('SUCCESS', 'JUDGE_FALLBACK_SUCCESS', 'OVERFLOW_FALLBACK_SUCCESS')])
+    res = await audit_client.get('/api/admin/dashboard/detailed-stats',
+        params={'filter_type': 'model', 'filter_value': marker})
+    assert res.status_code == 200
+    summary = res.json()['summary']
+    assert (summary['successful_requests'], summary['failed_requests'], summary['fallback_requests']) == (3, 0, 2)
+    res = await audit_client.get('/api/admin/logs', params={'model': marker, 'has_fallback': True})
+    assert {r['status'] for r in res.json()} == {'JUDGE_FALLBACK_SUCCESS', 'OVERFLOW_FALLBACK_SUCCESS'}
+    assert res.headers['X-Total-Count'] == '2'
+    res = await audit_client.get('/api/admin/logs/summary', params={'model': marker})
+    assert res.json()['total_fallback_rescued'] == 2
+
+
+async def test_log_ranges_normalize_equivalent_offsets(audit_client):
+    marker = await seed_audit_logs([(datetime(2025, 3, 5, 10, tzinfo=timezone.utc), 'SUCCESS', 200)])
+    for start, end in [('09:55:00Z', '10:05:00Z'), ('11:55:00+02:00', '12:05:00+02:00')]:
+        params = {'model': marker, 'start_date': f'2025-03-05T{start}', 'end_date': f'2025-03-05T{end}'}
+        res = await audit_client.get('/api/admin/logs', params=params)
+        assert len(res.json()) == 1 and res.headers['X-Total-Count'] == '1'
+        res = await audit_client.get('/api/admin/logs/summary', params=params)
+        assert res.json()['total_requests'] == 1
+
+
+@pytest.mark.parametrize('bound', ['start_date', 'end_date'])
+async def test_analytics_applies_single_date_bound(audit_client, bound):
+    old = datetime(2025, 3, 4, 12, tzinfo=timezone.utc)
+    marker = await seed_audit_logs([(old, 'SUCCESS', 200), (old + timedelta(days=2), 'SUCCESS', 200)])
+    res = await audit_client.get('/api/admin/dashboard/detailed-stats', params={bound: '2025-03-05',
+        'filter_type': 'model', 'filter_value': marker})
+    assert res.status_code == 200 and res.json()['summary']['total_requests'] == 1
+
+
+@pytest.mark.parametrize('params', [{'limit':-1}, {'limit':0}, {'limit':501}, {'offset':-1}])
+async def test_log_pagination_rejects_invalid_bounds(audit_client, params):
+    assert (await audit_client.get('/api/admin/logs', params=params)).status_code == 422
+
+
+@pytest.mark.parametrize('override', [{'provider_model_id':'  '}, {'provider_model_id':123},
+    {'model_type':'unknown'}, {'context_length':-1}, {'max_output_tokens':-1}])
+async def test_manual_model_rejects_invalid_input(audit_client, override):
+    async with AsyncSessionLocal() as db:
+        p = await provider(db)
+    res = await audit_client.post('/api/admin/models/manual',
+        json={'provider_id': p.id, 'provider_model_id': 'example', **override})
+    assert res.status_code == 422
+
+
+async def test_manual_model_rejects_duplicate_in_same_scope(audit_client):
+    async with AsyncSessionLocal() as db:
+        p = await provider(db)
+        c = await credential(db, p)
+    path = '/api/admin/models/manual'
+    payload = {'provider_id': p.id, 'provider_model_id': 'example'}
+    assert (await audit_client.post(path, json=payload)).status_code == 201
+    duplicate = await audit_client.post(path, json={**payload, 'provider_model_id': f' {p.slug}/example '})
+    assert duplicate.status_code == 409
+    assert (await audit_client.post(path, json={**payload, 'credential_id': c.id})).status_code == 201
+
+
+@pytest.mark.parametrize('bulk', [False, True])
+async def test_model_type_edits_reset_jev_and_audio_metadata(audit_client, bulk):
+    async with AsyncSessionLocal() as db:
+        p = await provider(db)
+        model = await ModelDiscoveryService.add_model_manually(db, p.id, None, 'example-voice', '', model_type='tts')
+    for kind in ('jev', 'openai'):
+        data = {'model_type': kind}
+        if bulk:
+            response = await audit_client.post('/api/admin/models/batch-update', json={**data, 'model_ids':[model.id]})
+        else:
+            response = await audit_client.put(f'/api/admin/models/{model.id}', json=data)
+        assert response.status_code == 200
+        async with AsyncSessionLocal() as db:
+            saved = await ModelDiscoveryService.get_model_read(db, model.id)
+        assert saved is not None
+        expected = ['/chat/completions'] + (['/v1/systemone'] if kind == 'jev' else [])
+        assert saved.supported_endpoints == expected
+        assert saved.capabilities['system_one'] is (kind == 'jev')
+        assert saved.capabilities['text_to_speech'] is False
 
 
 @pytest.mark.asyncio

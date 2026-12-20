@@ -217,14 +217,17 @@ async def test_cancelled_cleanup_cannot_leave_client_schemas_reusable(monkeypatc
     source = adapter.stream_chat(request(tools=[{"type": "function", "function": {"name": "fixture"}}]), ModuleExecutionContext(model_id=MODEL, timeout=5))
     await anext(source)
     try:
-        await source.aclose()
-    except asyncio.CancelledError:
-        pass
-    assert streams[0].closed and not (tmp_path / "client-tools.json").exists()
-    if phase == "/abort":
-        assert any(path == "/mcp/client/disconnect" for _, path, _ in calls)
-    else:
-        assert stopped == [12345] and str(tmp_path) not in adapter._workers
+        try:
+            await source.aclose()
+        except asyncio.CancelledError:
+            pass
+        assert streams[0].closed and not (tmp_path / "client-tools.json").exists()
+        if phase == "/abort":
+            assert any(path == "/mcp/client/disconnect" for _, path, _ in calls)
+        else:
+            assert stopped == [12345] and str(tmp_path) not in adapter._workers
+    finally:
+        await adapter.close()
 
 
 def test_client_tool_names_map_without_collisions_and_forced_selection():

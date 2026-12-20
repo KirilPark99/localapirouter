@@ -130,7 +130,7 @@ export const fr: TranslationSchema = {
   },
   logs: {
     title: "Journaux des requêtes",
-    subtitle: "Inspection en direct des requêtes entrantes, cascades de tentatives et réponses.",
+    subtitle: "Inspection en temps réel des requêtes entrantes, des tentatives successives et des réponses des ensembles de modèles.",
     searchPlaceholder: "Rechercher par modèle, ID, statut ou fournisseur...",
     autoRefresh: "Actualisation automatique",
     clearLogs: "Effacer les journaux",

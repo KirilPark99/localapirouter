@@ -10,10 +10,10 @@ function getAuthHeader(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-export async function apiRequestWithMeta<T = any>(
+async function apiFetch(
   path: string,
   options: RequestInit = {}
-): Promise<{ data: T; headers: Headers }> {
+): Promise<Response> {
   const headers = {
     ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
     ...getAuthHeader(),
@@ -44,8 +44,19 @@ export async function apiRequestWithMeta<T = any>(
     throw new Error(errorDetail);
   }
 
-  const data = await response.json();
-  return { data, headers: response.headers };
+  return response;
+}
+
+export async function apiRequestBlob(path: string, options: RequestInit = {}): Promise<Blob> {
+  return (await apiFetch(path, options)).blob();
+}
+
+export async function apiRequestWithMeta<T = any>(
+  path: string,
+  options: RequestInit = {}
+): Promise<{ data: T; headers: Headers }> {
+  const response = await apiFetch(path, options);
+  return { data: await response.json(), headers: response.headers };
 }
 
 export async function apiRequest<T = any>(

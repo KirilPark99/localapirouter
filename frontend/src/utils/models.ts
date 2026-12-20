@@ -77,3 +77,9 @@ export function groupModelsByProvider(
 
   return groups;
 }
+
+export function isTtsModel(model: DiscoveredModel): boolean {
+  return model.model_type === "tts" || model.capabilities?.text_to_speech === true
+    || model.supported_endpoints?.some((endpoint) => endpoint.replace(/\/+$/, "").endsWith("/audio/speech")) === true
+    || /(?:^|[-_])tts(?:$|[-_])/i.test(model.provider_model_id.split("/").pop()?.split(":")[0] || "");
+}

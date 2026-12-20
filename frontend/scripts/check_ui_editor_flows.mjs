@@ -180,7 +180,7 @@ const cases = [
     h.state.setTargetA('two'); h.state.setTargetB('one'); h.render();
     for (const [search, category] of [['one', 'all'], ['nothing', 'all'], ['', 'routes'], ['', 'models']]) {
       h.state.setTargetSearch(search); h.state.setTargetTypeFilter(category); h.render();
-      h.effect('setTargetA'); h.effect('setTargetB'); h.render();
+      h.effect('setTargetA(allTargets'); h.effect('setTargetB'); h.render();
       assert.equal(h.state.targetA, 'two', 'search/category must not silently replace chosen model');
       assert.equal(h.state.targetB, 'one');
       assert.ok(nodes(h.state.view()).some(node => node.type === 'option' && node.props.value === 'two'), 'chosen hidden model remains selectable');
@@ -192,17 +192,17 @@ const cases = [
     const categoryButtons = nodes(h.state.view()).filter(node => node.type === 'button' && node.props.onClick?.toString().includes('setTargetTypeFilter') && !node.props.onClick.toString().includes('setMode'));
     assert.equal(categoryButtons.length, 5, 'exercise every actual category click handler');
     for (const button of categoryButtons) {
-      button.props.onClick(); h.render(); h.effect('setTargetA'); h.effect('setTargetB'); h.render();
+      button.props.onClick(); h.render(); h.effect('setTargetA(allTargets'); h.effect('setTargetB'); h.render();
       assert.equal(h.state.targetA, 'two', 'category button must filter choices, not choose a different target');
       assert.equal(h.state.targetB, 'one');
     }
     h.state.setRoutes([]); h.state.setFusions([]); h.state.setJudges([]); h.render();
-    h.state.setMode('audio'); h.render(); h.effect('setTargetA'); h.render();
+    h.state.setMode('audio'); h.render(); h.effect('setTargetA(allTargets'); h.render();
     assert.equal(h.state.targetA, 'audio');
     assert.ok(h.state.allTargets.every(item => item.type === 'model' && item.id === 'audio'));
-    h.state.setMode('chat'); h.render(); h.effect('setTargetA'); h.render();
+    h.state.setMode('chat'); h.render(); h.effect('setTargetA(allTargets'); h.render();
     assert.equal(h.state.targetA, 'one');
-    h.state.setModels([]); h.render(); h.effect('setTargetA'); h.render();
+    h.state.setModels([]); h.render(); h.effect('setTargetA(allTargets'); h.render();
     assert.equal(h.state.targetA, '');
   }],
 ];

@@ -38,6 +38,69 @@ from app.services.log_service import LogService
 
 class RoutingEngine:
     _round_robin_indices: Dict[str, int] = {}
+    # ponytail: one cursor per worker, like the circuit breaker; share storage if workers scale out.
+    _profile_positions: dict[tuple, tuple] = {}
+
+    @staticmethod
+    def _uses_profile_chain(provider):
+        return (getattr(provider, 'adapter_type', None) == 'custom_module'
+                and (getattr(provider, 'configuration', None) or {}).get('module_id') in {
+                    'codex_cli', 'agy_cli', 'grok_builder_cli', 'chatgpt_web', 'qoder',
+                })
+
+    @classmethod
+    def _profile_chain(cls, scope, items, rank):
+        """Stay on the current profile; only consuming a fallback advances the cursor."""
+        cursor = cls._profile_positions.get(scope, ())
+        # Keep the position even when the current profile is filtered out by cooldown.
+        ordered = sorted(items, key=lambda item: (rank(item) < cursor, rank(item)))
+        for item in ordered:
+            # An older in-flight request must not rewind a concurrent failover.
+            if cls._profile_positions.get(scope, ()) == cursor:
+                cursor = cls._profile_positions[scope] = rank(item)
+            yield item
+
+    @staticmethod
+    def _credential_rank(cred):
+        return cred.priority, -cred.weight, cred.id
+
+    @classmethod
+    def _direct_attempts(cls, candidates, request=None):
+        provider = candidates[0][0].provider
+        if cls._uses_profile_chain(provider) and all(model.provider_id == provider.id for _, model in candidates):
+            return cls._profile_chain((provider.id, None), candidates, lambda pair: cls._credential_rank(pair[0]))
+        if request is not None and len(candidates) > 1:
+            from app.routing.cache_affinity import apply_prompt_cache_affinity
+            candidates, _ = apply_prompt_cache_affinity(candidates, request)
+        return candidates
+
+    @classmethod
+    def _pool_attempts(cls, provider, creds, credential_id, group):
+        if credential_id is None and cls._uses_profile_chain(provider):
+            return cls._profile_chain((provider.id, group), creds, cls._credential_rank)
+        return iter(creds)
+
+    @classmethod
+    def _route_credentials(cls, profile, candidate, creds, request=None):
+        if cls._uses_profile_chain(candidate.provider):
+            return cls._pool_attempts(candidate.provider, creds, candidate.credential_id, candidate.credential_group)
+        if len(creds) > 1:
+            if request is not None and getattr(profile, 'strategy', 'priority') == 'cache-optimized':
+                from app.routing.cache_affinity import apply_prompt_cache_affinity
+                pairs, _ = apply_prompt_cache_affinity([(cred, candidate.model) for cred in creds], request)
+                return [cred for cred, _ in pairs]
+            if profile.randomize_keys:
+                creds = list(creds)
+                random.shuffle(creds)
+        return creds
+
+    @classmethod
+    async def _judge_credential(cls, db, profile):
+        provider = profile.judge_provider
+        cid, group = profile.judge_credential_id, profile.judge_credential_group
+        creds = await cls._candidate_credentials(db, provider, profile.judge_model,
+                                                 credential_id=cid, credential_group=group)
+        return next(cls._pool_attempts(provider, creds, cid, group), None)
 
     @staticmethod
     def _eligible(provider, model_obj, cred):
@@ -47,11 +110,12 @@ class RoutingEngine:
                     and circuit_breaker.is_available(cred.id, model_obj.provider_model_id)[0])
 
     @classmethod
-    async def _candidate_credentials(cls, db, provider, model_obj, *, credential_id=None, credential_group=None):
+    async def _candidate_credentials(cls, db, provider, model_obj, *, credential_id=None, credential_group=None,
+                                     explain_unavailable=False):
         if not provider or not model_obj or not provider.enabled or not model_obj.enabled or not model_obj.available:
             return []
         query = select(ProviderCredential).options(selectinload(ProviderCredential.proxy), selectinload(ProviderCredential.provider)).where(
-            ProviderCredential.provider_id == provider.id, ProviderCredential.enabled == True)
+            ProviderCredential.provider_id == provider.id)
         if credential_id is not None:
             query = query.where(ProviderCredential.id == credential_id)
         if credential_group:
@@ -60,8 +124,37 @@ class RoutingEngine:
         credentials = list((await db.execute(query)).scalars().all())
         available = [c for c in credentials if cls._eligible(provider, model_obj, c)]
         if not available:
-            cls._raise_terminal_freebuff_block(provider, credentials)
+            cls._raise_terminal_freebuff_block(provider, [c for c in credentials if c.enabled])
+            if explain_unavailable:
+                raise cls._unavailable_pool(credentials, model_obj.provider_model_id)
         return available
+
+    @staticmethod
+    def _unavailable_pool(credentials, model_id):
+        enabled = [cred for cred in credentials if cred.enabled]
+        if not enabled:
+            return RouterException('No enabled credentials are configured for this candidate',
+                                   ErrorCategory.MODEL_NOT_FOUND, status_code=503)
+        blocked = [circuit_breaker.availability_error(cred.id, model_id) for cred in enabled]
+        # Prefer a recoverable pool member over permanently invalid keys; never invent an auth failure.
+        for category in (ErrorCategory.RATE_LIMIT, ErrorCategory.UPSTREAM_5XX, ErrorCategory.TIMEOUT,
+                         ErrorCategory.AUTH_ERROR, ErrorCategory.MODEL_NOT_FOUND):
+            matches = [error for error in blocked if error is not None and error.category == category]
+            if matches:
+                return min(matches, key=lambda error: error.retry_after if error.retry_after is not None else float('inf'))
+        return RouterException('No available credentials for this candidate', ErrorCategory.MODEL_NOT_FOUND, status_code=503)
+
+    @staticmethod
+    def _record_dispatch_failure(cred, model_obj, error):
+        quota = {key: getattr(error, key) for key in ('quota_scope', 'quota_project', 'quota_limits')
+                 if getattr(error, key, None) is not None}
+        circuit_breaker.record_failure(cred.id, error.category, error.retry_after, error.message,
+                                       model_obj.provider_model_id, **quota)
+
+    @staticmethod
+    def _route_timeout(req_id):
+        return RouterException('Routing profile deadline exhausted; no further fallback was dispatched',
+                               ErrorCategory.TIMEOUT, status_code=504, request_id=req_id)
 
     @staticmethod
     def _raise_terminal_freebuff_block(provider, credentials):
@@ -97,7 +190,11 @@ class RoutingEngine:
 
     @classmethod
     async def _reserve_dispatch(cls, cred, provider, model_obj, request):
-        from app.services.audio_service import is_transcription_model
+        from app.services.audio_service import is_speech_model, is_transcription_model
+        if getattr(model_obj, 'model_type', None) == 'tts' or is_speech_model(
+                model_obj.provider_model_id, getattr(model_obj, 'supported_endpoints', ())):
+            raise RouterException('TTS models require /v1/audio/speech, not chat/completions',
+                                  ErrorCategory.INVALID_REQUEST, status_code=400)
         if getattr(model_obj, 'model_type', None) == 'audio' or is_transcription_model(
                 model_obj.provider_model_id, getattr(model_obj, 'supported_endpoints', ())):
             raise RouterException('Audio models require /v1/audio/transcriptions with a file, not chat/completions',
@@ -136,13 +233,17 @@ class RoutingEngine:
                 await quota.finish(dispatched=False)
             raise
 
-    @classmethod
-    def _dispatch_deadline(cls, timeout):
+    @staticmethod
+    def _dispatch_timeout(timeout):
         timeout = settings.DEFAULT_TIMEOUT_SECONDS if timeout is None else timeout
         if (not isinstance(timeout, (int, float)) or isinstance(timeout, bool)
                 or not math.isfinite(timeout) or timeout <= 0):
             raise RouterException('Dispatch timeout must be positive and finite', ErrorCategory.INVALID_REQUEST)
-        return time.monotonic() + timeout
+        return timeout
+
+    @classmethod
+    def _dispatch_deadline(cls, timeout):
+        return time.monotonic() + cls._dispatch_timeout(timeout)
 
     @staticmethod
     async def _pause_retry(error, attempt, deadline):
@@ -163,13 +264,19 @@ class RoutingEngine:
         deadline = cls._dispatch_deadline(kwargs.get('timeout'))
         request = kwargs['request']
         for attempt in range(retry_count + 1):
+            if time.monotonic() >= deadline:
+                raise cls._route_timeout(None)
             if not cls._eligible(provider, model_obj, cred):
-                raise RouterException('Credential/provider/model unavailable', ErrorCategory.MODEL_NOT_FOUND, status_code=503)
+                raise (circuit_breaker.availability_error(cred.id, model_obj.provider_model_id)
+                       or RouterException('Credential/provider/model unavailable', ErrorCategory.MODEL_NOT_FOUND, status_code=503))
             reservation, kwargs['request'], quota = await cls._reserve_dispatch(cred, provider, model_obj, kwargs['request'])
-            dispatch = LogService.start_dispatch(provider, model_obj, kwargs['request'], stream=False)
+            dispatch = None
             dispatch_started = time.perf_counter()
             actual_usage, dispatched = None, False
             try:
+                if time.monotonic() >= deadline:
+                    raise cls._route_timeout(None)
+                dispatch = LogService.start_dispatch(provider, model_obj, kwargs['request'], stream=False)
                 async with asyncio.timeout(max(0, deadline - time.monotonic())):
                     dispatched = True
                     response = await adapter.chat_completions(**kwargs)
@@ -187,8 +294,9 @@ class RoutingEngine:
                 error = e if isinstance(e, RouterException) else adapter.normalize_error(exception=e)
                 if getattr(kwargs['request'], '_upstream_submission_started', False):
                     error.replay_safe = False
-                if attempt >= retry_count or not error.is_retryable or error.category == ErrorCategory.RATE_LIMIT:
-                    circuit_breaker.record_failure(cred.id, error.category, error.retry_after, error.message, model_obj.provider_model_id)
+                if not dispatched or attempt >= retry_count or not error.is_retryable or error.category == ErrorCategory.RATE_LIMIT:
+                    if dispatched:
+                        cls._record_dispatch_failure(cred, model_obj, error)
                     raise error
             finally:
                 reservation.finish()
@@ -198,32 +306,46 @@ class RoutingEngine:
                     LogService.finish_dispatch(dispatch, 'CANCELLED', (time.perf_counter() - dispatch_started) * 1000)
             # Release capacity before backoff; all attempts share the caller's timeout.
             if not await cls._pause_retry(error, attempt, deadline):
-                circuit_breaker.record_failure(cred.id, error.category, error.retry_after, error.message, model_obj.provider_model_id)
+                cls._record_dispatch_failure(cred, model_obj, error)
                 raise error
 
     @classmethod
-    async def _dispatch_stream(cls, adapter, cred, provider, model_obj, *, retry_count=0, **kwargs):
+    async def _dispatch_stream(cls, adapter, cred, provider, model_obj, *, retry_count=0, idle_timeout=None, **kwargs):
         if not isinstance(retry_count, int) or isinstance(retry_count, bool) or not 0 <= retry_count <= 10:
             raise RouterException('retry_count must be between 0 and 10', ErrorCategory.INVALID_REQUEST)
         deadline = cls._dispatch_deadline(kwargs.get('timeout'))
+        idle_timeout = cls._dispatch_timeout(kwargs.get('timeout') if idle_timeout is None else idle_timeout)
+        # Transport read timeout is an idle window, not the remaining pre-output route budget.
+        kwargs['timeout'] = idle_timeout
         for attempt in range(retry_count + 1):
+            if time.monotonic() >= deadline:
+                raise cls._route_timeout(None)
             if not cls._eligible(provider, model_obj, cred):
-                raise RouterException('Credential/provider/model unavailable', ErrorCategory.MODEL_NOT_FOUND, status_code=503)
+                raise (circuit_breaker.availability_error(cred.id, model_obj.provider_model_id)
+                       or RouterException('Credential/provider/model unavailable', ErrorCategory.MODEL_NOT_FOUND, status_code=503))
             reservation, kwargs['request'], quota = await cls._reserve_dispatch(cred, provider, model_obj, kwargs['request'])
-            started = terminal = False
-            dispatch = LogService.start_dispatch(provider, model_obj, kwargs['request'], stream=True)
+            started = terminal = progress_started = False
+            dispatch = None
             dispatch_started = time.perf_counter()
             actual_tokens = None
             actual_usage, dispatched = None, False
             try:
+                if time.monotonic() >= deadline:
+                    raise cls._route_timeout(None)
+                dispatch = LogService.start_dispatch(provider, model_obj, kwargs['request'], stream=True)
                 async with aclosing(adapter.stream_chat(**kwargs)) as source:
                     while True:
                         try:
+                            if time.monotonic() >= deadline:
+                                raise TimeoutError
                             async with asyncio.timeout(max(0, deadline - time.monotonic())):
                                 dispatched = True
                                 chunk = await anext(source)
+                            if time.monotonic() >= deadline:
+                                raise TimeoutError
                         except StopAsyncIteration:
                             break
+                        done = False
                         for frame in chunk.replace('\r\n', '\n').split('\n\n'):
                             data_lines = [line[5:].lstrip(' ') for line in frame.split('\n') if line.startswith('data:')]
                             if not data_lines:
@@ -231,6 +353,7 @@ class RoutingEngine:
                             payload = '\n'.join(data_lines).strip()
                             if payload == '[DONE]':
                                 terminal = True
+                                done = True
                                 LogService.finish_dispatch(dispatch, 'SUCCESS', (time.perf_counter() - dispatch_started) * 1000)
                                 continue
                             try:
@@ -247,9 +370,27 @@ class RoutingEngine:
                                 actual_usage = usage
                                 LogService.dispatch_usage(dispatch, usage)
                                 actual_tokens = usage.get('total_tokens', usage.get('prompt_tokens', 0) + usage.get('completion_tokens', 0))
-                            terminal = terminal or any(c.get('finish_reason') for c in data.get('choices', []))
+                            for choice in data.get('choices', []):
+                                delta = choice.get('delta') or {}
+                                progress = (any(delta.get(key) for key in ('content', 'reasoning_content', 'reasoning'))
+                                    or any(any(detail.get(key) for key in ('text', 'thinking', 'summary', 'data', 'signature', 'encrypted_content'))
+                                           for detail in delta.get('reasoning_details') or [])
+                                    or any(any((call.get('function') or {}).get(key) for key in ('name', 'arguments'))
+                                           for call in delta.get('tool_calls') or [])
+                                    or any((delta.get('function_call') or {}).get(key) for key in ('name', 'arguments')))
+                                # Role-only frames, empty deltas, usage and heartbeats are not generation.
+                                if progress or (not terminal and choice.get('finish_reason')):
+                                    progress_started = True
+                                    deadline = time.monotonic() + idle_timeout
+                                terminal = terminal or bool(choice.get('finish_reason'))
                         started = True
+                        yielded_at = time.monotonic()
                         yield chunk
+                        if progress_started:
+                            # Downstream backpressure is not upstream inactivity.
+                            deadline += time.monotonic() - yielded_at
+                        if done:
+                            break
                 if not terminal:
                     raise RouterException('Upstream stream ended without a terminal event', ErrorCategory.UPSTREAM_5XX)
                 circuit_breaker.record_success(cred.id, model_obj.provider_model_id)
@@ -258,10 +399,13 @@ class RoutingEngine:
             except Exception as e:
                 LogService.finish_dispatch(dispatch, 'FAILED', (time.perf_counter() - dispatch_started) * 1000)
                 error = e if isinstance(e, RouterException) else adapter.normalize_error(exception=e)
-                if getattr(kwargs['request'], '_upstream_submission_started', False):
+                if isinstance(e, TimeoutError) and progress_started and time.monotonic() >= deadline:
+                    error = RouterException('Upstream stream idle timeout: no generation progress', ErrorCategory.TIMEOUT, status_code=504)
+                if started or getattr(kwargs['request'], '_upstream_submission_started', False):
                     error.replay_safe = False
-                if started or attempt >= retry_count or not error.is_retryable or error.category == ErrorCategory.RATE_LIMIT:
-                    circuit_breaker.record_failure(cred.id, error.category, error.retry_after, error.message, model_obj.provider_model_id)
+                if not dispatched or started or attempt >= retry_count or not error.is_retryable or error.category == ErrorCategory.RATE_LIMIT:
+                    if dispatched:
+                        cls._record_dispatch_failure(cred, model_obj, error)
                     raise error
             finally:
                 reservation.finish(actual_tokens)
@@ -270,11 +414,15 @@ class RoutingEngine:
                 if dispatch is not None and dispatch['status'] == 'RUNNING':
                     LogService.finish_dispatch(dispatch, 'CANCELLED', (time.perf_counter() - dispatch_started) * 1000)
             if not await cls._pause_retry(error, attempt, deadline):
-                circuit_breaker.record_failure(cred.id, error.category, error.retry_after, error.message, model_obj.provider_model_id)
+                cls._record_dispatch_failure(cred, model_obj, error)
                 raise error
 
     @classmethod
     def _order_candidates(cls, profile, candidates, request):
+        if (len(candidates) > 1 and cls._uses_profile_chain(getattr(candidates[0], 'provider', None))
+                and all(c.provider_id == candidates[0].provider_id and c.model is not None
+                        and c.model.provider_model_id == candidates[0].model.provider_model_id for c in candidates)):
+            return cls._profile_chain(('route', profile.id), candidates, lambda c: (c.priority_order, c.id))
         candidates = sorted(candidates, key=lambda c: c.priority_order)
         if getattr(profile, 'randomize_candidates', False):
             random.shuffle(candidates)
@@ -580,18 +728,14 @@ class RoutingEngine:
         t0: float,
         record_log: bool = True,
     ) -> ChatCompletionResponse:
-        candidates = await cls._get_candidate_credentials_for_model(db, model_str)
+        candidates = await cls._get_candidate_credentials_for_model(db, model_str, explain_unavailable=True)
         if not candidates:
             await cls._raise_no_candidates(db, model_str, req_id)
-
-        if len(candidates) > 1:
-            from app.routing.cache_affinity import apply_prompt_cache_affinity
-            candidates, _ = apply_prompt_cache_affinity(candidates, request)
 
         attempts_trace = []
         last_exception = None
 
-        for attempt_idx, (cred, model_obj) in enumerate(candidates, start=1):
+        for attempt_idx, (cred, model_obj) in enumerate(cls._direct_attempts(candidates, request), start=1):
             provider = cred.provider
             api_key = decrypt_secret(cred.encrypted_api_key)
             proxy_url = ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None
@@ -726,17 +870,13 @@ class RoutingEngine:
         t0: float,
         record_log: bool = True,
     ) -> AsyncGenerator[str, None]:
-        candidates = await cls._get_candidate_credentials_for_model(db, model_str)
+        candidates = await cls._get_candidate_credentials_for_model(db, model_str, explain_unavailable=True)
         if not candidates:
             await cls._raise_no_candidates(db, model_str, req_id)
 
-        if len(candidates) > 1:
-            from app.routing.cache_affinity import apply_prompt_cache_affinity
-            candidates, _ = apply_prompt_cache_affinity(candidates, request)
-
         last_exception = None
         attempts_trace = []
-        for attempt_idx, (cred, model_obj) in enumerate(candidates, start=1):
+        for attempt_idx, (cred, model_obj) in enumerate(cls._direct_attempts(candidates, request), start=1):
             provider = cred.provider
             api_key = decrypt_secret(cred.encrypted_api_key)
             proxy_url = ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None
@@ -968,6 +1108,7 @@ class RoutingEngine:
         parent_attempts_trace: Optional[List[Dict[str, Any]]] = None,
         root_model_str: Optional[str] = None,
         record_log: bool = True,
+        route_deadline: Optional[float] = None,
     ) -> ChatCompletionResponse:
         profile = await RoutingService.get_profile_by_slug(db, model_str)
         if not profile or not profile.enabled:
@@ -977,8 +1118,6 @@ class RoutingEngine:
         if not candidates:
             raise RouterException(f"Routing profile '{model_str}' has no active candidates", ErrorCategory.MODEL_NOT_FOUND, request_id=req_id)
 
-        candidates = cls._order_candidates(profile, candidates, request)
-
         active_visited = set(visited_profile_ids or set())
         is_sub_route = bool(visited_profile_ids) or not record_log
         effective_root_model = root_model_str or model_str
@@ -986,8 +1125,14 @@ class RoutingEngine:
 
         attempts_trace = parent_attempts_trace if parent_attempts_trace is not None else []
         last_exception = None
+        deadline = cls._dispatch_deadline(profile.timeout_seconds)
+        if route_deadline is not None:
+            deadline = min(deadline, route_deadline)
 
-        for cand_idx, candidate in enumerate(candidates):
+        for candidate in cls._order_candidates(profile, candidates, request):
+            if time.monotonic() >= deadline:
+                last_exception = cls._route_timeout(req_id)
+                break
             # Handle NESTED ROUTING PROFILE Candidate
             if candidate.candidate_type == "profile" or candidate.target_profile_id is not None:
                 attempt_idx = len(attempts_trace) + 1
@@ -1042,6 +1187,7 @@ class RoutingEngine:
                         parent_attempts_trace=attempts_trace,
                         root_model_str=effective_root_model,
                         record_log=record_log,
+                        route_deadline=deadline,
                     )
                     return sub_response
                 except Exception as e:
@@ -1094,39 +1240,48 @@ class RoutingEngine:
             # Get credentials to attempt for this candidate:
             # If candidate.credential_id is set -> try only that specific credential.
             # If candidate.credential_id is None -> Full Fallback across all active credentials of this provider!
-            creds_to_try = await cls._candidate_credentials(db, provider, model_obj,
-                credential_id=candidate.credential_id, credential_group=candidate.credential_group)
-
-            # Random key selection is built-in by default across available credentials
-            if len(creds_to_try) > 1:
-                creds_to_try = list(creds_to_try)
-                if getattr(profile, "strategy", "priority") == "cache-optimized":
-                    from app.routing.cache_affinity import apply_prompt_cache_affinity
-                    pairs, _ = apply_prompt_cache_affinity([(cred, model_obj) for cred in creds_to_try], request)
-                    creds_to_try = [cred for cred, _ in pairs]
-                elif profile.randomize_keys:
-                    random.shuffle(creds_to_try)
+            try:
+                creds_to_try = await cls._candidate_credentials(db, provider, model_obj,
+                    credential_id=candidate.credential_id, credential_group=candidate.credential_group,
+                    explain_unavailable=True)
+            except RouterException as error:
+                if not error.replay_safe:
+                    raise
+                if last_exception is None or error.category != ErrorCategory.MODEL_NOT_FOUND:
+                    last_exception = error
+                attempts_trace.append({
+                    'attempt_number': len(attempts_trace) + 1,
+                    'provider_name': provider.name, 'credential_name': 'None',
+                    'model_name': model_obj.display_name or model_obj.provider_model_id,
+                    'status': 'SKIPPED', 'http_status': error.status_code,
+                    'error_category': error.category.value, 'error_message': error.message,
+                    'latency_ms': 0.0,
+                })
+                continue
 
             cand_model_name = f"[{profile.name}] {model_obj.display_name or model_obj.provider_model_id}" if is_sub_route else (model_obj.display_name or model_obj.provider_model_id)
 
             if not creds_to_try:
+                last_exception = RouterException('No eligible credentials for this candidate',
+                                                 ErrorCategory.MODEL_NOT_FOUND, status_code=503)
                 attempts_trace.append({
-                    "attempt_number": len(attempts_trace) + 1,
-                    "provider_name": provider.name if provider else "Unknown",
-                    "credential_name": "None",
-                    "model_name": cand_model_name if model_obj else "Unknown",
-                    "status": "FAILED",
-                    "error_category": "AUTH_ERROR",
-                    "error_message": "No enabled credential available for candidate",
-                    "latency_ms": 0.0,
+                    'attempt_number': len(attempts_trace) + 1,
+                    'provider_name': provider.name, 'credential_name': 'None',
+                    'model_name': cand_model_name, 'status': 'SKIPPED', 'http_status': 503,
+                    'error_category': last_exception.category.value,
+                    'error_message': last_exception.message, 'latency_ms': 0.0,
                 })
                 continue
 
             # Iterate over credentials for this candidate (supporting full fallback across all keys)
-            for cred_idx, cred in enumerate(creds_to_try):
+            for cred in cls._route_credentials(profile, candidate, creds_to_try, request):
+                if time.monotonic() >= deadline:
+                    last_exception = cls._route_timeout(req_id)
+                    break
                 # Circuit breaker check
                 is_avail, reason = circuit_breaker.is_available(cred.id, model_obj.provider_model_id)
                 if not is_avail:
+                    last_exception = circuit_breaker.availability_error(cred.id, model_obj.provider_model_id) or last_exception
                     raw_status = circuit_breaker.get_status(cred.id, model_obj.provider_model_id).get("status")
                     cred_status = raw_status.value if hasattr(raw_status, "value") else str(raw_status)
                     attempts_trace.append({
@@ -1146,7 +1301,10 @@ class RoutingEngine:
                 api_key = decrypt_secret(cred.encrypted_api_key)
                 proxy_url = ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None
                 adapter = get_adapter(provider.adapter_type)
-                candidate_timeout = float(profile.timeout_seconds)
+                candidate_timeout = deadline - time.monotonic()
+                if candidate_timeout <= 0:
+                    last_exception = cls._route_timeout(req_id)
+                    break
 
                 # Apply candidate/profile thinking effort override
                 eff_thinking = (
@@ -1270,7 +1428,7 @@ class RoutingEngine:
                 latency_ms=total_latency,
                 router_key_id=router_key.id if router_key else None,
                 error_category=last_exception.category.value if (last_exception and hasattr(last_exception.category, "value")) else ("UPSTREAM_5XX" if not last_exception else str(last_exception.category)),
-                error_message=f"All {len(candidates)} candidates in route failed",
+                error_message=f"All {len(candidates)} candidates in route failed. Last: {last_exception.message if last_exception else 'No eligible candidate'}",
                 attempts=attempts_trace,
             )
 
@@ -1297,6 +1455,7 @@ class RoutingEngine:
         parent_attempts_trace: Optional[List[Dict[str, Any]]] = None,
         root_model_str: Optional[str] = None,
         record_log: bool = True,
+        route_deadline: Optional[float] = None,
     ) -> AsyncGenerator[str, None]:
         profile = await RoutingService.get_profile_by_slug(db, model_str)
         if not profile or not profile.enabled:
@@ -1306,8 +1465,6 @@ class RoutingEngine:
         if not candidates:
             raise RouterException(f"Routing profile '{model_str}' has no active candidates", ErrorCategory.MODEL_NOT_FOUND, request_id=req_id)
 
-        candidates = cls._order_candidates(profile, candidates, request)
-
         is_sub_route = bool(visited_profile_ids) or not record_log
         effective_root_model = root_model_str or model_str
         active_visited = set(visited_profile_ids or set())
@@ -1315,7 +1472,13 @@ class RoutingEngine:
 
         last_exception = None
         attempts_trace = parent_attempts_trace if parent_attempts_trace is not None else []
-        for cand_idx, candidate in enumerate(candidates):
+        deadline = cls._dispatch_deadline(profile.timeout_seconds)
+        if route_deadline is not None:
+            deadline = min(deadline, route_deadline)
+        for candidate in cls._order_candidates(profile, candidates, request):
+            if time.monotonic() >= deadline:
+                last_exception = cls._route_timeout(req_id)
+                break
             # Handle NESTED ROUTING PROFILE Candidate
             if candidate.candidate_type == "profile" or candidate.target_profile_id is not None:
                 attempt_idx = len(attempts_trace) + 1
@@ -1370,6 +1533,7 @@ class RoutingEngine:
                         parent_attempts_trace=attempts_trace,
                         root_model_str=effective_root_model,
                         record_log=record_log,
+                        route_deadline=deadline,
                     )) as source:
                         async for chunk in source:
                             stream_started = True
@@ -1425,37 +1589,46 @@ class RoutingEngine:
                 continue
 
             # Get credentials to attempt for this candidate:
-            creds_to_try = await cls._candidate_credentials(db, provider, model_obj,
-                credential_id=candidate.credential_id, credential_group=candidate.credential_group)
-
-            # Random key selection is built-in by default across available credentials
-            if len(creds_to_try) > 1:
-                creds_to_try = list(creds_to_try)
-                if getattr(profile, "strategy", "priority") == "cache-optimized":
-                    from app.routing.cache_affinity import apply_prompt_cache_affinity
-                    pairs, _ = apply_prompt_cache_affinity([(cred, model_obj) for cred in creds_to_try], request)
-                    creds_to_try = [cred for cred, _ in pairs]
-                elif profile.randomize_keys:
-                    random.shuffle(creds_to_try)
+            try:
+                creds_to_try = await cls._candidate_credentials(db, provider, model_obj,
+                    credential_id=candidate.credential_id, credential_group=candidate.credential_group,
+                    explain_unavailable=True)
+            except RouterException as error:
+                if not error.replay_safe:
+                    raise
+                if last_exception is None or error.category != ErrorCategory.MODEL_NOT_FOUND:
+                    last_exception = error
+                attempts_trace.append({
+                    'attempt_number': len(attempts_trace) + 1,
+                    'provider_name': provider.name, 'credential_name': 'None',
+                    'model_name': model_obj.display_name or model_obj.provider_model_id,
+                    'status': 'SKIPPED', 'http_status': error.status_code,
+                    'error_category': error.category.value, 'error_message': error.message,
+                    'latency_ms': 0.0,
+                })
+                continue
 
             cand_model_name = f"[{profile.name}] {model_obj.display_name or model_obj.provider_model_id}" if is_sub_route else (model_obj.display_name or model_obj.provider_model_id)
 
             if not creds_to_try:
+                last_exception = RouterException('No eligible credentials for this candidate',
+                                                 ErrorCategory.MODEL_NOT_FOUND, status_code=503)
                 attempts_trace.append({
-                    "attempt_number": len(attempts_trace) + 1,
-                    "provider_name": provider.name if provider else "Unknown",
-                    "credential_name": "None",
-                    "model_name": cand_model_name if model_obj else "Unknown",
-                    "status": "FAILED",
-                    "error_category": "AUTH_ERROR",
-                    "error_message": "No enabled credential available for candidate",
-                    "latency_ms": 0.0,
+                    'attempt_number': len(attempts_trace) + 1,
+                    'provider_name': provider.name, 'credential_name': 'None',
+                    'model_name': cand_model_name, 'status': 'SKIPPED', 'http_status': 503,
+                    'error_category': last_exception.category.value,
+                    'error_message': last_exception.message, 'latency_ms': 0.0,
                 })
                 continue
 
-            for cred_idx, cred in enumerate(creds_to_try):
+            for cred in cls._route_credentials(profile, candidate, creds_to_try, request):
+                if time.monotonic() >= deadline:
+                    last_exception = cls._route_timeout(req_id)
+                    break
                 is_avail, reason = circuit_breaker.is_available(cred.id, model_obj.provider_model_id)
                 if not is_avail:
+                    last_exception = circuit_breaker.availability_error(cred.id, model_obj.provider_model_id) or last_exception
                     raw_status = circuit_breaker.get_status(cred.id, model_obj.provider_model_id).get("status")
                     cred_status = raw_status.value if hasattr(raw_status, "value") else str(raw_status)
                     attempts_trace.append({
@@ -1473,7 +1646,10 @@ class RoutingEngine:
                 api_key = decrypt_secret(cred.encrypted_api_key)
                 proxy_url = ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None
                 adapter = get_adapter(provider.adapter_type)
-                candidate_timeout = float(profile.timeout_seconds)
+                candidate_timeout = deadline - time.monotonic()
+                if candidate_timeout <= 0:
+                    last_exception = cls._route_timeout(req_id)
+                    break
 
                 # Apply candidate/profile thinking effort override
                 eff_thinking = (
@@ -1499,6 +1675,7 @@ class RoutingEngine:
 
                 try:
                     async with aclosing(cls._dispatch_stream(adapter, cred, provider, model_obj, retry_count=profile.retry_count,
+                        idle_timeout=profile.timeout_seconds,
                         base_url=provider.base_url,
                         api_key=api_key,
                         model_id=model_obj.provider_model_id,
@@ -1680,7 +1857,7 @@ class RoutingEngine:
 
     @classmethod
     async def _get_candidate_credentials_for_model(
-        cls, db: AsyncSession, model_str: str
+        cls, db: AsyncSession, model_str: str, *, explain_unavailable: bool = False
     ) -> List[Tuple[ProviderCredential, DiscoveredModel]]:
         """
         Resolves candidate credentials for direct model routing.
@@ -1827,16 +2004,20 @@ class RoutingEngine:
             valid_pairs.append((target_model.credential, target_model))
 
         if not valid_pairs:
+            if explain_unavailable:
+                raise cls._unavailable_pool(list(p_creds), target_model.provider_model_id)
             return []
 
         # Step 5: Separate into available (non-cooldown) and cooldown/unavailable pairs
         available_pairs = [pair for pair in valid_pairs if circuit_breaker.is_available(pair[0].id, pair[1].provider_model_id)[0]]
         if not available_pairs:
             cls._raise_terminal_freebuff_block(provider, [pair[0] for pair in valid_pairs])
+            if explain_unavailable:
+                raise cls._unavailable_pool([pair[0] for pair in valid_pairs], target_model.provider_model_id)
         active_pool = available_pairs
 
         # Default random key selection across available credentials for this provider/model
-        if len(active_pool) > 1:
+        if len(active_pool) > 1 and not cls._uses_profile_chain(provider):
             active_pool = list(active_pool)
             random.shuffle(active_pool)
 
@@ -1848,7 +2029,7 @@ class RoutingEngine:
     async def _select_credential_for_model(
         cls, db: AsyncSession, model_str: str
     ) -> Tuple[Optional[ProviderCredential], Optional[DiscoveredModel]]:
-        candidates = await cls._get_candidate_credentials_for_model(db, model_str)
+        candidates = await cls._get_candidate_credentials_for_model(db, model_str, explain_unavailable=True)
         if not candidates:
             return None, None
         return candidates[0]

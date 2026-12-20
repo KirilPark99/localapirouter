@@ -11,7 +11,7 @@ function check(name, fn) { try { fn(); console.log(`PASS ${name}`); passed++; } 
 const read = name => fs.readFileSync(path.join(root, 'src', name), 'utf8');
 function load(name, { states = [], changes = [], refs = [], effects = [], globals = {}, imports = {} } = {}) {
   let index = 0, refIndex = 0;
-  const react = { useState: initial => { const slot = index++; return [states[slot] ?? (typeof initial === 'function' ? initial() : initial), value => changes.push([slot, value])]; }, useMemo: fn => fn(), useRef: () => ({ current: refs[refIndex++] ?? null }), useId: () => 'test-title', useEffect: fn => effects.push(fn), useLayoutEffect: fn => effects.push(fn) };
+  const react = { lazy: fn => fn, Suspense: 'Suspense', useState: initial => { const slot = index++; return [states[slot] ?? (typeof initial === 'function' ? initial() : initial), value => changes.push([slot, value])]; }, useMemo: fn => fn(), useRef: () => ({ current: refs[refIndex++] ?? null }), useId: () => 'test-title', useEffect: fn => effects.push(fn), useLayoutEffect: fn => effects.push(fn) };
   const jsx = (type, props) => ({ type, props: props || {} });
   const exports = {};
   const code = ts.transpileModule(read(name), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
@@ -107,6 +107,21 @@ check('hash listener synchronizes history and normalizes invalid IDs', () => {
   assert.equal(window.location.hash, '#dashboard'); assert.equal(changes.at(-2)[1], 'dashboard');
   cleanup(); assert.equal(listeners.hashchange, undefined);
 });
+{
+  const effects = [], changes = [];
+  const globals = { window: { location: { hash: '' } }, localStorage: { getItem: () => null } };
+  const imports = {
+    './i18n/context': { useI18n: () => ({ t: { header: { connecting: 'Connecting' } } }) },
+    './api/client': { apiRequest: async path => { assert.equal(path, '/api/admin/auth/me'); return { username: 'sso' }; } },
+  };
+  load('App.tsx', { effects, changes, globals, imports }).App();
+  effects.at(-1)();
+  await new Promise(resolve => setImmediate(resolve));
+  check('cookie-only login restores the authenticated dashboard', () => {
+    assert.ok(changes.some(([slot, value]) => slot === 0 && value === true));
+    assert.ok(changes.some(([, value]) => value === 'sso'));
+  });
+}
 check('latency missing/idle buckets remain unknown, not zero', () => {
   for (const bucket of [timeline[2], { ...timeline[2], requests: 8, avg_latency_ms: null }, { ...timeline[2], requests: 8, avg_latency_ms: undefined }]) {
     const { ActivityChart } = load('components/ActivityChart.tsx', { states: ['area', 'latency'] });

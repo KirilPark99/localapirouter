@@ -33,10 +33,10 @@ import { StatusBadge } from "../components/StatusBadge";
 import { LoadError } from "../components/LoadError";
 import { LogDetailDrawer } from "../components/LogDetailDrawer";
 import { useI18n } from "../i18n";
-import { formatLogCost, getRequestLogTelemetry, telemetryValue } from "../utils/requestLogTelemetry";
+import { csvRows, replayLog, formatLogCost, getRequestLogTelemetry, telemetryValue } from "../utils/requestLogTelemetry";
 
 export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
-  const { t , tr } = useI18n();
+  const { t, language, tr } = useI18n();
   const [logs, setLogs] = useState<RequestLog[]>([]);
   const [summary, setSummary] = useState<LogsSummaryResponse | null>(null);
   const [totalCount, setTotalCount] = useState<number>(0);
@@ -112,12 +112,13 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
 
   // Debounce search input
   useEffect(() => {
+    if (searchInput === searchQuery) return;
     const timer = setTimeout(() => {
       setSearchQuery(searchInput);
       setPage(1);
     }, 350);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, searchQuery]);
 
   // Compute actual date parameters based on selected period
   const getDateRangeParams = useCallback(() => {
@@ -159,7 +160,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
       }
       if (start) qs += `&start_date=${encodeURIComponent(start)}`;
       if (end) qs += `&end_date=${encodeURIComponent(end)}`;
-      if (modeFilter) qs += `&mode=${encodeURIComponent(modeFilter)}`;
+      if (modeFilter || quickPreset === "fusion") qs += `&mode=${encodeURIComponent(modeFilter || "FUSION")}`;
       if (statusFilter) qs += `&status=${encodeURIComponent(statusFilter)}`;
       if (statusCodeFilter) qs += `&status_code=${encodeURIComponent(statusCodeFilter)}`;
       if (providerFilter) qs += `&provider_id=${encodeURIComponent(providerFilter)}`;
@@ -170,7 +171,6 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
       if (quickPreset === "fallback") qs += `&has_fallback=true`;
       if (quickPreset === "stream") qs += `&is_stream=true`;
       if (quickPreset === "slow") qs += `&min_latency=2000`;
-      if (quickPreset === "fusion") qs += `&mode=FUSION`;
 
       if (searchQuery.trim()) qs += `&search=${encodeURIComponent(searchQuery.trim())}`;
       if (sortBy) qs += `&sort_by=${encodeURIComponent(sortBy)}`;
@@ -249,7 +249,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
   const formatDateTime = (isoString: string) => {
     if (!isoString) return "—";
     const d = new Date(isoString);
-    return d.toLocaleString("sv-SE", {
+    return d.toLocaleString(language, {
       month: "2-digit",
       day: "2-digit",
       hour: "2-digit",
@@ -259,13 +259,9 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
   };
 
   const handleReplayInPlayground = (log: RequestLog) => {
-    sessionStorage.setItem(
-      "replay_log_data",
-      JSON.stringify({
-        model: log.requested_model,
-        prompt: log.prompt_content || "",
-      })
-    );
+    const replay = replayLog(log);
+    if (!replay) return;
+    sessionStorage.setItem("replay_log_data", JSON.stringify(replay));
     onReplay();
   };
 
@@ -343,20 +339,17 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
       (l.input_tokens + l.output_tokens).toString(),
       formatLogCost(l),
       (l.attempts?.length || 1).toString(),
-      (l.error_message || "").replace(/"/g, '""'),
+      l.error_message || "",
     ]);
 
-    const csvContent =
-      "data:text/csv;charset=utf-8,\uFEFF" +
-      [headers.join(","), ...rows.map((r) => r.map((cell) => `"${cell}"`).join(","))].join("\n");
-
-    const encodedUri = encodeURI(csvContent);
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csvRows([headers, ...rows])], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", url);
     link.setAttribute("download", `request_logs_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
     setShowExportMenu(false);
   };
 
@@ -388,7 +381,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
               {t.logs.title}
             </h1>
             <span className="px-2 py-0.5 rounded-full text-xs font-mono font-semibold bg-indigo-950 text-indigo-300 border border-indigo-800/60">
-              {totalCount.toLocaleString()} logs
+              {`${t.nav.logs}: ${totalCount.toLocaleString(language)}`}
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
@@ -406,10 +399,10 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                 ? "bg-emerald-950/80 border-emerald-600/60 text-emerald-300 shadow-md shadow-emerald-950/50"
                 : "bg-slate-900/80 border-white/[0.08] text-slate-400 hover:bg-slate-800 hover:text-slate-200"
             }`}
-            title="Auto-refresh request logs every 4 seconds (Live Tail)"
+            aria-pressed={autoRefresh}
           >
             <Radio size={13} className={autoRefresh ? "animate-pulse text-emerald-400" : "text-slate-500"} />
-            <span>Live Tail: {autoRefresh ? "ON" : "OFF"}</span>
+            <span>{tr("Auto-refresh")}: {autoRefresh ? t.common.enabled : t.common.disabled}</span>
           </button>
 
           {/* Export Dropdown */}
@@ -417,27 +410,28 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
             <button
               onClick={() => setShowExportMenu(!showExportMenu)}
               className="btn-press flex items-center gap-1.5 px-3 py-2 bg-slate-900/80 hover:bg-slate-800 border border-white/[0.08] text-slate-300 rounded-xl text-xs transition-colors cursor-pointer"
-              title={t.common.export}
+              aria-expanded={showExportMenu}
+               disabled={!logs.length}
             >
               <Download size={13} className="text-indigo-400" />
-              <span>{t.common.export}</span>
+              <span>{tr("Export current page")}</span>
             </button>
 
             {showExportMenu && (
-              <div className="absolute right-0 mt-1.5 w-44 glass-panel border border-white/[0.1] rounded-2xl shadow-2xl z-30 p-1.5 space-y-1">
+              <div className="absolute end-0 mt-1.5 w-44 glass-panel border border-white/[0.1] rounded-2xl shadow-2xl z-30 p-1.5 space-y-1">
                 <button
                   onClick={exportToCSV}
                   className="btn-press w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors text-left cursor-pointer"
                 >
                   <FileSpreadsheet size={14} className="text-emerald-400" />
-                  <span>Export to CSV</span>
+                  <span>CSV</span>
                 </button>
                 <button
                   onClick={exportToJSON}
                   className="btn-press w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors text-left cursor-pointer"
                 >
                   <FileJson size={14} className="text-amber-400" />
-                  <span>Export to JSON</span>
+                  <span>JSON</span>
                 </button>
               </div>
             )}
@@ -463,7 +457,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
             {/* Filtered Count */}
             <div className="flex items-center gap-1.5">
               <span className="text-slate-400">Sample:</span>
-              <span className="font-bold font-mono text-slate-100">{summary.total_requests.toLocaleString()}</span>
+              <span className="font-bold font-mono text-slate-100">{summary.total_requests.toLocaleString(language)}</span>
             </div>
 
             {/* Error Rate */}
@@ -474,7 +468,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                   summary.total_errors > 0 ? "text-rose-400" : "text-emerald-400"
                 }`}
               >
-                {summary.total_errors.toLocaleString()} ({summary.error_rate}%)
+                {summary.total_errors.toLocaleString(language)} ({summary.error_rate}%)
               </span>
             </div>
 
@@ -483,7 +477,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
               <GitFork size={13} className="text-purple-400" />
               <span className="text-slate-400">Fallback Rescued:</span>
               <span className="font-bold font-mono text-purple-300">
-                {summary.total_fallback_rescued.toLocaleString()}
+                {summary.total_fallback_rescued.toLocaleString(language)}
               </span>
             </div>
 
@@ -498,8 +492,8 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
             <div className="flex items-center gap-1.5 pl-4">
               <Zap size={13} className="text-amber-400" />
               <span className="text-slate-400">Tokens:</span>
-              <span className="font-bold font-mono text-amber-300" title={`In: ${summary.total_prompt_tokens.toLocaleString()} • Out: ${summary.total_completion_tokens.toLocaleString()} • Cache: ${summary.total_cached_tokens.toLocaleString()}`}>
-                {summary.total_tokens.toLocaleString()}
+              <span className="font-bold font-mono text-amber-300" title={`In: ${summary.total_prompt_tokens.toLocaleString(language)} • Out: ${summary.total_completion_tokens.toLocaleString(language)} • Cache: ${summary.total_cached_tokens.toLocaleString(language)}`}>
+                {summary.total_tokens.toLocaleString(language)}
               </span>
             </div>
 
@@ -530,17 +524,18 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
           {/* Quick Preset Chips */}
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             {[
-              { id: "", label: "All Requests" },
-              { id: "fusion", label: "🧬 Fusion Ensemble" },
-              { id: "errors", label: "🔴 Errors Only" },
-              { id: "fallback", label: "🟣 Fallback Rescued" },
-              { id: "stream", label: "⚡ Streaming" },
-              { id: "slow", label: "⏳ Slow (>2s)" },
+              { id: "", label: tr("All requests") },
+              { id: "fusion", label: `🧬 ${t.nav.fusion}` },
+              { id: "errors", label: `🔴 ${tr("Errors only")}` },
+              { id: "fallback", label: `🟣 ${tr("Recovered by fallback")}` },
+              { id: "stream", label: `⚡ ${tr("Streaming")}` },
+              { id: "slow", label: `⏳ ${tr("Slow requests (>2 s)")}` },
             ].map((chip) => (
               <button
                 key={chip.id}
                 onClick={() => {
                   setQuickPreset(chip.id);
+                  if (chip.id === "fusion") setModeFilter("");
                   setPage(1);
                 }}
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all ${
@@ -727,19 +722,25 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
           <div className="p-3 bg-slate-950/80 rounded-xl border border-slate-800 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs pt-3">
             {/* Mode Select */}
             <div>
-              <label className="text-[10px] uppercase text-slate-400 block mb-1">Routing Mode</label>
+              <label htmlFor="logs-mode" className="text-[10px] uppercase text-slate-400 block mb-1">{tr("Routing mode")}</label>
               <select
+                id="logs-mode"
                 value={modeFilter}
                 onChange={(e) => {
                   setModeFilter(e.target.value);
+                  if (quickPreset === "fusion") setQuickPreset("");
                   setPage(1);
                 }}
                 className="w-full px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:border-indigo-500 focus:outline-none"
               >
-                <option value="">All Modes</option>
+                <option value="">{t.common.all}</option>
                 <option value="DIRECT">DIRECT</option>
-                <option value="PRIORITY">PRIORITY (Fallback)</option>
-                <option value="FUSION">FUSION (Ensemble)</option>
+                <option value="PRIORITY">PRIORITY</option>
+                <option value="FUSION">{t.nav.fusion}</option>
+                <option value="JUDGE">{t.nav.judge}</option>
+                <option value="JEV">Jev (System One)</option>
+                <option value="AUDIO">{tr("Audio (STT)")}</option>
+                <option value="TTS">{tr("Speech (TTS)")}</option>
               </select>
             </div>
 
@@ -1071,7 +1072,9 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
 
                       {/* Inspect Action */}
                       <td className="py-2 px-2 text-center text-slate-500 group-hover:text-indigo-400 w-8">
-                        <Eye size={14} className="mx-auto" />
+                        <button type="button" aria-label={`${t.common.details}: ${l.request_id}`} className="rounded p-1 hover:text-indigo-300 focus-visible:outline-2" onClick={event => { event.stopPropagation(); event.currentTarget.focus(); setSelectedLog(l); }}>
+                          <Eye size={14} aria-hidden="true" />
+                        </button>
                       </td>
                     </tr>
                   );
@@ -1084,9 +1087,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
         {/* Pagination Footer */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-slate-950/60 border-t border-white/[0.06] text-xs text-slate-400">
           <div>
-            Showing <span className="font-semibold text-slate-200">{startIdx}</span> to{" "}
-            <span className="font-semibold text-slate-200">{endIdx}</span> of{" "}
-            <span className="font-semibold text-slate-200">{totalCount.toLocaleString()}</span> logs
+            {tr("Entries {start}–{end} of {total}", { start: startIdx.toLocaleString(language), end: endIdx.toLocaleString(language), total: totalCount.toLocaleString(language) })}
           </div>
 
           <div className="flex items-center gap-2">
@@ -1100,7 +1101,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
             </button>
 
             <span className="px-2 py-1 font-mono text-slate-300">
-              Page {page} of {totalPages}
+              {tr("Page {current} of {total}", { current: page.toLocaleString(language), total: totalPages.toLocaleString(language) })}
             </span>
 
             <button

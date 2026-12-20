@@ -148,6 +148,85 @@ class GoogleAIStudioAdapter(BaseProviderAdapter):
         except Exception as e:
             return False, str(e), 0
 
+    async def synthesize_speech(self, base_url, api_key, model_id, payload, extra_headers, configuration,
+                                proxy_url=None, timeout=120):
+        import base64
+        import io
+        import shutil
+        import wave
+        from urllib.parse import quote
+        from app.core.errors import ErrorCategory
+        from app.services.audio_service import SpeechAudio, SPEECH_MEDIA_TYPES, encode_speech, post_speech
+        if (payload.response_format not in ('wav', 'pcm') or payload.speed != 1) and not shutil.which('ffmpeg'):
+            raise RouterException('Google speech requires ffmpeg for this format or speed; use WAV/PCM at speed=1',
+                                  ErrorCategory.INVALID_REQUEST)
+        native = model_id.removeprefix('models/')
+        part = {'text': payload.input}
+        if payload.instructions:
+            version = re.match(r'gemini-(\d+)\.(\d+)', native)
+            if version and tuple(map(int, version.groups())) >= (3, 8):
+                part['speechMetadata'] = {'style': payload.instructions}
+            else:
+                part['text'] = f'{payload.instructions}\n\nRead aloud only the following text:\n{payload.input}'
+        body = {'contents': [{'role': 'user', 'parts': [part]}], 'generationConfig': {
+            'responseModalities': ['AUDIO'], 'speechConfig': {'voiceConfig': {
+                'prebuiltVoiceConfig': {'voiceName': payload.voice or 'Kore'}}}}}
+        base = (base_url or 'https://generativelanguage.googleapis.com/v1beta').rstrip('/').removesuffix('/openai')
+        if base == 'https://generativelanguage.googleapis.com':
+            base += '/v1beta'
+        headers = {**(extra_headers or {}), 'x-goog-api-key': api_key, 'Content-Type': 'application/json'}
+        client = await http_client_manager.get_client(proxy_url=proxy_url, timeout=timeout)
+        response = await post_speech(self, client, f'{base}/models/{quote(native, safe="")}:generateContent', headers=headers, body=body)
+        usage = None
+        try:
+            data = response.json()
+            metadata = data.get('usageMetadata') or {}
+            usage = {}
+            for source, target in (('promptTokenCount', 'prompt_tokens'), ('candidatesTokenCount', 'completion_tokens'),
+                                   ('totalTokenCount', 'total_tokens')):
+                count = metadata.get(source)
+                if type(count) is int and count >= 0:
+                    usage[target] = count
+            for source, target in (('promptTokensDetails', 'prompt_tokens_details'),
+                                   ('candidatesTokensDetails', 'completion_tokens_details')):
+                details = {str(item['modality']).lower() + '_tokens': item['tokenCount']
+                    for item in metadata.get(source, []) if isinstance(item, dict) and
+                    item.get('modality') in ('TEXT', 'AUDIO') and type(item.get('tokenCount')) is int and item['tokenCount'] >= 0}
+                if details:
+                    usage[target] = details
+            usage = usage or None
+            candidate = data['candidates'][0]
+            if candidate.get('finishReason') != 'STOP':
+                raise ValueError('Speech generation did not finish successfully')
+            pcm, rate = bytearray(), None
+            for part in candidate['content']['parts']:
+                inline = part.get('inlineData')
+                if not inline:
+                    continue
+                mime = inline.get('mimeType', '').lower()
+                chunk = base64.b64decode(inline['data'], validate=True)
+                if mime.split(';')[0].strip() in ('audio/wav', 'audio/x-wav', 'audio/wave'):
+                    with wave.open(io.BytesIO(chunk), 'rb') as wav:
+                        if wav.getnchannels() != 1 or wav.getsampwidth() != 2 or wav.getcomptype() != 'NONE':
+                            raise ValueError('Unsupported speech WAV encoding')
+                        chunk_rate, chunk = wav.getframerate(), wav.readframes(wav.getnframes())
+                elif mime.split(';')[0].strip() in ('audio/l16', 'audio/pcm'):
+                    match = re.search(r'(?:^|;)\s*rate=(\d+)', mime)
+                    chunk_rate = int(match[1]) if match else 24000
+                    if re.search(r'(?:^|;)\s*channels=(?!1(?:;|$))', mime):
+                        raise ValueError('Only mono PCM speech is supported')
+                else:
+                    raise ValueError('Unsupported Google speech MIME type')
+                if rate is not None and chunk_rate != rate:
+                    raise ValueError('Inconsistent Google PCM sample rates')
+                rate = chunk_rate
+                pcm.extend(chunk)
+            audio = await encode_speech(bytes(pcm), rate or 24000, payload)
+            return SpeechAudio(audio, SPEECH_MEDIA_TYPES[payload.response_format], usage)
+        except Exception as exc:
+            raise RouterException('Google returned invalid, incomplete or unconvertible speech audio',
+                ErrorCategory.UPSTREAM_5XX, replay_safe=False, raw_error={'speech_usage': usage}) from exc
+
     def _get_effective_base_url(self, base_url: str) -> str:
         if not base_url or base_url.strip() in ("https://generativelanguage.googleapis.com", "https://generativelanguage.googleapis.com/v1beta"):
             return "https://generativelanguage.googleapis.com/v1beta/openai"

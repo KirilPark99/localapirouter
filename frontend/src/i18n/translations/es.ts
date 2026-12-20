@@ -130,7 +130,7 @@ export const es: TranslationSchema = {
   },
   logs: {
     title: "Registros de peticiones",
-    subtitle: "Inspección en tiempo real de peticiones entrantes, cascadas de intentos y respuestas.",
+    subtitle: "Inspección en tiempo real de peticiones entrantes, cascadas de intentos y respuestas de ensambles de modelos.",
     searchPlaceholder: "Buscar por modelo, ID, estado o proveedor...",
     autoRefresh: "Actualización automática",
     clearLogs: "Limpiar registros",

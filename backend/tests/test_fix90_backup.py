@@ -157,13 +157,39 @@ async def test_complete_roundtrip_legacy_module_fingerprint(mode, keyless):
 @pytest.mark.asyncio
 async def test_without_proxies_has_no_dangling_reference():
     async with private_db() as source, private_db() as target:
-        await seed(source)
+        _, credential, proxy = await seed(source)
         backup = await BackupService.export_data(source, include_proxies=False, passphrase=PASSPHRASE)
         data = decrypt_payload(backup, PASSPHRASE)
-        assert data['proxies'] == [] and data['credentials'][0]['proxy_ref'] is None
+        assert data['proxies'] == []
+        stats = await BackupService.import_data(source, backup, PASSPHRASE,
+            skip_duplicate_credentials=False, auto_discover_models=False)
+        assert stats['success'] and stats['updated_credentials'] == 1
+        await source.refresh(credential)
+        assert credential.proxy_id == proxy.id
+        assert 'proxy_ref' not in data['credentials'][0]
+        # Old exports without proxies used null. Do not erase a local binding.
+        data.pop('include_proxies', None)
+        data['credentials'][0]['proxy_ref'] = None
+        legacy = encrypt_payload(data, PASSPHRASE)
+        stats = await BackupService.import_data(source, legacy, PASSPHRASE,
+            skip_duplicate_credentials=False, auto_discover_models=False)
+        assert stats['success']
+        await source.refresh(credential)
+        assert credential.proxy_id == proxy.id
         stats = await BackupService.import_data(target, backup, PASSPHRASE, auto_discover_models=False)
         assert stats['success']
         assert (await target.scalar(select(ProviderCredential))).proxy_id is None
+
+
+@pytest.mark.asyncio
+async def test_empty_provider_selection_is_not_all():
+    async with private_db() as db:
+        await seed(db)
+        all_providers = await BackupService.export_data(db, include_proxies=False, passphrase=PASSPHRASE)
+        assert len(decrypt_payload(all_providers, PASSPHRASE)['providers']) == 1
+        empty = await BackupService.export_data(db, provider_ids=[], include_proxies=False, passphrase=PASSPHRASE)
+        data = decrypt_payload(empty, PASSPHRASE)
+        assert data['providers'] == data['credentials'] == []
 
 
 @pytest.mark.asyncio

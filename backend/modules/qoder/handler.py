@@ -171,7 +171,25 @@ def _invalid(message):
     return RouterException(message, ErrorCategory.INVALID_REQUEST, status_code=400)
 
 
-def _upstream(message):
+def _chat_result(output):
+    try:
+        return json.loads(output)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _upstream(message, *, result=None):
+    # Qoder 1.1.68 returns structured quota errors even on nonzero exit.
+    if isinstance(result, dict) and result.get('type') == 'result' and result.get('is_error') is True:
+        code = result.get('error_code')
+        if type(code) is int:
+            code = str(code)
+        if code in ('110', '112', '114', '115', '116', '117', '118', '122'):
+            return RouterException('Qoder CLI account limit reached', ErrorCategory.RATE_LIMIT,
+                                   quota_scope='credential', replay_safe=False)
+        if code in ('113', '119', '429'):
+            return RouterException('Qoder CLI rate limit reached', ErrorCategory.RATE_LIMIT,
+                                   quota_scope='model', replay_safe=False)
     return RouterException(message, ErrorCategory.UPSTREAM_5XX, status_code=502, replay_safe=False)
 
 
@@ -298,7 +316,8 @@ class QoderAdapter(BaseModuleAdapter):
                         await proc.wait()
                         if proc.returncode:
                             # CLI stderr can contain credentials/URLs: never propagate it.
-                            raise _upstream("Qoder CLI failed; check account authentication and CLI installation")
+                            raise _upstream("Qoder CLI failed; check account authentication and CLI installation",
+                                            result=_chat_result(output) if prompt is not None else None)
                         return output.decode('utf-8')
                     finally:
                         for task in tasks:
@@ -417,9 +436,8 @@ class QoderAdapter(BaseModuleAdapter):
 
     async def chat_completions(self, request, ctx):
         options, prompt, system = self._chat_input(request, ctx.model_id or None)
-        output = await self._run(ctx, options, prompt, system)
+        result = _chat_result(await self._run(ctx, options, prompt, system))
         try:
-            result = json.loads(output)
             if not isinstance(result, dict) or result.get('type') != 'result' or result.get('subtype') != 'success' or result.get('is_error') is not False or not isinstance(result.get('result'), str):
                 raise ValueError()
             if result.get('permission_denials') or result.get('terminal_reason', 'completed') != 'completed':
@@ -438,8 +456,8 @@ class QoderAdapter(BaseModuleAdapter):
             return ChatCompletionResponse(model=request.model, usage=converted, choices=[ChatCompletionChoice(
                 message=ChatMessage(role='assistant', content=result['result']),
                 finish_reason='length' if reason == 'max_tokens' else 'stop')])
-        except (ValueError, TypeError, KeyError) as exc:
-            raise _upstream('Qoder CLI did not return a successful text completion') from exc
+        except (ValueError, TypeError, KeyError):
+            raise _upstream('Qoder CLI did not return a successful text completion', result=result) from None
 
     async def stream_chat(self, request, ctx):
         # ponytail: buffered SSE until native success; incremental stream-json when first-token latency matters.

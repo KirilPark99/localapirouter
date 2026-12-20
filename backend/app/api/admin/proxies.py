@@ -53,10 +53,11 @@ async def test_all_proxies(
 
 @router.get("", response_model=List[ProxyRead])
 async def list_proxies(
+    resolve_country: bool = True,
     username: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    return await ProxyService.list_proxies(db)
+    return await ProxyService.list_proxies(db, resolve_country=resolve_country)
 
 @router.post("", response_model=ProxyRead, status_code=status.HTTP_201_CREATED)
 async def create_proxy(

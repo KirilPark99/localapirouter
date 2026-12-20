@@ -356,7 +356,8 @@ class FreebuffAdapter(BaseModuleAdapter):
         accumulator = ChatStreamAccumulator()
         try:
             # ponytail: one generation per profile; worker session mutations aren't concurrency-safe.
-            async with asyncio.timeout(ctx.timeout), runtime.setdefault('chat_lock', asyncio.Lock()), _client(runtime, ctx.timeout) as client:
+            # Shared dispatch owns first-output/idle deadlines; keep the transport read timeout.
+            async with runtime.setdefault('chat_lock', asyncio.Lock()), _client(runtime, ctx.timeout) as client:
                 object.__setattr__(request, '_upstream_submission_started', True)
                 async with client.stream('POST', runtime['url'] + '/v1/chat/completions', json=payload) as response:
                     if response.status_code != 200:
@@ -414,7 +415,11 @@ class FreebuffAdapter(BaseModuleAdapter):
             raise _error(replay_safe=False) from None
 
     async def chat_completions(self, request, ctx):
-        return await collect_chat_completion(self.stream_chat(request, ctx), ctx.model_id or request.model, require_complete=True)
+        try:
+            async with asyncio.timeout(ctx.timeout):
+                return await collect_chat_completion(self.stream_chat(request, ctx), ctx.model_id or request.model, require_complete=True)
+        except TimeoutError:
+            raise _error(replay_safe=False) from None
 
     async def _close(self, profile=None):
         async def cleanup():

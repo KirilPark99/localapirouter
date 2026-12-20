@@ -226,6 +226,26 @@ class GenericOpenAIAdapter(BaseProviderAdapter):
                 )
         return models_list
 
+    async def synthesize_speech(self, base_url, api_key, model_id, payload, extra_headers, configuration,
+                                proxy_url=None, timeout=120):
+        from app.core.errors import ErrorCategory
+        from app.services.audio_service import SpeechAudio, SPEECH_MEDIA_TYPES, MAX_SPEECH_BYTES, post_speech
+        if payload.instructions and model_id in ('tts-1', 'tts-1-hd'):
+            raise RouterException('This TTS model does not support instructions', ErrorCategory.INVALID_REQUEST)
+        auth_type = configuration.get('auth_type', 'bearer')
+        headers = self._build_headers(api_key, auth_type, configuration.get('auth_header', 'Authorization'), extra_headers)
+        headers = {key: value for key, value in headers.items() if key.lower() not in ('content-type', 'content-length')}
+        headers['Content-Type'] = 'application/json'
+        params = {'key': api_key} if auth_type == 'query_param' else None
+        body = payload.model_dump(exclude={'model'}, exclude_none=True)
+        body.update(model=model_id, voice=payload.voice or 'alloy')
+        client = await http_client_manager.get_client(proxy_url=proxy_url, timeout=timeout)
+        response = await post_speech(self, client, f'{base_url.rstrip("/")}/audio/speech', headers=headers, body=body, params=params)
+        mime = response.headers.get('Content-Type', '').split(';')[0].strip().lower()
+        if not response.content or len(response.content) > MAX_SPEECH_BYTES or not (mime.startswith('audio/') or mime == 'application/octet-stream'):
+            raise RouterException('Upstream returned invalid speech audio', ErrorCategory.UPSTREAM_5XX, replay_safe=False)
+        return SpeechAudio(response.content, SPEECH_MEDIA_TYPES[payload.response_format])
+
     async def transcribe_audio(self, *, base_url, api_key, model_id, payload, audio, filename,
                                content_type, extra_headers, configuration, proxy_url=None, timeout=120):
         client = await http_client_manager.get_client(proxy_url=proxy_url, timeout=timeout)

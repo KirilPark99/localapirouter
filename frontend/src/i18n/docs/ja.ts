@@ -1,3 +1,4 @@
+import { speechExample, transcriptionExample } from "./audio";
 import { DocContent } from "./types";
 
 export const ja: DocContent = {
@@ -16,7 +17,7 @@ export const ja: DocContent = {
       "id": "overview",
       "title": "システム概要",
       "group": "intro",
-      "description": "Direct、Priority Fallback、Model Fusion、Jev System Oneの4つのルーティングエンジンとOllama互換性を備えたセルフホスト型LLMゲートウェイ。",
+      "description": "Direct、Priority Fallback、Model Fusion、Jev System One の4つのルーティングエンジン、複数プロバイダーのキープール、Ollama 互換性を備えたセルフホスト型 LLM ゲートウェイ。",
       "subsections": [
         {
           "title": "ルーティングモードの比較",
@@ -80,7 +81,7 @@ export const ja: DocContent = {
           "code": {
             "title": "cURL によるチャット生成",
             "lang": "bash",
-            "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
+            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
           }
         },
         {
@@ -88,7 +89,7 @@ export const ja: DocContent = {
           "code": {
             "title": "Python クライアント（ストリーミング）",
             "lang": "python",
-            "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"http://localhost:8000/v1\",\n    api_key=\"sk-router-YOUR_KEY\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
+            "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"{{origin}}/v1\",\n    api_key=\"<ROUTER_API_KEY>\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
           }
         },
         {
@@ -96,7 +97,7 @@ export const ja: DocContent = {
           "code": {
             "title": "TypeScript の OpenAI クライアント",
             "lang": "typescript",
-            "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"http://localhost:8000/v1\",\n  apiKey: \"sk-router-YOUR_KEY\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
+            "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"{{origin}}/v1\",\n  apiKey: \"<ROUTER_API_KEY>\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
           }
         }
       ],
@@ -158,14 +159,14 @@ export const ja: DocContent = {
       "id": "ollama",
       "title": "Ollama API 互換性",
       "group": "models",
-      "description": "クライアントコードを変更することなく、Ollama CLI、Continue.dev、Open WebUI、Obsidian Copilotをそのまま利用可能。",
+      "description": "Ollama 互換のエンドポイントでモデルの一覧や詳細を取得できます。推論には OpenAI 互換 API を使用してください。",
       "subsections": [
         {
           "title": "Ollama CLI との統合",
           "code": {
             "title": "Bash／ターミナル",
             "lang": "bash",
-            "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST=http://localhost:8000\n\n# View all registered models, route profiles, and fusion profiles\nollama list\n\n# Execute queries directly through the OpenAI-compatible gateway\nollama run gemini-2.5-flash \"Write a Fibonacci function in Go\" "
+            "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST={{origin}}\n\n# View all registered models, route profiles, and fusion profiles\nollama list"
           }
         },
         {
@@ -284,7 +285,7 @@ export const ja: DocContent = {
           "code": {
             "title": "cURL による推論リクエスト",
             "lang": "bash",
-            "content": "# Send standard reasoning_effort to any provider\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
+            "content": "# Send standard reasoning_effort to any provider\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
           }
         },
         {
@@ -338,7 +339,7 @@ export const ja: DocContent = {
           "code": {
             "title": "直接ルーティングのリクエスト",
             "lang": "bash",
-            "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl http://localhost:8000/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
+            "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
           }
         }
       ],
@@ -396,7 +397,7 @@ export const ja: DocContent = {
           "code": {
             "title": "SSE 融合ストリーム",
             "lang": "bash",
-            "content": "curl http://localhost:8000/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
+            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
           }
         },
         {
@@ -471,7 +472,7 @@ export const ja: DocContent = {
           "code": {
             "title": "System One 決定リクエスト",
             "lang": "bash",
-            "content": "curl http://localhost:8000/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
+            "content": "curl {{origin}}/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
           }
         },
         {
@@ -598,7 +599,7 @@ export const ja: DocContent = {
           "code": {
             "title": "API または画面から Ollama を追加",
             "lang": "bash",
-            "content": "curl -X POST http://localhost:8000/api/v1/credentials \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -d '{\n    \"provider\": \"ollama\",\n    \"name\": \"Local Workstation Ollama\",\n    \"api_key\": \"keyless\",\n    \"base_url\": \"http://127.0.0.1:11434\",\n    \"is_active\": true\n  }'"
+            "content": "curl \"{{origin}}/api/admin/providers\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Replace 123 with the ID of an existing Ollama provider configured with No Auth.\ncurl -X POST \"{{origin}}/api/admin/credentials\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"provider_id\":123,\"name\":\"Local Ollama\",\"api_key\":\"\"}'"
           }
         }
       ],
@@ -621,7 +622,7 @@ export const ja: DocContent = {
           "code": {
             "title": "稼働確認エンドポイント",
             "lang": "bash",
-            "content": "curl -X POST http://localhost:8000/api/v1/credentials/cred_abc123/health-check \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\"\n\n# Response:\n# {\n#   \"status\": \"healthy\",\n#   \"latency_ms\": 142.5,\n#   \"checked_at\": \"2026-09-13T14:15:00Z\"\n# }"
+            "content": "# Replace 123 with the credential ID.\ncurl -X POST \"{{origin}}/api/admin/credentials/123/test\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Example response:\n# {\"success\":true,\"latency_ms\":142.5,\"message\":\"OK\",\"models_found\":1,\"error_category\":null}"
           }
         }
       ],
@@ -718,22 +719,22 @@ export const ja: DocContent = {
       "id": "backup-restore",
       "title": "暗号化バックアップとディザスタリカバリ",
       "group": "system",
-      "description": "パスフレーズから導出したAES-GCM暗号化により、ルーター全設定（モデル、ルート、資格情報、プロキシ、クライアントキー）を安全にバックアップ・復元。",
+      "description": "プロバイダー、上流の認証情報、必要に応じてプロキシを暗号化 JSON でエクスポート・インポートできます。",
       "subsections": [
         {
           "title": "API経由でのバックアップ暗号化エクスポート",
           "code": {
             "title": "暗号化バックアップのエンドポイント",
             "lang": "bash",
-            "content": "curl -X POST http://localhost:8000/api/v1/system/backup \\\n  -H \"Authorization: Bearer ADMIN_SESSION_TOKEN\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\": \"<BACKUP_PASSPHRASE>\"}' \\\n  -o router_backup_2026-09-13.enc"
+            "content": "curl --fail -X POST \"{{origin}}/api/admin/backup/export\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\":\"<PASSPHRASE_MIN_12_CHARACTERS>\"}' \\\n  -o myairouter-backup.json"
           }
         }
       ],
       "badge": "災害復旧",
       "highlights": [
-        "PBKDF2 HMAC-SHA256 鍵導出関数とランダムソルト、AES-256-GCM による強力な暗号化",
-        "完全システムスナップショット：モデル、プロバイダー鍵、ルート、審査設定、プロキシ、クライアント鍵",
-        "柔軟なリストア：既存データとのマージ統合、または完全クリーンインストールを選択可能",
+        "ランダムな16バイトのソルトと PBKDF2-HMAC-SHA256 で鍵を導出し、Fernet で暗号化します。",
+        "ルーティングプロファイルとルーターの API キーはバックアップに含まれません。",
+        "対象サーバーに取り込む前に、インポート内容をプレビューできます。",
         "完全セルフホスト：VPS間、Dockerコンテナ間、クラウドリージョン間の移行が瞬時に完了"
       ]
     },
@@ -885,6 +886,18 @@ export const ja: DocContent = {
               ],
               [
                 "POST",
+                "/v1/audio/speech",
+                "Bearer sk-router-...",
+                "model と input を JSON で送信します。応答は音声データです。"
+              ],
+              [
+                "POST",
+                "/v1/audio/transcriptions",
+                "Bearer sk-router-...",
+                "model と file を multipart フォームで送信します。既定の応答形式は JSON です。"
+              ],
+              [
+                "POST",
                 "/v1/systemone",
                 "Bearer sk-router-...",
                 "Jev System One 決定エンジン：離散基準で状態を評価（choice、score、noul）"
@@ -921,35 +934,51 @@ export const ja: DocContent = {
               ],
               [
                 "GET",
-                "/api/v1/credentials",
+                "/api/admin/credentials",
                 "管理者セッション／トークン",
                 "暗号化された上流認証情報と稼働指標を一覧表示"
               ],
               [
                 "POST",
-                "/api/v1/routes",
+                "/api/admin/routes",
                 "管理者セッション／トークン",
-                "優先フォールバックルーティングポリシーを作成・更新"
+                "Priority Fallback ルートを作成"
               ],
               [
                 "POST",
-                "/api/v1/fusion",
+                "/api/admin/fusion",
                 "管理者セッション／トークン",
-                "モデル融合評価グループの設定を作成・更新"
+                "Model Fusion プロファイルを作成"
               ],
               [
                 "GET",
-                "/api/v1/system/stats",
+                "/api/admin/dashboard/detailed-stats",
                 "管理者セッション／トークン",
                 "トークン量、レイテンシ分布、コストをリアルタイム取得"
               ],
               [
                 "POST",
-                "/api/v1/system/backup",
+                "/api/admin/backup/export",
                 "管理者セッション／トークン",
                 "パスフレーズ保護の暗号化 JSON バックアップを生成"
               ]
             ]
+          }
+        },
+        {
+          "title": "音声合成",
+          "code": {
+            "title": "cURL",
+            "lang": "bash",
+            "content": speechExample
+          }
+        },
+        {
+          "title": "音声の文字起こし",
+          "code": {
+            "title": "cURL",
+            "lang": "bash",
+            "content": transcriptionExample
           }
         }
       ],
@@ -957,9 +986,9 @@ export const ja: DocContent = {
       "highlights": [
         "OpenAI互換：/v1/chat/completions、/v1/models（各社SDKをそのまま差し替え可能）",
         "Jev System One意思決定：/v1/systemone、/v1/decisions（離散ルーブリック判定・校正済み確率）",
-        "Ollamaプロトコル：/api/tags、/api/show、/api/version、/api/chat",
-        "構成管理：/api/v1/credentials、/api/v1/models、/api/v1/routes、/api/v1/fusion",
-        "システム＆死活監視：/health、/api/v1/system/backup、/api/v1/system/restore、/api/v1/system/stats"
+        "Ollamaプロトコル：/api/tags、/api/show、/api/version",
+        "構成管理：/api/admin/credentials、/api/admin/models、/api/admin/routes、/api/admin/fusion",
+        "システム＆死活監視：/api/health/ready、/api/admin/backup/export、/api/admin/backup/preview, /api/admin/backup/import、/api/admin/dashboard/detailed-stats"
       ]
     },
     {

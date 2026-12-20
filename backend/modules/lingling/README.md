@@ -1,10 +1,12 @@
 # Lingling module
 
-Uses the local Lingling source with native proxy-pool support and the real OpenCode client through its MITM relay. The module does not replace native transport with a direct HTTP client.
+Uses the local Lingling source and the real OpenCode client through its MITM relay. The module does not replace native transport with a direct HTTP client.
+
+Module 1.2.2 supports the Tor-only API in the local `2.1.20.post37` checkout (`fdcf12f`). That API has no `proxy_urls`, `selection_policy`, lane `proxy_url`, or `lane_usable`. Tor startup uses its native constructor and healthy-lane API. Proxy/mixed remain supported when the selected checkout exposes the native pool API; on a Tor-only checkout they return an explicit configuration error before starting transport, never silently switch to Tor or direct traffic.
 
 ## Setup
 
-- Install backend dependencies (`uv sync`) and OpenCode. Keep the source directory pointing to the Lingling checkout with native proxy-pool support.
+- Install backend dependencies (`uv sync`) and OpenCode. Point the source directory to the local Lingling checkout; proxy/mixed additionally require its native proxy-pool API.
 - Open **Modules → Lingling → Add Profile**. Transport defaults to **Tor**, preserving existing profiles. Tor and mixed modes require `stem==1.8.2`, the system Tor binary and GeoIP data; proxy-only mode requires none of these. Tor lane count and countries apply only to Tor/mixed mode. Optional binary paths override PATH detection.
 - For **Proxy pool** or **Tor + proxy pool**, select enabled saved HTTP CONNECT, HTTPS-to-proxy or SOCKS5 proxies in order. **Balance** spreads lane use; **Priority order** prefers the first usable lane. Rate-limited lanes cool down without changing or stopping external proxies.
 - An ordinary profile proxy is rejected in Tor mode and appended/deduplicated in proxy/mixed mode. An empty pool or a missing/disabled selected proxy fails before launching anything; mixed mode does not silently discard invalid proxies.
@@ -25,3 +27,10 @@ Absent `tool_choice` and `"auto"` allow either a client call or a text answer; `
 Host MCP servers/plugins remain disabled; only the request-owned client schema server is registered. Genuine OpenCode tool schemas remain available; every native local operation requires approval, and the bridge never approves tools or interactive questions. The request system prompt identifies the exact client MCP aliases; original client names in history are references, not callable aliases. A rejected `doom_loop` is reported as a non-retryable 422 compatibility failure, not as a user declining a tool. Remote/file image URLs, image history, multiple completions, stop sequences, seed, structured-output and nonzero penalty options are rejected rather than silently ignored. There is no direct upstream fallback. Tor readiness requires an owned live process, complete bootstrap and an upstream probe; external proxy readiness uses a usable, non-cooling lane probe without claiming Tor ownership. A probe alone does not prove model generation succeeds.
 
 Changing, disabling or deleting a profile releases its worker. Endpoint, authentication or enabled-state edits in the proxy registry, and proxy deletion, close existing Lingling workers before the next request; renaming a proxy does not. Module reload and application shutdown stop owned worker/Tor processes with cancellation-safe cleanup; external proxies are left alone. Diagnostics (`worker.log`, `opencode.log`, `proof.log`) stay in the private runtime directory; do not share them blindly because client diagnostics can include conversation data.
+
+Tor readiness uses the upstream catalog GET through the owned SOCKS transport, not the native health helper's one-token MiMo generation. A MiMo free-quota rejection must not prevent another model from starting. Native OpenCode free-tier retry events are returned as 429 with their actual retry delay instead of sleeping until reset and eventually appearing as a gateway timeout; other transient native retries are preserved. Successful bootstrap/catalog checks still do not prove inference is available.
+
+## Offline startup check
+
+From the project root, run `backend/.venv/bin/python -I -B backend/modules/lingling/selftest.py`.
+It exercises the actual local TorManager constructor/readiness with synthetic metadata-only lane probes and checks explicit proxy/mixed rejection on this Tor-only checkout. It stops before relay/OpenCode startup. It also checks the actual free-tier retry branch and preservation of transient retries. Network, real processes, host credentials and production databases are blocked; it does not test live generation.

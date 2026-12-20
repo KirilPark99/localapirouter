@@ -130,7 +130,7 @@ export const de: TranslationSchema = {
   },
   logs: {
     title: "Anfrageprotokolle",
-    subtitle: "Echtzeit-Prüfung eingehender Anfragen, Ausfallversuche und Ensemble-Antworten.",
+    subtitle: "Echtzeit-Einblick in eingehende Anfragen, aufeinanderfolgende Ausführungsversuche und Ensemble-Antworten.",
     searchPlaceholder: "Nach Modell, ID, Status oder Anbieter suchen...",
     autoRefresh: "Auto-Aktualisierung",
     clearLogs: "Protokolle leeren",

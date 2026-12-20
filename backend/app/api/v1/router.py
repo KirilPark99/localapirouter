@@ -29,6 +29,7 @@ from app.jev.engine import JevEngine
 from app.core.errors import RouterException
 from app.core.config import settings
 from app.services.log_service import LogService, request_log_context, request_telemetry
+from app.services.audio_service import SpeechRequest
 from functools import wraps
 
 router = APIRouter(prefix="/v1", tags=["OpenAI Compatible API"])
@@ -315,6 +316,50 @@ async def _secure_outbound(content, request, db, router_key, model_id):
             await _safe_close_session(session)
 
 
+@router.post("/audio/speech")
+@_trace_request
+async def audio_speech(payload: SpeechRequest, request: Request, response: Response,
+                       db: AsyncSession = Depends(get_db),
+                       router_key: Optional[RouterApiKey] = Depends(get_inference_key_dep)):
+    from app.services.audio_service import AudioService
+    from app.security.registry import GuardrailRegistry
+    from app.core.errors import ErrorCategory
+    req_id = f"req_{uuid.uuid4().hex[:16]}"
+    try:
+        if router_key is not None:
+            RoutingEngine._check_permissions(router_key, payload.model)
+        messages = ([ChatMessage(role='system', content=payload.instructions)] if payload.instructions else []) + [
+            ChatMessage(role='user', content=payload.input)]
+        guidance = ChatCompletionRequest(model=payload.model, messages=messages)
+        guard = await GuardrailRegistry.run_pre_call_hooks(payload=guidance, headers=dict(request.headers),
+            model_id=payload.model, db=db, router_key=router_key)
+        if guard.block:
+            raise RouterException('Speech input blocked by safety policy', ErrorCategory.INVALID_REQUEST)
+        if guard.modified_payload is not None:
+            checked = guard.modified_payload.messages
+            try:
+                payload = SpeechRequest.model_validate({**payload.model_dump(), 'input': checked[-1].content,
+                    'instructions': checked[0].content if payload.instructions else None})
+            except (ValueError, IndexError) as exc:
+                raise HTTPException(status_code=422, detail='Speech input is invalid after safety processing') from exc
+        if router_key is not None:
+            from app.core.admission import admission
+            request.state.key_reservation = admission.reserve('router-key', router_key.id, rpm=router_key.rate_limit_rpm)
+        result = await AudioService.speech(db, payload, router_key=router_key, request_id=req_id)
+        if isinstance(result.usage, dict) and type(result.usage.get('total_tokens')) is int:
+            request.state.key_actual_tokens = result.usage['total_tokens']
+        checked_audio = await _secure_outbound(result.content, request, db, router_key, payload.model)
+        if checked_audio != result.content:
+            raise HTTPException(status_code=503, detail='Speech cannot be safely modified by text output policy')
+        headers = {'X-Request-Id': req_id, 'Cache-Control': 'no-store'}
+        if guard.warnings:
+            headers['X-Guardrail-Warning'] = ','.join(sorted(set(guard.warnings)))
+        return Response(content=result.content, media_type=result.media_type, headers=headers)
+    except RouterException as exc:
+        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(req_id),
+                            headers={'X-Request-Id': req_id, **exc.retry_headers})
+
+
 @router.post("/audio/transcriptions")
 @_trace_request
 async def audio_transcriptions(request: Request, response: Response, db: AsyncSession = Depends(get_db),
@@ -391,8 +436,7 @@ async def audio_transcriptions(request: Request, response: Response, db: AsyncSe
         return JSONResponse(status_code=422, content=error.to_openai_dict(req_id), headers={'X-Request-Id': req_id})
     except RouterException as exc:
         headers = {'X-Request-Id': req_id}
-        if exc.retry_after is not None:
-            headers['Retry-After'] = str(exc.retry_after)
+        headers.update(exc.retry_headers)
         return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(req_id), headers=headers)
 
 
@@ -410,7 +454,7 @@ async def chat_completions(
     try:
         prepared = await _prepare_chat_payload(payload, request, response, db, router_key)
     except RouterException as exc:
-        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(request_id=req_id))
+        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(request_id=req_id), headers=exc.retry_headers)
     if isinstance(prepared, Response):
         return prepared
     payload, cache_context = prepared
@@ -698,6 +742,7 @@ async def chat_completions(
         return JSONResponse(
             status_code=re.status_code,
             content=re.to_openai_dict(request_id=req_id),
+            headers=re.retry_headers,
         )
     except HTTPException:
         raise
@@ -731,7 +776,7 @@ async def systemone_decision(
     try:
         prepared = await _prepare_chat_payload(envelope, request, response, db, router_key)
     except RouterException as exc:
-        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(req_id))
+        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(req_id), headers=exc.retry_headers)
     if isinstance(prepared, Response):
         return prepared
     envelope, _ = prepared
@@ -756,6 +801,7 @@ async def systemone_decision(
         return JSONResponse(
             status_code=re.status_code,
             content=re.to_openai_dict(request_id=req_id),
+            headers=re.retry_headers,
         )
     except Exception as e:
         return JSONResponse(

@@ -365,12 +365,14 @@ def test_forward_migration_fresh_and_representative_upgrade_twice(monkeypatch):
                 db.execute("INSERT INTO period_quota_reservations VALUES ('reservation',1,'[]','{}',0)")
                 db.execute("INSERT INTO providers (name,slug,adapter_type,base_url,enabled,auth_type,auth_header,extra_headers,configuration,models_endpoint,chat_endpoint,created_at,updated_at) VALUES ('fixture','fixture','openai','https://fixture.invalid',1,'bearer','Authorization','{}','{}','/models','/chat','2026-01-01','2026-01-01')")
                 db.execute("INSERT INTO provider_credentials (provider_id,name,encrypted_api_key,key_fingerprint,masked_key,enabled,status,consecutive_failures,priority,weight,metadata_json,created_at,updated_at) VALUES (1,'fixture','synthetic-encrypted','synthetic','synthetic',1,'HEALTHY',0,1,1,'{}','2026-01-01','2026-01-01')")
+                db.execute('ALTER TABLE discovered_models ADD COLUMN temperature FLOAT')
                 db.commit()
                 for table in ('router_api_keys','period_quota_counters','period_quota_reservations'):
                     before[table] = db.execute('SELECT * FROM '+table).fetchall()
         command.upgrade(config,'head'); command.upgrade(config,'head')
         with closing(sqlite3.connect(path)) as db:
-            assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0] == 'q0r1s2t3u4v5'
+            assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0] == 'r1s2t3u4v5w6'
+            assert [column[1] for column in db.execute('PRAGMA table_info(discovered_models)')].count('temperature') == 1
             for table, rows in before.items(): assert db.execute('SELECT * FROM '+table).fetchall() == rows
             if legacy:
                 assert db.execute('SELECT encrypted_api_key,quota_rules FROM provider_credentials').fetchone() == ('synthetic-encrypted','[]')

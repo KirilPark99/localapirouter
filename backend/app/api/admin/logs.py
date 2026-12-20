@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.api.deps import get_current_admin
@@ -46,8 +46,8 @@ async def get_logs_summary(
 @router.get("", response_model=List[RequestLogRead])
 async def list_logs(
     response: Response,
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     start_date: Optional[LogDateFilter] = None,
     end_date: Optional[LogDateFilter] = None,
     mode: Optional[str] = None,

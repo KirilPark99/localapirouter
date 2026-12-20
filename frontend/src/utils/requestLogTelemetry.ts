@@ -1,5 +1,15 @@
 import type { RequestLog } from "../types";
 
+export function replayLog(log: Pick<RequestLog, "mode" | "requested_model" | "prompt_content" | "metadata_json">) {
+  const mode: "tts" | "audio" | "chat" = log.mode === "TTS" ? "tts" : log.mode === "AUDIO" ? "audio" : "chat";
+  if (mode === "chat" && (!["DIRECT", "PRIORITY", "FUSION", "JUDGE"].includes(log.mode) || !log.prompt_content?.trim())) return null;
+  return { model: log.requested_model, mode, prompt: log.prompt_content ?? "", format: log.metadata_json?.response_format as unknown };
+}
+
+export function csvRows(rows: string[][]) {
+  return rows.map(row => row.map(cell => `"${cell.replace(/"/g, '""')}"`).join(",")).join("\r\n");
+}
+
 type Parameters = Record<string, unknown>;
 export interface LogUsage {
   input_tokens?: number | null;

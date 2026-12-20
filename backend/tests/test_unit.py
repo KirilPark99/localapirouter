@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+
 import pytest
 from app.core.crypto import encrypt_secret, decrypt_secret, mask_secret, compute_fingerprint
 from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error
@@ -78,15 +80,24 @@ def test_circuit_breaker():
     assert cb.get_status(cred_id)["status"] == CredentialStatus.HEALTHY
 
 @pytest.mark.asyncio
-async def test_detailed_analytics_continuous_buckets():
+async def test_detailed_analytics_continuous_buckets(monkeypatch):
     from app.core.database import AsyncSessionLocal
     from app.services.log_service import LogService
 
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2025, 3, 5, 10, 15, tzinfo=tz)
+
+    monkeypatch.setattr('app.services.log_service.datetime', Clock)
     async with AsyncSessionLocal() as db:
-        # Test 24h default granularity (hourly, 24 continuous buckets)
+        # A rolling 24h window spans two partial hours and 23 full ones.
         res_24h = await LogService.get_detailed_analytics(db, period="24h")
         assert res_24h.granularity == "hour"
-        assert len(res_24h.timeline) == 24
+        first = datetime(2025, 3, 4, 10)
+        assert [item.timestamp for item in res_24h.timeline] == [
+            (first + timedelta(hours=i)).strftime("%Y-%m-%d %H:00") for i in range(25)
+        ]
         for item in res_24h.timeline:
             assert hasattr(item, "timestamp")
             assert hasattr(item, "requests")

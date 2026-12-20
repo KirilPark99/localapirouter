@@ -110,7 +110,7 @@ for (const dir of ['pages', 'components']) {
 }
 if (process.argv.includes('--catalog')) console.log(JSON.stringify(Object.keys(uiMessages), null, 2));
 console.log(`Literal inventory (not wiring proof): ${knownCount}/${visibleCount} remaining static JSX text/attribute occurrences match EN/RU catalogue rows.`);
-if (unknownCalls.length) console.log(`Unknown static tr() sources (${unknownCalls.length}):\n${unknownCalls.join('\n')}`);
+assert.deepEqual(unknownCalls, [], `Unknown static tr() sources:\n${unknownCalls.join('\n')}`);
 console.log(`PASS: ${languages.length} languages; ${Object.keys(basic.en).length} basic keys; ${Object.keys(uiMessages).length} UI rows; docs parity, regression examples, aliases, placeholders and safe fallback.`);
 console.log(`Docs: ${Object.keys(flatten(load('src/i18n/docs/en.ts').en)).length} leaves per language; executable code, identities and selected technical cells preserved.`);
 console.log('Scope: dictionary structure and selected content regressions; not a claim of full JSX wiring or native-language review.');

@@ -35,6 +35,7 @@ from app.schemas.entities import (
     ProfileCandidateStat,
     ProfileStatsItem,
     TimeBucketStatsItem,
+    parse_log_date,
 )
 from app.core.config import settings
 from contextlib import contextmanager
@@ -43,6 +44,8 @@ from copy import deepcopy
 
 
 request_telemetry = ContextVar("request_telemetry", default=None)
+FALLBACK_STATUSES = ("FALLBACK_SUCCESS", "JUDGE_FALLBACK_SUCCESS", "OVERFLOW_FALLBACK_SUCCESS")
+SUCCESS_STATUSES = ("SUCCESS", "FUSION_SUCCESS", *FALLBACK_STATUSES)
 
 
 @contextmanager
@@ -141,6 +144,9 @@ class LogService:
         dispatch["usage"] = {"input_tokens": incoming, "output_tokens": outgoing,
                              "cached_tokens": cached, "reasoning_tokens": reasoning,
                              "new_tokens": incoming - cached if incoming is not None and cached is not None and cached <= incoming else None}
+        for name, details in (("input_audio_tokens", input_details), ("output_audio_tokens", output_details)):
+            if isinstance(details, dict) and count(details.get("audio_tokens")) is not None:
+                dispatch["usage"][name] = count(details["audio_tokens"])
         dispatch["cost_usd"] = LogService.cost_for_usage(dispatch.get("prices"), dispatch["usage"])
 
     @staticmethod
@@ -283,19 +289,9 @@ class LogService:
         search: Optional[str] = None,
     ):
         if start_date:
-            try:
-                s_dt = datetime.fromisoformat(start_date.replace("Z", "+00:00"))
-                query = query.where(RequestLog.created_at >= s_dt)
-            except Exception:
-                pass
+            query = query.where(RequestLog.created_at >= parse_log_date(start_date))
         if end_date:
-            try:
-                e_dt = datetime.fromisoformat(end_date.replace("Z", "+00:00"))
-                if len(end_date) == 10:
-                    e_dt = e_dt.replace(hour=23, minute=59, second=59, microsecond=999999)
-                query = query.where(RequestLog.created_at <= e_dt)
-            except Exception:
-                pass
+            query = query.where(RequestLog.created_at <= parse_log_date(end_date, is_end=True))
         if mode:
             query = query.where(RequestLog.mode == mode)
         if status:
@@ -318,8 +314,9 @@ class LogService:
             query = query.where(or_(RequestLog.status == "FAILED", RequestLog.status_code >= 400))
         elif has_error is False:
             query = query.where(RequestLog.status != "FAILED", RequestLog.status_code < 400)
-        if has_fallback is True:
-            query = query.where(RequestLog.status == "FALLBACK_SUCCESS")
+        if has_fallback is not None:
+            fallback = RequestLog.status.in_(FALLBACK_STATUSES)
+            query = query.where(fallback if has_fallback else ~fallback)
         if min_latency is not None and min_latency > 0:
             query = query.where(RequestLog.latency_ms >= min_latency)
         if is_stream is True:
@@ -528,7 +525,7 @@ class LogService:
             func.sum(RequestLog.cached_tokens),
             func.sum(RequestLog.reasoning_tokens),
             func.sum(RequestLog.estimated_cost_usd),
-            func.sum(case((RequestLog.status == "FALLBACK_SUCCESS", 1), else_=0)),
+            func.sum(case((RequestLog.status.in_(FALLBACK_STATUSES), 1), else_=0)),
         )
         query = cls._apply_log_filters(
             query,
@@ -598,14 +595,14 @@ class LogService:
         success_24h = (await db.execute(
             select(func.count(RequestLog.id)).where(
                 RequestLog.created_at >= day_ago,
-                RequestLog.status.in_(["SUCCESS", "FALLBACK_SUCCESS", "FUSION_SUCCESS", "JUDGE_FALLBACK_SUCCESS"]),
+                RequestLog.status.in_(SUCCESS_STATUSES),
             )
         )).scalar_one()
 
         fallbacks_24h = (await db.execute(
             select(func.count(RequestLog.id)).where(
                 RequestLog.created_at >= day_ago,
-                RequestLog.status.in_(["FALLBACK_SUCCESS", "JUDGE_FALLBACK_SUCCESS"]),
+                RequestLog.status.in_(FALLBACK_STATUSES),
             )
         )).scalar_one()
 
@@ -652,24 +649,6 @@ class LogService:
     ) -> DetailedAnalyticsResponse:
         now = datetime.now(timezone.utc)
         now_naive = now.replace(tzinfo=None)
-
-        def parse_dt(val: Optional[str], is_end: bool = False) -> Optional[datetime]:
-            if not val:
-                return None
-            val = val.strip()
-            try:
-                if len(val) == 10 and "-" in val:
-                    dt = datetime.strptime(val, "%Y-%m-%d")
-                    if is_end:
-                        dt = dt.replace(hour=23, minute=59, second=59, microsecond=999999)
-                    return dt
-                clean_val = val.replace("Z", "+00:00")
-                dt = datetime.fromisoformat(clean_val)
-                if dt.tzinfo is not None:
-                    dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
-                return dt
-            except Exception:
-                return None
 
         # Preload metadata mappings
         providers = {p.id: p for p in (await db.execute(select(Provider))).scalars().all()}
@@ -741,23 +720,24 @@ class LogService:
 
         # Determine start/end bounds and comparison bounds
         eff_period = period
-        parsed_start = parse_dt(start_date)
-        parsed_end = parse_dt(end_date, is_end=True)
-        
+        parsed_start = parse_log_date(start_date) if start_date else None
+        parsed_end = parse_log_date(end_date, is_end=True) if end_date else None
+
         start_dt = None
         end_dt = None
         prev_start_dt = None
         prev_end_dt = None
 
-        if parsed_start and parsed_end:
+        if parsed_start or parsed_end:
             eff_period = "custom"
             start_dt = parsed_start
-            end_dt = parsed_end
-            span = end_dt - start_dt
-            prev_end_dt = start_dt
-            prev_start_dt = start_dt - span
-            span_h = span.total_seconds() / 3600.0
-            eff_granularity = granularity or ("hour" if span_h <= 48.0 else "day")
+            end_dt = parsed_end or now_naive
+            if parsed_start and parsed_end and parsed_end > parsed_start:
+                span = parsed_end - parsed_start
+                if span <= parsed_start - datetime.min:
+                    prev_end_dt = parsed_start
+                    prev_start_dt = parsed_start - span
+            eff_granularity = granularity or ("hour" if start_dt and end_dt - start_dt <= timedelta(days=2) else "day")
             t_start = start_dt
             t_end = end_dt
         elif period == "today":
@@ -777,35 +757,12 @@ class LogService:
             eff_granularity = granularity or "hour"
             t_start = start_dt
             t_end = yesterday.replace(hour=23, minute=0, second=0, microsecond=0)
-        elif period == "24h":
-            eff_granularity = granularity or "hour"
-            start_dt = (now_naive - timedelta(hours=23)).replace(minute=0, second=0, microsecond=0)
-            end_dt = now_naive.replace(minute=0, second=0, microsecond=0)
-            prev_start_dt = start_dt - timedelta(hours=24)
-            prev_end_dt = start_dt
-            t_start = start_dt
-            t_end = end_dt
-        elif period == "7d":
-            eff_granularity = granularity or "day"
-            if eff_granularity == "hour":
-                start_dt = (now_naive - timedelta(days=7)).replace(minute=0, second=0, microsecond=0)
-                end_dt = now_naive.replace(minute=0, second=0, microsecond=0)
-            else:
-                start_dt = (now_naive - timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
-                end_dt = now_naive.replace(hour=0, minute=0, second=0, microsecond=0)
-            prev_start_dt = start_dt - (end_dt - start_dt)
-            prev_end_dt = start_dt
-            t_start = start_dt
-            t_end = end_dt
-        elif period == "30d":
-            eff_granularity = granularity or "day"
-            if eff_granularity == "hour":
-                start_dt = (now_naive - timedelta(days=30)).replace(minute=0, second=0, microsecond=0)
-                end_dt = now_naive.replace(minute=0, second=0, microsecond=0)
-            else:
-                start_dt = (now_naive - timedelta(days=29)).replace(hour=0, minute=0, second=0, microsecond=0)
-                end_dt = now_naive.replace(hour=0, minute=0, second=0, microsecond=0)
-            prev_start_dt = start_dt - (end_dt - start_dt)
+        elif period in ("24h", "7d", "30d"):
+            eff_granularity = granularity or ("hour" if period == "24h" else "day")
+            span = timedelta(days={"24h": 1, "7d": 7, "30d": 30}[period])
+            end_dt = now_naive
+            start_dt = end_dt - span
+            prev_start_dt = start_dt - span
             prev_end_dt = start_dt
             t_start = start_dt
             t_end = end_dt
@@ -862,19 +819,26 @@ class LogService:
                     t_start = min_dt.replace(hour=0, minute=0, second=0, microsecond=0)
                     t_end = now_naive.replace(hour=0, minute=0, second=0, microsecond=0)
 
+        t_end = t_end or now_naive
+        t_start = t_start or min_dt or t_end
+
         # Pre-populate continuous time buckets
         time_agg = {}
-        curr = t_start.replace(minute=0, second=0, microsecond=0) if eff_granularity == "hour" else t_start.replace(hour=0, minute=0, second=0, microsecond=0)
+        first_bucket = t_start.replace(minute=0, second=0, microsecond=0) if eff_granularity == "hour" else t_start.replace(hour=0, minute=0, second=0, microsecond=0)
         span_total_hours = (t_end - t_start).total_seconds() / 3600.0
-        while curr <= t_end:
+        step = timedelta(hours=1) if eff_granularity == "hour" else timedelta(days=1)
+        count = (t_end - first_bucket) // step + 1
+        if count > 10_000:
+            from fastapi import HTTPException
+            raise HTTPException(422, "Timeline exceeds 10000 points; shorten the range or use daily intervals")
+        for i in range(count):
+            bucket = first_bucket + i * step
             if eff_granularity == "hour":
-                b_key = curr.strftime("%Y-%m-%d %H:00")
-                b_label = curr.strftime("%d %b %H:00") if span_total_hours > 24 else curr.strftime("%H:00")
-                next_step = timedelta(hours=1)
+                b_key = bucket.strftime("%Y-%m-%d %H:00")
+                b_label = bucket.strftime("%d %b %H:00") if span_total_hours > 24 else bucket.strftime("%H:00")
             else:
-                b_key = curr.strftime("%Y-%m-%d")
-                b_label = curr.strftime("%d %b")
-                next_step = timedelta(days=1)
+                b_key = bucket.strftime("%Y-%m-%d")
+                b_label = bucket.strftime("%d %b")
 
             time_agg[b_key] = {
                 "label": b_label,
@@ -886,7 +850,6 @@ class LogService:
                 "cost": 0.0,
                 "latencies": [],
             }
-            curr += next_step
 
         # Pre-seed profile_agg
         profile_agg = {}
@@ -1006,8 +969,8 @@ class LogService:
         total_profile_requests = 0
 
         for l in logs:
-            is_success = l.status in ("SUCCESS", "FALLBACK_SUCCESS", "FUSION_SUCCESS")
-            is_fallback = l.status == "FALLBACK_SUCCESS"
+            is_success = l.status in SUCCESS_STATUSES
+            is_fallback = l.status in FALLBACK_STATUSES
             if is_success:
                 succ_req += 1
             else:
@@ -1544,10 +1507,12 @@ class LogService:
                 filter_type,
                 filter_value,
             )
+            if start_dt:
+                prev_query = prev_query.where(RequestLog.created_at < start_dt)
             prev_res = await db.execute(prev_query)
             prev_logs = prev_res.scalars().all()
             prev_tot_req = len(prev_logs)
-            prev_succ_req = sum(1 for pl in prev_logs if pl.status in ("SUCCESS", "FALLBACK_SUCCESS", "FUSION_SUCCESS"))
+            prev_succ_req = sum(1 for pl in prev_logs if pl.status in SUCCESS_STATUSES)
             prev_tokens = sum((pl.input_tokens or 0) + (pl.output_tokens or 0) for pl in prev_logs)
             prev_cost = sum(pl.estimated_cost_usd or 0.0 for pl in prev_logs)
             prev_latencies = [pl.latency_ms for pl in prev_logs if pl.latency_ms]

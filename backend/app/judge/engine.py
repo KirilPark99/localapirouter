@@ -290,11 +290,9 @@ class JudgeEngine:
                     state=prompt_text,
                     questions=jev_questions,
                 )
-                creds = await RoutingEngine._candidate_credentials(db, profile.judge_provider, profile.judge_model,
-                    credential_id=profile.judge_credential_id, credential_group=profile.judge_credential_group)
-                if not creds:
+                cred = await RoutingEngine._judge_credential(db, profile)
+                if not cred:
                     raise RouterException('No eligible JEV judge credential', ErrorCategory.MODEL_NOT_FOUND, status_code=503)
-                cred = creds[0]
                 answers, usage = await JevEngine._dispatch_decision(cred, profile.judge_provider, profile.judge_model,
                     jev_req, ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None, profile.timeout_seconds)
                 evaluation_usage = UsageInfo(prompt_tokens=usage.get('input_tokens', 0),
@@ -373,11 +371,9 @@ class JudgeEngine:
                     raise RouterException("Judge provider or model not configured", ErrorCategory.UPSTREAM_5XX)
 
                 adapter = get_adapter(provider.adapter_type)
-                creds = await RoutingEngine._candidate_credentials(db, provider, model_obj,
-                    credential_id=profile.judge_credential_id, credential_group=profile.judge_credential_group)
-                if not creds:
+                cred = await RoutingEngine._judge_credential(db, profile)
+                if not cred:
                     raise RouterException('No eligible judge credential', ErrorCategory.MODEL_NOT_FOUND, status_code=503)
-                cred = creds[0]
 
                 api_key = decrypt_secret(cred.encrypted_api_key)
                 proxy_url = ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None
@@ -480,6 +476,7 @@ class JudgeEngine:
             credential_id=candidate.credential_id, credential_group=candidate.credential_group)
         if not creds:
             raise RouterException('Winning candidate credential unavailable', ErrorCategory.MODEL_NOT_FOUND, status_code=503)
+        creds = RoutingEngine._pool_attempts(provider, creds, candidate.credential_id, candidate.credential_group)
         request = RoutingEngine._apply_model_defaults(request, model,
             candidate_temperature=candidate.temperature, eff_thinking=candidate.thinking_effort)
         adapter = get_adapter(provider.adapter_type)

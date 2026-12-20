@@ -1,7 +1,11 @@
 from enum import Enum
 from typing import Any, Optional
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 import httpx
 import json
+import math
+import re
 
 class ErrorCategory(str, Enum):
     AUTH_ERROR = "AUTH_ERROR"
@@ -70,6 +74,9 @@ class RouterException(Exception):
         raw_error: Optional[Any] = None,
         request_id: Optional[str] = None,
         replay_safe: bool = True,
+        quota_scope: str | None = None,
+        quota_project: str | None = None,
+        quota_limits: list[dict[str, Any]] | None = None,
     ):
         super().__init__(message)
         self.message = message
@@ -80,6 +87,9 @@ class RouterException(Exception):
         self.raw_error = raw_error
         self.request_id = request_id
         self.replay_safe = replay_safe
+        self.quota_scope = quota_scope
+        self.quota_project = quota_project
+        self.quota_limits = quota_limits
 
     @property
     def is_retryable(self) -> bool:
@@ -89,9 +99,14 @@ class RouterException(Exception):
     def is_fallback_eligible(self) -> bool:
         return self.replay_safe and self.category.is_fallback_eligible
 
+    @property
+    def retry_headers(self) -> dict[str, str]:
+        delay = _positive_delay(self.retry_after)
+        return {'Retry-After': str(math.ceil(delay))} if delay is not None else {}
+
     def to_openai_dict(self, request_id: Optional[str] = None) -> dict:
         req_id = request_id or self.request_id or "req_unknown"
-        return {
+        result: dict[str, Any] = {
             "error": {
                 "message": self.message,
                 "type": f"router_{self.category.value.lower()}",
@@ -99,6 +114,142 @@ class RouterException(Exception):
                 "request_id": req_id,
             }
         }
+        if self.retry_headers:
+            result['error']['retry_after'] = int(self.retry_headers['Retry-After'])
+        return result
+
+def _positive_delay(value: Any) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return float(value) if math.isfinite(value) and value > 0 else None
+        except (OverflowError, ValueError):
+            pass
+    return None
+
+
+def _retry_delay(value: Any) -> float | None:
+    # Protobuf Duration: nonnegative seconds and nanos, at most 10,000 years.
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,9})?s", value):
+        delay = float(value[:-1])
+    elif isinstance(value, dict):
+        seconds, nanos = value.get("seconds", 0), value.get("nanos", 0)
+        if not all(re.fullmatch(r"[0-9]{1,12}", str(v)) for v in (seconds, nanos)):
+            return None
+        seconds, nanos = int(seconds), int(nanos)
+        if nanos >= 1_000_000_000:
+            return None
+        delay = seconds + nanos / 1_000_000_000
+    else:
+        return None
+    return _positive_delay(delay) if delay <= 315_576_000_000 else None
+
+
+def _until_midnight(zone: str) -> float:
+    now = datetime.now(timezone.utc)
+    local = now.astimezone(ZoneInfo(zone))
+    midnight = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    # Subtract in UTC: a Pacific day can be 23 or 25 hours across DST.
+    return (midnight.astimezone(timezone.utc) - now).total_seconds()
+
+
+def _quota_details(error: dict, message: str, retry_after: Any) -> tuple[str | None, str | None, float | None, list[dict[str, Any]] | None]:
+    details = error.get("details", [])
+    details = details if isinstance(details, list) else []
+    google = bool(re.search(r"generativelanguage|ai\.google\.dev", message, re.I))
+    records, delays, services, projects = [], [], [], []
+    for item in details:
+        if not isinstance(item, dict):
+            continue
+        kind = str(item.get("@type", "")).rsplit("/", 1)[-1]
+        domain = str(item.get("domain", ""))
+        google |= kind.startswith("google.rpc.") or domain == "googleapis.com" or domain.endswith(".googleapis.com")
+        if kind == "google.rpc.RetryInfo":
+            delay = _retry_delay(item.get("retryDelay"))
+            if delay is not None:
+                delays.append(delay)
+        elif kind == "google.rpc.ErrorInfo":
+            metadata = item.get("metadata", {})
+            if isinstance(metadata, dict):
+                records.append(metadata)
+            services.append(domain)
+        elif kind == "google.rpc.QuotaFailure":
+            violations = item.get("violations", [])
+            if isinstance(violations, list):
+                records.extend(v for v in violations if isinstance(v, dict))
+
+    evidence = [message]
+    model = project = False
+    for record in records:
+        metric = str(record.get("quota_metric", record.get("quotaMetric", "")))
+        services.extend((str(record.get("service", record.get("apiService", ""))), metric.split("/")[0]))
+        for key in ("consumer", "subject", "project_number"):
+            value = str(record.get(key, ""))
+            if key == "project_number" and re.fullmatch(r"[0-9]{1,30}", value):
+                projects.append(value)
+            else:
+                match = re.fullmatch(r"(?:projects/|project:|project_number:)([a-zA-Z0-9][a-zA-Z0-9-]{0,62})", value)
+                if match:
+                    projects.append(match[1])
+        dimensions = record.get("quotaDimensions", {})
+        model |= isinstance(dimensions, dict) and bool(dimensions.get("model"))
+        evidence.extend(str(record.get(key, "")) for key in (
+            "quota_limit", "quota_metric", "quota_location", "quotaId", "quotaMetric", "description"))
+    service = next((s.lower() for s in services if len(s) <= 100 and re.fullmatch(r"[a-zA-Z0-9-]+\.googleapis\.com", s)), None)
+    google |= service is not None
+    if service is None and re.search(r"generativelanguage|ai\.google\.dev", message, re.I):
+        service = "generativelanguage.googleapis.com"
+    consumer = re.search(r"\bconsumer\s+['\"](?:projects/|project:|project_number:)([a-zA-Z0-9][a-zA-Z0-9-]{0,62})['\"]", message)
+    if google and consumer:
+        projects.append(consumer[1])
+    text = " ".join(evidence).lower()
+    compact = re.sub(r"[^a-z0-9]", "", text)
+    model |= "permodel" in compact or bool(re.search(r"\bmodel\s*[:=]", text))
+    # A project consumer identifies ownership, not a project-wide quota.
+    project = ("perproject" in compact or bool(re.search(r"project[- ]wide", text))
+               or bool(projects and re.search(r"\bper (?:minute|day) for a region\b", text)))
+    scope = ("model" if model or not project else "project") if google else None
+    quota_project = f"{service}:projects/{projects[0]}" if service and projects else None
+
+    supplied_delay = _positive_delay(retry_after)
+    if supplied_delay is not None:
+        delays.append(supplied_delay)
+    base_delay = max(delays, default=None)
+    # Gemini RPD resets at midnight Pacific, not 24h from the failure.
+    # https://ai.google.dev/gemini-api/docs/rate-limits
+    daily = ("requests" in compact and "perday" in compact) or bool(re.search(r"\b(?:rpd|daily)\b", text))
+    if service == "generativelanguage.googleapis.com" and daily:
+        delays.append(_until_midnight("America/Los_Angeles"))
+    # OpenRouter documents its free-model counter as requests per UTC day.
+    # https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key
+    if not google and "free-models-per-day" in message.lower():
+        scope = "credential"
+        delays.append(_until_midnight("UTC"))
+    # A response may report both project RPM and model RPD. Keep their deadlines separate:
+    # otherwise model evidence hides the project quota, or RPD blocks the whole project all day.
+    limits = {}
+    if google:
+        for record in records:
+            descriptor = ' '.join(str(record.get(key, '')) for key in (
+                'quota_limit', 'quota_metric', 'quota_location', 'quotaId', 'quotaMetric', 'description')).lower()
+            compact_record = re.sub(r'[^a-z0-9]', '', descriptor)
+            dimensions = record.get('quotaDimensions', {})
+            per_model = (isinstance(dimensions, dict) and bool(dimensions.get('model'))) or 'permodel' in compact_record
+            per_project = ('perproject' in compact_record or 'project-wide' in descriptor
+                           or bool(projects and re.search(r'\bper (?:minute|day) for a region\b', descriptor)))
+            if not (per_model or per_project):
+                continue
+            record_scope = 'model' if per_model else 'project'
+            delay = base_delay
+            if service == 'generativelanguage.googleapis.com' and ('perday' in compact_record or re.search(r'\b(?:rpd|daily)\b', descriptor)):
+                delay = max(delay or 0, _until_midnight('America/Los_Angeles'))
+            previous = limits.get(record_scope)
+            limits[record_scope] = max(previous or 0, delay or 0) or None
+    mixed_limits = ([{'scope': key, 'retry_after': value} for key, value in limits.items()]
+                    if len(limits) > 1 else None)
+    if mixed_limits:
+        scope = 'project'
+    return scope, quota_project, max(delays, default=None), mixed_limits
+
 
 def normalize_upstream_error(
     status_code: Optional[int] = None,
@@ -123,29 +274,37 @@ def normalize_upstream_error(
                 raw_error=str(exception)
             )
 
+    # Unwrap the complete Google object/array before any display truncation.
+    parsed_body = response_body
+    if isinstance(parsed_body, str):
+        try:
+            parsed_body = json.loads(parsed_body)
+        except (ValueError, TypeError):
+            pass
+    if isinstance(parsed_body, list):
+        parsed_body = next((item for item in parsed_body if isinstance(item, dict) and "error" in item), {})
+    error_details = parsed_body.get("error", parsed_body) if isinstance(parsed_body, dict) else {}
+    if isinstance(error_details, list):
+        error_details = next((item for item in error_details if isinstance(item, dict)), {})
+        parsed_body = {"error": error_details}
+    error_details = error_details if isinstance(error_details, dict) else {}
     # Parse response body message if available
     err_msg = ""
-    if isinstance(response_body, dict):
-        if "error" in response_body:
-            err = response_body["error"]
+    if isinstance(parsed_body, dict):
+        if "error" in parsed_body:
+            err = parsed_body["error"]
             if isinstance(err, dict):
-                err_msg = err.get("message", "")
+                err_msg = str(err.get("message") or "")
             elif isinstance(err, str):
                 err_msg = err
-        elif "message" in response_body:
-            err_msg = str(response_body["message"])
-        elif "detail" in response_body:
-            err_msg = str(response_body["detail"])
-    elif isinstance(response_body, str):
-        try:
-            parsed = json.loads(response_body)
-            if isinstance(parsed, dict) and "error" in parsed:
-                err_val = parsed["error"]
-                err_msg = err_val.get("message", "") if isinstance(err_val, dict) else str(err_val)
-            else:
-                err_msg = response_body[:300]
-        except Exception:
+        elif "message" in parsed_body:
+            err_msg = str(parsed_body["message"])
+        elif "detail" in parsed_body:
+            err_msg = str(parsed_body["detail"])
+        if isinstance(response_body, str) and "error" not in parsed_body:
             err_msg = response_body[:300]
+    elif isinstance(response_body, str):
+        err_msg = response_body[:300]
 
     if not err_msg and exception is not None:
         err_msg = str(exception)
@@ -267,10 +426,17 @@ def normalize_upstream_error(
         if not err_msg:
             err_msg = "An unexpected error occurred contacting upstream"
 
+    quota_scope = quota_project = quota_limits = None
+    if category == ErrorCategory.RATE_LIMIT:
+        quota_scope, quota_project, retry_after, quota_limits = _quota_details(error_details, err_msg, retry_after)
+
     return RouterException(
         message=err_msg or f"Upstream error {status_code}",
         category=category,
         upstream_status=status_code,
         retry_after=retry_after,
         raw_error=response_body,
+        quota_scope=quota_scope,
+        quota_project=quota_project,
+        quota_limits=quota_limits,
     )

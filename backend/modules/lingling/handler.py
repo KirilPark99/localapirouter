@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import inspect
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,12 @@ _CHAT_ONLY = ("This is a chat-only API session. Answer using the supplied conver
               "Do not call tools, run commands, inspect local files, delegate tasks or open interactive questions. "
               "Ask any clarification as ordinary reply text. If local access is needed, explain that limitation; "
               "never claim to have executed an action. A rejected tool is unavailable: do not retry it.")
+
+_WORKER_ERRORS = {
+    'startup_failed': 'Lingling worker failed; direct traffic is disabled',
+    'proxy_pool_unsupported': ('This Lingling checkout supports Tor only; proxy/mixed transport requires '
+                               'native proxy-pool support. Direct fallback is disabled.'),
+}
 
 
 def _client_env(root: Path, continue_on_deny: bool = True) -> dict[str, str]:
@@ -90,20 +97,44 @@ def _owned_lane_running(lane) -> bool:
     return lane.process is not None and lane.process.poll() is None
 
 
+def _probe_tor_transport(lane, probe_timeout=8) -> int:
+    from lingling import netutil
+    from lingling.health import UPSTREAM_HOST, UPSTREAM_PROBE_PATH, UPSTREAM_UA
+    lane.probe_note = lane.probe_reason = ''
+    try:
+        # Reachability is not a one-token MiMo generation or its model-specific quota.
+        code, _ = netutil.https_get_via_socks(lane.socks_port, UPSTREAM_HOST,
+            UPSTREAM_PROBE_PATH, UPSTREAM_UA, timeout=probe_timeout)
+    except Exception as exc:
+        lane.probe_note = type(exc).__name__
+        return 0
+    try:
+        status, body = netutil.https_get_via_socks(lane.socks_port, 'check.torproject.org',
+            '/api/ip', UPSTREAM_UA, timeout=probe_timeout)
+        info = json.loads(body) if status == 200 else {}
+        if info.get('IsTor') and info.get('IP'):
+            lane.exit_ip = str(info['IP'])
+    except Exception:
+        pass
+    return code
+
+
 def _wait_for_transport(manager, daemon, cfg, stop) -> str:
-    tor_lanes = [lane for lane in manager.lanes if not lane.proxy_url]
+    tor_lanes = [lane for lane in manager.lanes if not getattr(lane, 'proxy_url', None)]
+    usable = getattr(manager, 'lane_usable',
+                     lambda lane: lane in manager.healthy_lanes() and lane.limited_until <= time.time())
     # Keep ownership checks for later launches/healing, not only first readiness.
     for lane in tor_lanes:
         lane.running = lambda lane=lane: _owned_lane_running(lane)
     if tor_lanes:
         manager.start_lanes(tor_lanes)
-    candidates = [lane for lane in manager.lanes if lane.proxy_url] + tor_lanes
+    candidates = [lane for lane in manager.lanes if getattr(lane, 'proxy_url', None)] + tor_lanes
     deadline = time.monotonic() + cfg["startup_timeout"]
     while not stop.is_set() and time.monotonic() < deadline:
         for lane in candidates:
             if lane.limited_until > time.time():
                 continue
-            if not lane.proxy_url:
+            if not getattr(lane, 'proxy_url', None):
                 # Foreign listeners and a probe alone never prove Tor ownership/bootstrap.
                 if not _owned_lane_running(lane):
                     if not lane.healing:
@@ -112,12 +143,12 @@ def _wait_for_transport(manager, daemon, cfg, stop) -> str:
                 if manager.lane_bootstrap_pct(lane) < 100:
                     continue
             code = daemon.reachable(lane, probe_timeout=8)
-            if lane.proxy_url:
-                if 200 <= code < 400 and manager.lane_usable(lane):
+            if getattr(lane, 'proxy_url', None):
+                if 200 <= code < 400 and usable(lane):
                     return "proxy"
             elif code in (200, 403):
                 lane.healthy, lane.asked, lane.probe_code = True, True, code
-                if manager.lane_usable(lane):
+                if usable(lane):
                     return "tor"
             if code == 429:
                 daemon.on_refused(lane, code)
@@ -157,6 +188,7 @@ def _worker() -> None:
     fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
     emitter = make_emitter(root / "proof.log")
     manager = daemon = relay = client = None
+    error_code = 'startup_failed'
     try:
         tools = root / "tools"
         tools.mkdir(exist_ok=True, mode=0o700)
@@ -164,16 +196,26 @@ def _worker() -> None:
             src = Path("/usr/share/tor") / name
             if src.is_file() and not (tools / name).exists():
                 shutil.copyfile(src, tools / name)
-        manager = TorManager(root, count=cfg["lanes"] if cfg["transport_mode"] != "proxy" else 0,
-            proxy_urls=cfg["proxy_urls"], selection_policy=cfg["proxy_policy"], tor_exe=cfg["tor_path"],
-            exit_countries=cfg["countries"], fallback_countries=cfg["fallback_countries"],
+        options = dict(count=cfg["lanes"] if cfg["transport_mode"] != "proxy" else 0,
+            tor_exe=cfg["tor_path"], exit_countries=cfg["countries"], fallback_countries=cfg["fallback_countries"],
             preferred_countries=cfg["preferred_countries"], boot_timeout=30, prune_orphans=False)
+        # ponytail: inspect the two known APIs; proxy pools still require upstream support.
+        if {'proxy_urls', 'selection_policy'} <= set(inspect.signature(TorManager).parameters):
+            options.update(proxy_urls=cfg["proxy_urls"], selection_policy=cfg["proxy_policy"])
+        elif cfg["transport_mode"] != "tor" or cfg["proxy_urls"]:
+            error_code = 'proxy_pool_unsupported'
+            raise RuntimeError(_WORKER_ERRORS[error_code])
+        manager = TorManager(root, **options)
         if cfg["transport_mode"] != "proxy" and manager._geoip_path() is None:
             raise RuntimeError("Tor GeoIP database is missing; install the system Tor data files")
         error = manager.setup_lanes()
         if error:
             raise RuntimeError(error)
         daemon = HealthDaemon(manager, event=emitter)
+        native_probe = daemon.reachable
+        daemon.reachable = lambda lane, probe_timeout=8: (
+            native_probe(lane, probe_timeout=probe_timeout) if getattr(lane, 'proxy_url', None)
+            else _probe_tor_transport(lane, probe_timeout))
         transport = _wait_for_transport(manager, daemon, cfg, stop)
         daemon.start()
         relay = Relay(manager, event=emitter)
@@ -214,7 +256,7 @@ def _worker() -> None:
                 raise RuntimeError("OpenCode server exited")
     except Exception:
         # Native connector exceptions can contain decrypted proxy credentials.
-        print(json.dumps({"error": "Lingling worker failed; direct traffic is disabled"}), flush=True)
+        print(json.dumps({"error": _WORKER_ERRORS[error_code], "error_code": error_code}), flush=True)
     finally:
         if client is not None and client.poll() is None:
             client.terminate()
@@ -458,7 +500,10 @@ class LinglingAdapter(BaseModuleAdapter):
                 await proc.stdin.drain()
                 ready = json.loads(await asyncio.wait_for(proc.stdout.readline(), cfg["startup_timeout"] + 35))
                 if ready.get("error"):
-                    raise RouterException("Lingling worker failed; direct traffic is disabled", ErrorCategory.NETWORK_ERROR)
+                    code = ready.get('error_code')
+                    if not isinstance(code, str): code = 'startup_failed'
+                    raise RouterException(_WORKER_ERRORS.get(code, _WORKER_ERRORS['startup_failed']),
+                        ErrorCategory.INVALID_REQUEST if code == 'proxy_pool_unsupported' else ErrorCategory.NETWORK_ERROR)
                 if not _valid_readiness(ready, cfg):
                     raise RouterException("Lingling worker failed readiness validation", ErrorCategory.NETWORK_ERROR)
                 current = {"process": proc, "url": ready["url"], "password": password, "lock": asyncio.Lock(),
@@ -600,7 +645,11 @@ class LinglingAdapter(BaseModuleAdapter):
         return {"agent": "build", "system": system, "parts": parts}
 
     async def chat_completions(self, request, ctx):
-        return await collect_chat_completion(self.stream_chat(request, ctx), request.model, require_complete=True)
+        try:
+            async with asyncio.timeout(ctx.timeout):
+                return await collect_chat_completion(self.stream_chat(request, ctx), request.model, require_complete=True)
+        except TimeoutError as exc:
+            raise normalize_upstream_error(exception=exc) from exc
 
     async def stream_chat(self, request: ChatCompletionRequest, ctx: ModuleExecutionContext):
         prompt = self._prompt(request)
@@ -613,7 +662,8 @@ class LinglingAdapter(BaseModuleAdapter):
         runtime = await self._runtime(ctx, client_tools=True) if tools else await self._runtime(ctx)
         # ponytail: one request per profile because OpenCode agent/model options are process-global.
         try:
-            async with asyncio.timeout(ctx.timeout), runtime["lock"], httpx.AsyncClient(
+            # Shared dispatch owns first-output/idle deadlines; only non-stream has a total deadline.
+            async with runtime["lock"], httpx.AsyncClient(
                     base_url=runtime["url"], auth=("opencode", runtime["password"]), trust_env=False, timeout=ctx.timeout) as client:
                 async def call(method, path, **kwargs):
                     resp = await client.request(method, path, **kwargs)
@@ -702,6 +752,15 @@ class LinglingAdapter(BaseModuleAdapter):
                             if (props.get("sessionID") or (props.get("info") or {}).get("sessionID") or (props.get("part") or {}).get("sessionID")) != sid:
                                 continue
                             kind = event.get("type")
+                            if kind == 'session.status':
+                                status = props.get('status') or {}
+                                action = status.get('action') or {}
+                                if status.get('type') == 'retry' and isinstance(action, dict) and action.get('reason') == 'free_tier_limit':
+                                    # Native v1 otherwise sleeps until reset, hiding the real 429 behind our timeout.
+                                    next_retry = status.get('next')
+                                    delay = next_retry / 1000 - time.time() if isinstance(next_retry, (int, float)) and not isinstance(next_retry, bool) else None
+                                    raise normalize_upstream_error(status_code=429,
+                                        response_body=status.get('message') or 'Free usage limit reached', retry_after=delay)
                             if kind in ("permission.asked", "question.asked"):
                                 request_id = props.get("id")
                                 prefix = "per" if kind == "permission.asked" else "que"

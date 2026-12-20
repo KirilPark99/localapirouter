@@ -146,6 +146,16 @@ async def test_backup_export_and_import():
 
 @pytest.mark.asyncio
 async def test_backup_api_endpoints():
+    async with AsyncSessionLocal() as db:
+        provider = Provider(name="Backup API fixture", slug="backup-api-fixture",
+            adapter_type="openai", base_url="https://fixture.invalid")
+        db.add(provider)
+        await db.flush()
+        raw = "synthetic-backup-api-key"
+        db.add(ProviderCredential(provider_id=provider.id, name="Backup API account",
+            encrypted_api_key=encrypt_secret(raw), key_fingerprint=compute_fingerprint(raw), masked_key=mask_secret(raw)))
+        await db.commit()
+        provider_id = provider.id
     token = AuthService.create_access_token("admin")
     headers = {"Authorization": f"Bearer {token}"}
     transport = ASGITransport(app=app)
@@ -154,7 +164,7 @@ async def test_backup_api_endpoints():
         # 1. Export
         resp = await ac.post(
             "/api/admin/backup/export",
-            json={"include_proxies": False, "passphrase": "api-backup-passphrase"},
+            json={"provider_ids": [provider_id], "include_proxies": False, "passphrase": "api-backup-passphrase"},
             headers=headers,
         )
         assert resp.status_code == 200
@@ -170,6 +180,7 @@ async def test_backup_api_endpoints():
         assert preview_resp.status_code == 200
         preview_json = preview_resp.json()
         assert preview_json["valid"] is True
+        assert preview_json["total_providers"] == preview_json["total_credentials"] == 1
 
         # 3. Import
         import_resp = await ac.post(

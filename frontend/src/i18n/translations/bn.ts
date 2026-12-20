@@ -21,7 +21,7 @@ export const bn: TranslationSchema = {
     error: "ত্রুটি",
     success: "সফল",
     status: "অবস্থা",
-    enabled: "সক্রিয়",
+    enabled: "চালু",
     disabled: "নিষ্ক্রিয়",
     active: "সক্রিয়",
     inactive: "নিষ্ক্রিয়",
@@ -130,7 +130,7 @@ export const bn: TranslationSchema = {
   },
   logs: {
     title: "রিকোয়েস্ট লগসমূহ",
-    subtitle: "আগত রিকোয়েস্ট, চেইন প্রচেষ্টা এবং উত্তরের রিয়েল-টাইম তদারকি।",
+    subtitle: "আগত অনুরোধ, ধারাবাহিক প্রচেষ্টা ও মডেল-সমষ্টির উত্তর তাৎক্ষণিকভাবে পর্যবেক্ষণ করুন।",
     searchPlaceholder: "মডেল, আইডি, স্ট্যাটাস বা প্রোভাইডার দিয়ে খুঁজুন...",
     autoRefresh: "অটো-রিফ্রেশ",
     clearLogs: "লগ মুছুন",
