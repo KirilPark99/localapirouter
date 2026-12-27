@@ -3,6 +3,7 @@ import json
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from app.adapters.anthropic import AnthropicAdapter
 from app.adapters.google import GoogleAIStudioAdapter
@@ -13,7 +14,10 @@ from app.schemas.chat import ChatCompletionRequest, ChatMessage, UsageInfo
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("details", [None, {"cached_tokens": 0}, {"cached_tokens": 8}])
+@pytest.mark.parametrize("details", [
+    None, {"cached_tokens": 0}, {"cached_tokens": 8},
+    {"cached_tokens": 8, "cache_write_tokens_details": {"ttl_30m_tokens": 0, "ttl_12h_tokens": 0}},
+])
 async def test_responses_usage_survives_stream_and_collection(details):
     raw = {"input_tokens": 12, "output_tokens": 7, "total_tokens": 19,
            "input_tokens_details": details,
@@ -33,10 +37,18 @@ async def test_responses_usage_survives_stream_and_collection(details):
             yield chunk
 
     result = await collect_chat_completion(stream(), "synthetic")
+    assert result.choices[0].message.content == "ok"
     usage = json.loads(result.model_dump_json())["usage"]
     assert usage["prompt_tokens_details"] == details
     assert usage["completion_tokens_details"] == raw["output_tokens_details"]
     assert UsageInfo().completion_tokens_details is None
+
+
+def test_only_cache_write_details_allow_nested_counters():
+    with pytest.raises(ValidationError):
+        UsageInfo.model_validate({"prompt_tokens_details": {"cached_tokens": {"ttl_30m_tokens": 1}}})
+    with pytest.raises(ValidationError):
+        UsageInfo.model_validate({"prompt_tokens_details": {"cache_write_tokens_details": {"ttl_30m_tokens": "bad"}}})
 
 
 @pytest.mark.asyncio

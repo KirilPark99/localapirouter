@@ -1,5 +1,5 @@
 from typing import Any, Dict, List, Literal, Optional, Union
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 import json
 import time
 import uuid
@@ -250,8 +250,16 @@ class UsageInfo(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
-    prompt_tokens_details: Optional[Dict[str, Optional[int]]] = None
+    prompt_tokens_details: dict[str, int | dict[str, int] | None] | None = None
     completion_tokens_details: Optional[Dict[str, Optional[int]]] = None
+
+    @field_validator("prompt_tokens_details")
+    @classmethod
+    def validate_prompt_details(cls, details):
+        for key, value in (details or {}).items():
+            if isinstance(value, dict) and key != "cache_write_tokens_details":
+                raise ValueError("Only cache_write_tokens_details may contain nested token counts")
+        return details
 
 class ChatCompletionChoice(BaseModel):
     index: int = 0

@@ -1,0 +1,38 @@
+{
+  "id": "workbuddy",
+  "name": "WorkBuddy",
+  "version": "1.3.0",
+  "description": "Cookie WorkBuddy — беседы, квота и синхронизация моделей аккаунта. Для чата — API-ключ или отдельный вход (нативный CodeBuddy, Linux, bwrap, без прокси): backend/.venv/bin/python -B -m backend.modules.workbuddy login --profile ID. После входа проверьте модель через send перед синхронизацией.",
+  "icon": "MessageSquare",
+  "auth_type": "custom_fields",
+  "fields": [
+    {
+      "key": "api_key", "label": "API-ключ CodeBuddy (чат)", "type": "password", "required": false,
+      "description": "CODEBUDDY_API_KEY для отправки через этот профиль. Для чтения бесед не нужен. Прокси CLI: HTTP(S)."
+    },
+    {
+      "key": "effort", "label": "Глубина рассуждений по умолчанию", "type": "select", "required": false,
+      "default": "auto", "description": "Параметр запроса reasoning_effort имеет приоритет.",
+      "options": [
+        {"value": "auto", "label": "Как в CLI"},
+        {"value": "minimal", "label": "minimal"}, {"value": "low", "label": "low"},
+        {"value": "medium", "label": "medium"}, {"value": "high", "label": "high"},
+        {"value": "xhigh", "label": "xhigh"}, {"value": "max", "label": "max"}
+      ]
+    },
+    {
+      "key": "enterprise_id", "label": "ID организации WorkBuddy", "type": "text", "required": false,
+      "default": "personal", "description": "Каталог моделей. Для личного аккаунта оставьте personal."
+    },
+    {
+      "key": "cookie", "label": "Cookie WorkBuddy", "type": "password", "required": false,
+      "description": "Строка Cookie с session, JSON «Куки запроса» из Firefox или отдельные поля ниже."
+    },
+    {"key": "session", "label": "session (вместо Cookie)", "type": "password", "required": false},
+    {"key": "session_2", "label": "session_2", "type": "password", "required": false},
+    {"key": "wb_device_id", "label": "wb_device_id", "type": "password", "required": false},
+    {"key": "user_id", "label": "X-User-Id", "type": "password", "required": false},
+    {"key": "referer", "label": "Referer", "type": "password", "required": false, "placeholder": "https://www.workbuddy.ai/"}
+  ],
+  "default_models": []
+}
