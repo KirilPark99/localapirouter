@@ -35,6 +35,7 @@ import {
 import { apiRequest, apiRequestBlob, expireSession } from "../api/client";
 import {
   DiscoveredModel,
+  PromptTarget,
   RoutingProfile,
   FusionProfile,
   JudgeProfile,
@@ -219,6 +220,7 @@ export const PlaygroundPage: React.FC = () => {
   const [routes, setRoutes] = useState<RoutingProfile[]>([]);
   const [fusions, setFusions] = useState<FusionProfile[]>([]);
   const [judges, setJudges] = useState<JudgeProfile[]>([]);
+  const [prompts, setPrompts] = useState<PromptTarget[]>([]);
   const [keys, setKeys] = useState<RouterApiKey[]>([]);
 
   // Mode: "single" prompt, "chat" multi-turn, "compare" side-by-side
@@ -232,7 +234,7 @@ export const PlaygroundPage: React.FC = () => {
 
   // Target Filter & Search
   const [targetSearch, setTargetSearch] = useState("");
-  const [targetTypeFilter, setTargetTypeFilter] = useState<"all" | "models" | "routes" | "fusion" | "judge">("all");
+  const [targetTypeFilter, setTargetTypeFilter] = useState<"all" | "models" | "routes" | "fusion" | "judge" | "prompt">("all");
 
   // Generation Parameters
   const [systemPrompt, setSystemPrompt] = useState("You are an intelligent, helpful AI coding assistant.");
@@ -315,7 +317,7 @@ export const PlaygroundPage: React.FC = () => {
 
   const loadData = async () => {
     setCatalogLoading(true);
-    const endpoints = ["models", "providers", "routes", "fusion", "judges", "keys"];
+    const endpoints = ["models", "providers", "routes", "fusion", "judges", "keys", "prompts"];
     const results = await Promise.allSettled([
       apiRequest<DiscoveredModel[]>("/api/admin/models"),
       apiRequest<Provider[]>("/api/admin/providers"),
@@ -323,14 +325,16 @@ export const PlaygroundPage: React.FC = () => {
       apiRequest<FusionProfile[]>("/api/admin/fusion"),
       apiRequest<JudgeProfile[]>("/api/admin/judges"),
       apiRequest<RouterApiKey[]>("/api/admin/keys"),
+      apiRequest<PromptTarget[]>("/api/admin/prompts"),
     ] as const);
-    const [m, p, r, f, j, k] = results;
+    const [m, p, r, f, j, k, presets] = results;
     if (m.status === "fulfilled") setModels(m.value);
     if (p.status === "fulfilled") setProviders(p.value);
     if (r.status === "fulfilled") setRoutes(r.value);
     if (f.status === "fulfilled") setFusions(f.value);
     if (j.status === "fulfilled") setJudges(j.value);
     if (k.status === "fulfilled") setKeys(k.value);
+    if (presets.status === "fulfilled") setPrompts(presets.value);
     setFailedCatalogs(endpoints.filter((_, i) => results[i].status === "rejected"));
     setCatalogLoading(false);
   };
@@ -351,7 +355,7 @@ export const PlaygroundPage: React.FC = () => {
     const initialMode = replay?.mode || "chat";
     setRequestedTarget({ model, mode: initialMode });
     setMode(initialMode);
-    setTargetTypeFilter(model.startsWith("fusion/") ? "fusion" : model.startsWith("judge/") || model.startsWith("smart/") ? "judge" : model.startsWith("route/") ? "routes" : "models");
+    setTargetTypeFilter(model.startsWith("prompt/") ? "prompt" : model.startsWith("fusion/") ? "fusion" : model.startsWith("judge/") || model.startsWith("smart/") ? "judge" : model.startsWith("route/") ? "routes" : "models");
     if (initialMode === "tts") {
       setTtsText(replay?.prompt || "");
       if (replay?.format === "mp3" || replay?.format === "wav") setTtsFormat(replay.format);
@@ -380,7 +384,7 @@ export const PlaygroundPage: React.FC = () => {
 
   // Combined searchable target items
   const allTargets = useMemo(() => {
-    const list: { id: string; name: string; type: "route" | "fusion" | "judge" | "model"; group: string; subtitle?: string }[] = [];
+    const list: { id: string; name: string; type: "route" | "fusion" | "judge" | "model" | "prompt"; group: string; subtitle?: string }[] = [];
 
     // Routes
     routes.filter((r) => r.enabled).forEach((r) => {
@@ -428,6 +432,12 @@ export const PlaygroundPage: React.FC = () => {
       });
     });
 
+    if (mode !== "jev") {
+      for (const { slug, target } of prompts) {
+        const id = `prompt/${slug}`;
+        list.push({ id, name: id, type: "prompt", group: tr("Prompts"), subtitle: target });
+      }
+    }
     const audioSlugs = new Set(models.filter((m) => m.model_type === "audio").map((m) => m.canonical_slug));
     const ttsSlugs = new Set(models.filter(isTtsModel).map((m) => m.canonical_slug));
     return list.filter((item) => {
@@ -436,7 +446,7 @@ export const PlaygroundPage: React.FC = () => {
       return mode === "tts" ? item.type === "model" && isTts
         : mode === "audio" ? item.type === "model" && isAudio && !isTts : !isAudio && !isTts;
     });
-  }, [routes, fusions, judges, visibleProviderGroups, models, mode]);
+  }, [routes, fusions, judges, prompts, visibleProviderGroups, models, mode, tr]);
 
   // Filtered targets based on search & category
   const filteredTargets = useMemo(() => {
@@ -444,6 +454,7 @@ export const PlaygroundPage: React.FC = () => {
       if (!isAudioMode && targetTypeFilter === "routes" && item.type !== "route") return false;
       if (!isAudioMode && targetTypeFilter === "fusion" && item.type !== "fusion") return false;
       if (!isAudioMode && targetTypeFilter === "judge" && item.type !== "judge") return false;
+      if (!isAudioMode && targetTypeFilter === "prompt" && mode !== "jev" && item.type !== "prompt") return false;
       if (!isAudioMode && targetTypeFilter === "models" && item.type !== "model") return false;
       if (!targetSearch.trim()) return true;
       const q = targetSearch.toLowerCase();
@@ -478,6 +489,7 @@ export const PlaygroundPage: React.FC = () => {
   };
 
   const getTargetModule = (targetId: string) => {
+    if (targetId.startsWith("prompt/")) targetId = getTargetInfo(targetId)?.subtitle || targetId;
     const model = models.find((m) => m.canonical_slug === targetId || m.provider_model_id === targetId);
     const provider = providers.find((p) => p.id === model?.provider_id);
     return provider?.configuration?.module_id || ["codex_cli", "grok_builder_cli", "qoder", "freebuff"].find((moduleId) =>
@@ -511,6 +523,7 @@ export const PlaygroundPage: React.FC = () => {
 
   const checkModelSupportsThinking = (targetId: string): boolean => {
     if (!targetId) return false;
+    if (targetId.startsWith("prompt/")) targetId = getTargetInfo(targetId)?.subtitle || targetId;
     if (targetId.startsWith("route/")) {
       const slug = targetId.replace("route/", "");
       const r = routes.find((x) => x.slug === slug);
@@ -535,8 +548,8 @@ export const PlaygroundPage: React.FC = () => {
     return isReasoningName(targetId);
   };
 
-  const supportsThinkingA = useMemo(() => checkModelSupportsThinking(targetA), [targetA, models, routes]);
-  const supportsThinkingB = useMemo(() => checkModelSupportsThinking(targetB), [targetB, models, routes]);
+  const supportsThinkingA = checkModelSupportsThinking(targetA);
+  const supportsThinkingB = checkModelSupportsThinking(targetB);
 
   // Helper to parse <think>...</think>, <thought>...</thought>, <reasoning>...</reasoning> from output text
   const parseThinking = (text: string, explicitReasoning: string) => {
@@ -1412,7 +1425,7 @@ main();`;
             </div>
 
             {/* Target Category Tabs */}
-            {!isAudioMode && <div className="grid grid-cols-5 gap-1 p-1 bg-slate-950/80 rounded-xl border border-white/[0.06] text-[10px] font-medium text-slate-400">
+            {!isAudioMode && <div className={`grid ${prompts.length && mode !== "jev" ? "grid-cols-3" : "grid-cols-5"} gap-1 p-1 bg-slate-950/80 rounded-xl border border-white/[0.06] text-[10px] font-medium text-slate-400`}>
               <button
                 type="button"
                 onClick={() => setTargetTypeFilter("all")}
@@ -1458,6 +1471,11 @@ main();`;
               >
                 {tr("Judge")}
               </button>
+              {prompts.length > 0 && mode !== "jev" && <button type="button"
+                onClick={() => setTargetTypeFilter("prompt")}
+                className={`btn-press py-1.5 rounded-lg ${targetTypeFilter === "prompt" ? "bg-indigo-900/60 text-indigo-200 font-bold" : "hover:text-slate-200"}`}>
+                {tr("Prompts")}
+              </button>}
             </div>}
 
             {/* Target Search Box */}
@@ -1521,6 +1539,7 @@ main();`;
                   ? "Fusion Ensemble"
                   : targetA.startsWith("route/")
                   ? "Route Fallback"
+                  : targetA.startsWith("prompt/") ? tr("Prompts")
                   : mode === "tts" ? ttsLabel : mode === "audio" ? audioLabel : "Direct Model"}
               </span>
             </div>

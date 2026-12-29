@@ -6,6 +6,7 @@ import {
   KeyRound,
   Boxes,
   GitFork,
+  MessageSquareText,
   Merge,
   Scale,
   ShieldCheck,
@@ -28,6 +29,7 @@ export type PageId =
   | "credentials"
   | "models"
   | "routing"
+  | "prompts"
   | "judge"
   | "fusion"
   | "compression"
@@ -73,6 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: "playground", label: t.nav.playground, icon: <TerminalSquare size={16} /> },
         { id: "models", label: t.nav.models, icon: <Boxes size={16} /> },
         { id: "routing", label: t.nav.routing, icon: <GitFork size={16} /> },
+        { id: "prompts", label: tr("Prompts"), icon: <MessageSquareText size={16} /> },
         { id: "judge", label: t.nav.judge!, icon: <Scale size={16} />, badge: "Smart" },
         { id: "fusion", label: t.nav.fusion, icon: <Merge size={16} />, badge: "AI" },
         { id: "compression", label: t.nav.compression!, icon: <Sparkles size={16} />, badge: "Token" },

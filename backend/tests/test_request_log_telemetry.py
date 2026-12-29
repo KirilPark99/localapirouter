@@ -242,6 +242,25 @@ async def test_failed_dispatch_known_usage_is_counted_and_partial_is_labelled(ot
 
 
 @pytest.mark.asyncio
+async def test_stream_disconnect_closes_sqlite_session():
+    from anyio import CancelScope
+    from app.core.database import _safe_close_session
+
+    async with AsyncSessionLocal() as session:
+        await session.execute(select(1))
+
+        async def delayed_close():
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            await session.close()
+
+        with CancelScope() as scope:
+            scope.cancel()  # ASGI disconnect cancels every unshielded await.
+            await _safe_close_session(SimpleNamespace(close=delayed_close))
+        assert not session.in_transaction()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('mode', ['DIRECT', 'PRIORITY', 'JUDGE', 'FUSION'])
 @pytest.mark.parametrize('wire', ['chat/completions', 'responses', 'messages'])
 @pytest.mark.parametrize('outcome', ['complete', 'cleanup_error', 'incomplete'])

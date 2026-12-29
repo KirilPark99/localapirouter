@@ -1,0 +1,136 @@
+{
+  "id": "z-code",
+  "name": "Z-Code",
+  "version": "1.0.0",
+  "description": "ZCode app-server · отдельный ключ Z.AI или локальный Coding Plan. Desktop CLI: только текст и функции, без прокси. SSE после генерации.",
+  "auth_type": "custom_fields",
+  "fields": [
+    {
+      "key": "provider_id",
+      "label": "Профиль локального ZCode",
+      "type": "select",
+      "default": "api_key",
+      "required": true,
+      "options": [
+        {
+          "label": "ZCode CLI · отдельный ключ Z.AI Coding Plan",
+          "value": "api_key"
+        },
+        {
+          "label": "Z.AI Coding Plan",
+          "value": "builtin:zai-coding-plan"
+        },
+        {
+          "label": "Individual Coding Plan",
+          "value": "account:zai-individual-coding-plan"
+        }
+      ]
+    },
+    {
+      "key": "api_key",
+      "label": "Z.AI Coding Plan API key (для отдельного ключа)",
+      "type": "password",
+      "required": false
+    }
+  ],
+  "default_models": [
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM 5.3 Flash",
+      "context_length": 1000000,
+      "max_output_tokens": 131072,
+      "capabilities": {"chat": true, "streaming": true, "vision": true, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-5.3",
+      "name": "GLM 5.3",
+      "context_length": 1000000,
+      "max_output_tokens": 131072,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-5.3-max",
+      "name": "GLM 5.3 Max",
+      "context_length": 1000000,
+      "max_output_tokens": 131072,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-5.2",
+      "name": "GLM 5.2",
+      "context_length": 1000000,
+      "max_output_tokens": 131072,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-5.1",
+      "name": "GLM 5.1",
+      "context_length": 204800,
+      "max_output_tokens": 131072,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-5",
+      "name": "GLM 5",
+      "context_length": 200000,
+      "max_output_tokens": 131072,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-5-turbo",
+      "name": "GLM 5 Turbo",
+      "context_length": 200000,
+      "max_output_tokens": 131072,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-4.7-flash",
+      "name": "GLM 4.7 Flash",
+      "context_length": 200000,
+      "max_output_tokens": 131072,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-4.7",
+      "name": "GLM 4.7",
+      "context_length": 200000,
+      "max_output_tokens": 131072,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-4.6v",
+      "name": "GLM 4.6V (Vision)",
+      "context_length": 128000,
+      "max_output_tokens": 32768,
+      "capabilities": {"chat": true, "streaming": true, "vision": true, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-4.6",
+      "name": "GLM 4.6",
+      "context_length": 200000,
+      "max_output_tokens": 32768,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-4.5v",
+      "name": "GLM 4.5V (Vision)",
+      "context_length": 16000,
+      "max_output_tokens": 32768,
+      "capabilities": {"chat": true, "streaming": true, "vision": true, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-4.5",
+      "name": "GLM 4.5",
+      "context_length": 128000,
+      "max_output_tokens": 32768,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "glm-4.5-air",
+      "name": "GLM 4.5 Air",
+      "context_length": 128000,
+      "max_output_tokens": 32768,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    }
+  ]
+}

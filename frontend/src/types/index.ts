@@ -262,6 +262,11 @@ export interface RoutingCandidate {
   is_active: boolean;
 }
 
+export interface PromptTarget {
+  slug: string;
+  target: string;
+}
+
 export interface RoutingProfile {
   id: number;
   name: string;

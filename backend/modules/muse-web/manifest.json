@@ -1,0 +1,38 @@
+{
+  "id": "muse-web",
+  "name": "Muse Web · muse.ai",
+  "version": "1.0.0",
+  "description": "Чат через Playwright Chromium. Передавайте user и историю для продолжения. Вложения: image_url или file с file_data (data URL). Режимы image и video возвращают медиа в content чата. Для долгой генерации увеличьте тайм-аут маршрута.",
+  "auth_type": "custom_fields",
+  "fields": [
+    {
+      "key": "cookie",
+      "label": "Cookie muse.ai: hatch_sess=…; hatch_native_auth_device=…",
+      "type": "password",
+      "required": true
+    }
+  ],
+  "default_models": [
+    {
+      "id": "muse-chat",
+      "name": "Muse · Чат сайта",
+      "context_length": null,
+      "max_output_tokens": null,
+      "capabilities": {"chat": true, "streaming": true, "vision": true, "tools": true}
+    },
+    {
+      "id": "muse-image",
+      "name": "Muse · Генерация изображения",
+      "context_length": null,
+      "max_output_tokens": null,
+      "capabilities": {"chat": true, "streaming": true, "vision": true, "tools": false}
+    },
+    {
+      "id": "muse-video",
+      "name": "Muse · Генерация видео",
+      "context_length": null,
+      "max_output_tokens": null,
+      "capabilities": {"chat": true, "streaming": true, "vision": true, "tools": false}
+    }
+  ]
+}

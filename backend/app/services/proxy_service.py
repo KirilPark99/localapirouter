@@ -475,7 +475,8 @@ class ProxyService:
         for test_url, resp_type, key_name in endpoints:
             try:
                 client = await http_client_manager.get_client(proxy_url=proxy_url, timeout=12.0, force_fresh=True)
-                resp = await client.get(test_url)
+                async with client:
+                    resp = await client.get(test_url)
                 latency_ms = round((time.perf_counter() - t0) * 1000, 1)
 
                 if resp.status_code == 200:

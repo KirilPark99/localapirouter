@@ -1,6 +1,7 @@
 import re
 import uuid
-from typing import List, Tuple, Dict, Any
+from itertools import count
+from typing import List, Tuple
 
 class PreservedBlock:
     def __init__(self, placeholder: str, content: str, kind: str):
@@ -28,50 +29,25 @@ class PreservationGuards:
         if not text:
             return text, []
 
-        blocks: List[PreservedBlock] = []
-        seed = uuid.uuid4().hex[:8]
-        counter = 0
+        blocks: dict[str, PreservedBlock] = {}
+        prefix = f"\0__PRESERVE_{uuid.uuid4().hex[:8]}_"
+        while prefix in text:
+            prefix += '_'
+        marker = re.compile(prefix + r"\d+__\0")
+        ids = count()
 
-        def _replace_fenced(match: re.Match) -> str:
-            nonlocal counter
-            ph = f"\u0000__PRESERVE_{seed}_{counter}__\u0000"
-            blocks.append(PreservedBlock(ph, match.group(0), "fenced_code"))
-            counter += 1
+        def protect(match: re.Match) -> str:
+            # Fold nested markers into one literal, also used by the lossy-stage checks.
+            content = marker.sub(lambda m: blocks.pop(m[0]).content, match[0])
+            ph = f"{prefix}{next(ids)}__\0"
+            blocks[ph] = PreservedBlock(ph, content, kind)
             return ph
 
-        def _replace_math(match: re.Match) -> str:
-            nonlocal counter
-            ph = f"\u0000__PRESERVE_{seed}_{counter}__\u0000"
-            blocks.append(PreservedBlock(ph, match.group(0), "math"))
-            counter += 1
-            return ph
-
-        def _replace_inline_code(match: re.Match) -> str:
-            nonlocal counter
-            ph = f"\u0000__PRESERVE_{seed}_{counter}__\u0000"
-            blocks.append(PreservedBlock(ph, match.group(0), "inline_code"))
-            counter += 1
-            return ph
-
-        def _replace_url(match: re.Match) -> str:
-            nonlocal counter
-            ph = f"\u0000__PRESERVE_{seed}_{counter}__\u0000"
-            blocks.append(PreservedBlock(ph, match.group(0), "url"))
-            counter += 1
-            return ph
-
-        # 1. Fenced code first (largest blocks)
-        res = cls.FENCED_CODE_RE.sub(_replace_fenced, text)
-        # 2. Math blocks
-        res = cls.MATH_BLOCK_RE.sub(_replace_math, res)
-        # 3. Inline code
-        res = cls.INLINE_CODE_RE.sub(_replace_inline_code, res)
-        res = cls.INLINE_MATH_RE.sub(_replace_math, res)
-        res = cls.QUOTED_RE.sub(_replace_inline_code, res)
-        # 4. URLs
-        res = cls.URL_RE.sub(_replace_url, res)
-
-        return res, blocks
+        for pattern, kind in ((cls.FENCED_CODE_RE, "fenced_code"), (cls.MATH_BLOCK_RE, "math"),
+                              (cls.INLINE_CODE_RE, "inline_code"), (cls.INLINE_MATH_RE, "math"),
+                              (cls.QUOTED_RE, "inline_code"), (cls.URL_RE, "url")):
+            text = pattern.sub(protect, text)
+        return text, list(blocks.values())
 
     @classmethod
     def transform_unprotected(cls, text, transform):

@@ -172,10 +172,10 @@ async def test_workbuddy_send(tmp_path, monkeypatch):
     assert adapter is not None
     binary = tmp_path / 'cbc'
     binary.write_text(f'#!{sys.executable} -I\n' + """
-import os, sys, time
+import json, os, sys, time
 args = sys.argv[1:]
 assert '-p' in args and '--no-session-persistence' in args and '--strict-mcp-config' in args
-assert args[args.index('--tools') + 1] == '' and args[args.index('--output-format') + 1] == 'text'
+assert args[args.index('--tools') + 1] == '' and args[args.index('--output-format') + 1] == 'stream-json' and '--include-partial-messages' in args
 assert os.environ['CODEBUDDY_API_KEY'] == 'test-key' and 'WORKBUDDY_COOKIE' not in os.environ
 assert os.environ['HTTPS_PROXY'] == 'http://localhost:8888' and 'CODEBUDDY_BASE_URL' not in os.environ
 assert os.getcwd() == os.environ['HOME'] and 'Привет' not in str(args)
@@ -191,7 +191,8 @@ if 'hang' in text:
         os._exit(0)
     time.sleep(3)
 effort = args[args.index('--effort') + 1] if '--effort' in args else 'default'
-print(args[args.index('--model') + 1], effort, text)
+print(json.dumps(dict(type='result', subtype='success', is_error=False,
+                      result=' '.join([args[args.index('--model') + 1], effort, text.strip()]))))
 """)
     binary.chmod(0o700)
     monkeypatch.setenv('PATH', str(tmp_path))
@@ -262,20 +263,30 @@ async def test_workbuddy_client_tools(tmp_path, monkeypatch):
 
     binary = tmp_path / 'codebuddy'
     binary.write_text(f'#!{sys.executable} -I\n' + '''
-import json, sys
+import json, re, sys
 args, text = sys.argv, sys.stdin.read()
 assert args[args.index('--permission-mode') + 1] == 'dontAsk' and '--strict-mcp-config' in args
 assert 'lookup_25' not in str(args) and '@file' not in text
+assert args[args.index('--output-format') + 1] == 'stream-json'
+result = dict(type='result', subtype='success', is_error=False)
+name = 'undeclared' if 'bad_call' in text else 'lookup_25'
+reply = dict(content='', tool_calls=[{'name': name, 'arguments': {'city': 'Минск'}}])
 if '--json-schema' in args:
     assert args[args.index('--tools') + 1] == 'StructuredOutput' and 'lookup_25' in text
-    assert args[args.index('--output-format') + 1] == 'json'
-    name = 'undeclared' if 'bad_call' in text else 'lookup_25'
-    calls = [{'name': name, 'arguments': {'city': 'Минск'}}]
-    print(json.dumps([dict(type='result', subtype='success', is_error=False,
-                           structured_output=dict(content='', tool_calls=calls))]))
+    result['structured_output'] = reply
 else:
-    assert args[args.index('--tools') + 1] == '' and 'lookup_0' not in text
-    print(text)
+    assert args[args.index('--tools') + 1] == ''
+    if 'lookup_0' in text:
+        assert 'lookup_25' in text
+        prefix = re.search('CALL_[a-f0-9]{32}', text).group()
+        result['result'] = prefix + json.dumps(reply)
+        for piece in ['CA', result['result'][2:]]:
+            print(json.dumps(dict(type='stream_event', event=dict(type='content_block_delta',
+                  delta=dict(type='text_delta', text=piece)))))
+    else:
+        assert 'lookup_0' not in text
+        result['result'] = text
+print(json.dumps(result))
 ''')
     binary.chmod(0o700)
     monkeypatch.setenv('PATH', str(tmp_path))
@@ -301,6 +312,50 @@ else:
     with pytest.raises(RouterException) as err:
         await adapter.chat_completions(req, ctx)
     assert err.value.category == ErrorCategory.UPSTREAM_5XX and not err.value.replay_safe
+
+
+async def test_workbuddy_json_format(tmp_path, monkeypatch):
+    import json
+    import sys
+    from app.modules.base import collect_chat_completion
+    from app.schemas.chat import ChatCompletionRequest, ChatMessage
+    from modules.workbuddy.handler import WorkBuddyAdapter
+
+    binary = tmp_path / 'codebuddy'
+    binary.write_text(f'#!{sys.executable} -I\n' + '''
+import json, sys
+text = sys.stdin.read()
+assert 'response_format' in text and 'private_field' not in str(sys.argv)
+assert sys.argv[sys.argv.index('--tools') + 1] == 'StructuredOutput'
+data = {'private_field': 'bad' if 'mismatch' in text else 42}
+print(json.dumps(dict(type='result', subtype='success', is_error=False, structured_output=data)))
+''')
+    binary.chmod(0o700)
+    monkeypatch.setenv('PATH', str(tmp_path))
+    ctx = ModuleExecutionContext(credentials={'api_key': 'fixture'})
+    adapter = WorkBuddyAdapter()
+    req = ChatCompletionRequest(model='alias', messages=[ChatMessage(role='user', content='number')],
+                                response_format={'type': 'json_object'})
+    reply = await adapter.chat_completions(req, ctx)
+    content = reply.choices[0].message.content
+    assert isinstance(content, str) and json.loads(content) == {'private_field': 42}
+    pytest.importorskip('jsonschema')
+    schema = {'type': 'object', 'properties': {'private_field': {'type': 'integer'}, 'pattern': {'type': 'string'}},
+              'required': ['private_field']}
+    req.response_format = {'type': 'json_schema', 'json_schema': {'name': 'answer', 'schema': schema, 'strict': True}}
+    req.stream = True
+    reply = await collect_chat_completion(adapter.stream_chat(req, ctx), req.model, require_complete=True)
+    content = reply.choices[0].message.content
+    assert isinstance(content, str) and json.loads(content) == {'private_field': 42}
+    req.messages[0].content = 'mismatch'
+    with pytest.raises(RouterException) as err:
+        await adapter.chat_completions(req, ctx)
+    assert err.value.category == ErrorCategory.UPSTREAM_5XX and not err.value.replay_safe
+    for unsupported in ({'$ref': 'https://fixture.invalid/schema'}, {'pattern': '.*'}, {'typo': True}):
+        schema['properties']['pattern'] = unsupported
+        with pytest.raises(RouterException) as err:
+            await adapter.chat_completions(req, ctx)
+        assert err.value.category == ErrorCategory.INVALID_REQUEST
 
 
 async def test_workbuddy_login(tmp_path, monkeypatch):
@@ -343,7 +398,8 @@ else:
     if sys.stdin.read() == 'expired':
         print('Authentication required: private', file=sys.stderr)
     else:
-        print(sys.argv[sys.argv.index('--model')+1], sys.argv[sys.argv.index('--effort')+1])
+        answer = sys.argv[sys.argv.index('--model')+1] + ' ' + sys.argv[sys.argv.index('--effort')+1]
+        print(json.dumps(dict(type='result', subtype='success', is_error=False, result=answer)))
 ''')
     binary.chmod(0o700)
     monkeypatch.setenv('PATH', str(tmp_path))
@@ -381,3 +437,141 @@ else:
     assert exc.value.category == ErrorCategory.AUTH_ERROR and not exc.value.replay_safe
     assert 'private' not in exc.value.message
     assert not any(m.capabilities['chat'] for m in await adapter.list_models(ctx))
+
+
+async def test_workbuddy_live_deltas_and_continuation(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    import sys
+    from types import SimpleNamespace as NS
+
+    from app.modules.base import ChatStreamAccumulator
+    from app.schemas.chat import ChatCompletionRequest, ChatMessage
+    from app.services.credential_service import CredentialService
+    from modules.workbuddy.handler import WorkBuddyAdapter
+
+    binary = tmp_path / 'codebuddy'
+    gate = tmp_path / 'continue'
+    binary.write_text(f'#!{sys.executable} -I\n' + """
+import json, re, sys, time
+from pathlib import Path
+gate = Path(__file__).with_name('continue')
+for i, line in enumerate(sys.stdin, 1):
+    if '--include-partial-messages' not in sys.argv:
+        print('buffered'); break
+    assert '--json-schema' not in sys.argv and sys.argv[sys.argv.index('--tools')+1] == ''
+    assert ('lookup' in line and 'first' in line) if i == 1 else ('lookup' not in line and 'first' not in line)
+    if 'ask_tool' in line:
+        marker = re.search('CALL_[a-f0-9]{32}', line).group()
+        answer = marker + json.dumps(dict(content='', tool_calls=[dict(name='lookup', arguments={'city': 'Минск'})]))
+        print(json.dumps(dict(type='result', subtype='success', is_error=False, result=answer,
+                              usage=dict(input_tokens=40, output_tokens=7))), flush=True)
+        continue
+    print(json.dumps(dict(type='stream_event', event=dict(type='content_block_delta',
+          delta=dict(type='text_delta', text='early')))), flush=True)
+    while not gate.exists(): time.sleep(.01)
+    print(json.dumps(dict(type='result', subtype='success', is_error=False, result='early '+str(i),
+          usage=dict(input_tokens=40*i, cache_read_input_tokens=13*i, output_tokens=7*i))), flush=True)
+""")
+    binary.chmod(0o700)
+    monkeypatch.setenv('PATH', str(tmp_path))
+    provider = NS(adapter_configuration={'module_id': 'workbuddy'})
+    credential = NS(id=5, created_at='c')
+
+    def context(key):
+        config = CredentialService.module_runtime_configuration(provider, credential, NS(id=key, created_at='k'))
+        return ModuleExecutionContext(credentials={'api_key': 'fixture'}, extra_config=config, timeout=3)
+
+    adapter = WorkBuddyAdapter()
+    req = ChatCompletionRequest(model='alias', user='session', messages=[{'role': 'user', 'content': 'first'}],
+                                tools=[{'type': 'function', 'function': {'name': 'lookup'}}], stream=True)
+    acc = ChatStreamAccumulator()
+    stream = adapter.stream_chat(req, context(1))
+    try:
+        async with asyncio.timeout(2):
+            while not acc.choices.get(0, {}).get('content'):
+                acc.feed(await anext(stream))
+        assert acc.choices[0]['content'] == ['early']
+        gate.touch()
+        async for frame in stream:
+            acc.feed(frame)
+        result = acc.response('alias', require_complete=True)
+        for turn, key in [(1, 1), (2, 2), (1, None)]:
+            message = result.choices[0].message
+            assert message.content == f'early {turn}'
+            assert result.usage.total_tokens == 47 and result.usage.completion_tokens == 7
+            assert result.usage.prompt_tokens_details['cached_tokens'] == 13
+            if key:
+                req.messages.extend([message, ChatMessage(role='user', content='more')])
+                result = await adapter.chat_completions(req, context(key))
+
+        # Hermes echoes empty tool-only content and compact, ASCII-escaped arguments.
+        req.user = None
+        req.messages = [ChatMessage(role='user', content='first ask_tool')]
+        reply = (await adapter.chat_completions(req, context(1))).choices[0].message
+        call, = reply.tool_calls
+        reply.content = ''
+        call.function.arguments = json.dumps({'city': 'Минск'}, separators=(',', ':'))
+        req.messages.extend([reply, ChatMessage(role='tool', tool_call_id=call.id, content='12°C')])
+        result = await adapter.chat_completions(req, context(1))
+        assert result.choices[0].message.content == 'early 2'
+    finally:
+        gate.touch(exist_ok=True)
+        await stream.aclose()
+        await adapter.close()
+
+
+@pytest.mark.parametrize('tag', ['｜DSML｜', '｜DSML｜｜', '｜｜DSML｜', '｜｜DSML｜｜'])
+async def test_workbuddy_dsml(tmp_path, monkeypatch, tag):
+    import json
+    import sys
+    from app.modules.base import collect_chat_completion
+    from app.schemas.chat import ChatCompletionRequest
+    from modules.workbuddy.handler import WorkBuddyAdapter
+
+    pytest.importorskip('jsonschema')
+    answer = ('<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="tool_describe">\n'
+              '<｜｜DSML｜｜ parameter name="names" string="false">["lookup"]</｜｜DSML｜｜ parameter>\n'
+              '</｜｜DSML｜｜ invoke>\n<｜｜DSML｜｜ invoke name="terminal">\n'
+              '<｜｜DSML｜｜ parameter name="command" string="true">a < b && c</｜｜DSML｜｜ parameter>\n'
+              '<｜｜DSML｜｜ parameter name="timeout" string="false">12</｜｜DSML｜｜ parameter>\n'
+              '</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>').replace('｜｜DSML｜｜', tag)
+    binary = tmp_path / 'codebuddy'
+    binary.write_text(f'#!{sys.executable} -I\n' + """
+import json, sys
+from pathlib import Path
+sys.stdin.read()
+answer = Path(__file__).with_name('answer').read_text()
+for piece in answer:
+    print(json.dumps(dict(type='stream_event', event=dict(type='content_block_delta',
+          delta=dict(type='text_delta', text=piece)))))
+print(json.dumps(dict(type='result', subtype='success', is_error=False, result=answer)))
+""")
+    binary.chmod(0o700)
+    monkeypatch.setenv('PATH', str(tmp_path))
+    adapter = WorkBuddyAdapter()
+    ctx = ModuleExecutionContext(credentials={'api_key': 'fixture'}, model_id='deepseek-v4.1-flash')
+    tools = [{'type': 'function', 'function': {'name': name, 'parameters': {
+        'type': 'object', 'properties': properties, 'required': list(properties)}}} for name, properties in (
+            ('tool_describe', {'names': {'type': 'array', 'items': {'type': 'string'}}}),
+            ('terminal', {'command': {'type': 'string'}, 'timeout': {'type': 'integer'}}))]
+    req = ChatCompletionRequest(model='alias', messages=[{'role': 'user', 'content': 'test'}], tools=tools)
+    output = tmp_path / 'answer'
+    output.write_text(' \n' + answer)
+    for result in (await adapter.chat_completions(req, ctx),
+                   await collect_chat_completion(adapter.stream_chat(req, ctx), req.model, require_complete=True)):
+        choice, = result.choices
+        assert choice.finish_reason == 'tool_calls' and choice.message.content is None
+        a, b = choice.message.tool_calls
+        assert a.id != b.id and a.function.name == 'tool_describe' and b.function.name == 'terminal'
+        assert json.loads(a.function.arguments) == {'names': ['lookup']}
+        assert json.loads(b.function.arguments) == {'command': 'a < b && c', 'timeout': 12}
+    other = '｜DSML｜' if tag == '｜｜DSML｜｜' else '｜｜DSML｜｜'
+    for bad in (answer[:-1], answer.replace('terminal', 'unknown'), answer.replace('>12<', '>false<'),
+                answer.replace(tag, other, 1), answer + answer, answer):
+        output.write_text(bad)
+        req.parallel_tool_calls = bad != answer
+        with pytest.raises(RouterException) as err:
+            async for _ in adapter.stream_chat(req, ctx):
+                pytest.fail('leaked an unvalidated call')
+        assert not err.value.replay_safe

@@ -36,6 +36,46 @@ from app.services.credential_service import CredentialService
 from app.services.routing_service import RoutingService
 from app.services.log_service import LogService
 
+
+class _StreamUsage:
+    """Client/log fallback only. Quotas still use confirmed upstream usage."""
+    def __init__(self, request):
+        self.prompt = max(1, sum(len(m.content or '') for m in request.messages) // 3)
+        self.characters = 0
+        self.reported = None
+        self.done = False
+
+    def add(self, delta):
+        if self.reported is not None:
+            return
+        for key in ('content', 'reasoning_content', 'reasoning'):
+            value = delta.get(key)
+            if isinstance(value, str):
+                self.characters += len(value)
+        for call in delta.get('tool_calls') or []:
+            self.add_function(call.get('function'))
+        if delta.get('function_call'):
+            self.add_function(delta['function_call'])
+
+    def add_function(self, fn):
+        if fn:
+            self.characters += sum(len(fn[key]) for key in ('name', 'arguments') if isinstance(fn.get(key), str))
+
+    @property
+    def completion(self):
+        if self.reported is not None:
+            return self.reported
+        # ponytail: same character estimate as the prompt; never count SSE frames as tokens.
+        return max(1, self.characters // 3)
+
+    def fallback(self, req_id, model):
+        usage = dict(prompt_tokens=self.prompt, completion_tokens=self.completion,
+                     total_tokens=self.prompt + self.completion)
+        data = dict(id=req_id, object='chat.completion.chunk', created=int(time.time()),
+                    model=model, choices=[], usage=usage)
+        return f'data: {json.dumps(data)}\n\n'
+
+
 class RoutingEngine:
     _round_robin_indices: Dict[str, int] = {}
     # ponytail: one cursor per worker, like the circuit breaker; share storage if workers scale out.
@@ -310,7 +350,8 @@ class RoutingEngine:
                 raise error
 
     @classmethod
-    async def _dispatch_stream(cls, adapter, cred, provider, model_obj, *, retry_count=0, idle_timeout=None, **kwargs):
+    async def _dispatch_stream(cls, adapter, cred, provider, model_obj, *, retry_count=0, idle_timeout=None,
+                               stream_usage=None, **kwargs):
         if not isinstance(retry_count, int) or isinstance(retry_count, bool) or not 0 <= retry_count <= 10:
             raise RouterException('retry_count must be between 0 and 10', ErrorCategory.INVALID_REQUEST)
         deadline = cls._dispatch_deadline(kwargs.get('timeout'))
@@ -354,6 +395,8 @@ class RoutingEngine:
                             if payload == '[DONE]':
                                 terminal = True
                                 done = True
+                                if stream_usage is not None:
+                                    stream_usage.done = True
                                 LogService.finish_dispatch(dispatch, 'SUCCESS', (time.perf_counter() - dispatch_started) * 1000)
                                 continue
                             try:
@@ -368,10 +411,15 @@ class RoutingEngine:
                             if data.get('usage'):
                                 usage = data['usage']
                                 actual_usage = usage
+                                if stream_usage is not None:
+                                    stream_usage.prompt = usage.get('prompt_tokens', stream_usage.prompt)
+                                    stream_usage.reported = usage.get('completion_tokens', stream_usage.completion)
                                 LogService.dispatch_usage(dispatch, usage)
                                 actual_tokens = usage.get('total_tokens', usage.get('prompt_tokens', 0) + usage.get('completion_tokens', 0))
                             for choice in data.get('choices', []):
                                 delta = choice.get('delta') or {}
+                                if stream_usage is not None:
+                                    stream_usage.add(delta)
                                 progress = (any(delta.get(key) for key in ('content', 'reasoning_content', 'reasoning'))
                                     or any(any(detail.get(key) for key in ('text', 'thinking', 'summary', 'data', 'signature', 'encrypted_content'))
                                            for detail in delta.get('reasoning_details') or [])
@@ -754,7 +802,7 @@ class RoutingEngine:
                     model_id=model_obj.provider_model_id,
                     request=cand_request,
                     extra_headers=provider.extra_headers,
-                    configuration=CredentialService.module_runtime_configuration(provider, cred),
+                    configuration=CredentialService.module_runtime_configuration(provider, cred, router_key),
                     proxy_url=proxy_url,
                     timeout=settings.DEFAULT_TIMEOUT_SECONDS,
                 )
@@ -882,12 +930,9 @@ class RoutingEngine:
             proxy_url = ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None
             adapter = get_adapter(provider.adapter_type)
 
-            has_seen_usage = False
             stream_started = False
             cand_t0 = time.perf_counter()
-            prompt_len = sum(len(m.content or "") for m in request.messages)
-            approx_input_tokens = max(1, prompt_len // 3)
-            approx_output_tokens = 0
+            tokens = _StreamUsage(request)
 
             eff_thinking = (
                 request.get_effective_reasoning_effort() if hasattr(request, "get_effective_reasoning_effort") else request.reasoning_effort
@@ -895,67 +940,24 @@ class RoutingEngine:
             cand_request = cls._apply_model_defaults(request, model_obj, eff_thinking)
 
             try:
-                async with aclosing(cls._dispatch_stream(adapter, cred, provider, model_obj,
+                async with aclosing(cls._dispatch_stream(adapter, cred, provider, model_obj, stream_usage=tokens,
                     base_url=provider.base_url,
                     api_key=api_key,
                     model_id=model_obj.provider_model_id,
                     request=cand_request,
                     extra_headers=provider.extra_headers,
-                    configuration=CredentialService.module_runtime_configuration(provider, cred),
+                    configuration=CredentialService.module_runtime_configuration(provider, cred, router_key),
                     proxy_url=proxy_url,
                     timeout=settings.DEFAULT_TIMEOUT_SECONDS,
                 )) as source:
                     async for chunk in source:
                         stream_started = True
-                        if '"usage"' in chunk:
-                            try:
-                                for line in chunk.split("\n"):
-                                    if line.startswith("data: ") and not line.startswith("data: [DONE]"):
-                                        c_data = json.loads(line[6:])
-                                        if "usage" in c_data and c_data["usage"]:
-                                            has_seen_usage = True
-                                            approx_input_tokens = c_data["usage"].get("prompt_tokens", approx_input_tokens)
-                                            approx_output_tokens = c_data["usage"].get("completion_tokens", approx_output_tokens)
-                            except Exception:
-                                pass
-                        else:
-                            approx_output_tokens += 1
+                        if tokens.done and tokens.reported is None:
+                            yield tokens.fallback(req_id, model_str)
+                        yield chunk
 
-                        if "data: [DONE]" in chunk:
-                            if not has_seen_usage:
-                                has_seen_usage = True
-                                usage_data = {
-                                    "id": req_id,
-                                    "object": "chat.completion.chunk",
-                                    "created": int(time.time()),
-                                    "model": model_str,
-                                    "choices": [],
-                                    "usage": {
-                                        "prompt_tokens": approx_input_tokens,
-                                        "completion_tokens": max(1, approx_output_tokens),
-                                        "total_tokens": approx_input_tokens + max(1, approx_output_tokens),
-                                    },
-                                }
-                                yield f"data: {json.dumps(usage_data)}\n\n"
-                            yield chunk
-                        else:
-                            yield chunk
-
-                if not has_seen_usage and stream_started:
-                    has_seen_usage = True
-                    usage_data = {
-                        "id": req_id,
-                        "object": "chat.completion.chunk",
-                        "created": int(time.time()),
-                        "model": model_str,
-                        "choices": [],
-                        "usage": {
-                            "prompt_tokens": approx_input_tokens,
-                            "completion_tokens": max(1, approx_output_tokens),
-                            "total_tokens": approx_input_tokens + max(1, approx_output_tokens),
-                        },
-                    }
-                    yield f"data: {json.dumps(usage_data)}\n\n"
+                if stream_started and not tokens.done and tokens.reported is None:
+                    yield tokens.fallback(req_id, model_str)
                     yield "data: [DONE]\n\n"
 
                 cand_latency = round((time.perf_counter() - cand_t0) * 1000, 2)
@@ -986,8 +988,8 @@ class RoutingEngine:
                                 resolved_provider_id=provider.id,
                                 resolved_credential_id=cred.id,
                                 upstream_model=model_obj.provider_model_id,
-                                input_tokens=approx_input_tokens,
-                                output_tokens=approx_output_tokens,
+                                input_tokens=tokens.prompt,
+                                output_tokens=tokens.completion,
                                 input_price_per_1m=model_obj.input_price_per_1m or 0.0,
                                 output_price_per_1m=model_obj.output_price_per_1m or 0.0,
                                 metadata_json={"stream": True},
@@ -1328,7 +1330,7 @@ class RoutingEngine:
                         model_id=model_obj.provider_model_id,
                         request=cand_request,
                         extra_headers=provider.extra_headers,
-                        configuration=CredentialService.module_runtime_configuration(provider, cred),
+                        configuration=CredentialService.module_runtime_configuration(provider, cred, router_key),
                         proxy_url=proxy_url,
                         timeout=candidate_timeout,
                     )
@@ -1667,75 +1669,29 @@ class RoutingEngine:
                 )
 
                 cand_t0 = time.perf_counter()
-                prompt_len = sum(len(m.content or "") for m in request.messages)
-                approx_input_tokens = max(1, prompt_len // 3)
-                approx_output_tokens = 0
-                has_seen_usage = False
+                tokens = _StreamUsage(request)
                 stream_started = False
 
                 try:
-                    async with aclosing(cls._dispatch_stream(adapter, cred, provider, model_obj, retry_count=profile.retry_count,
-                        idle_timeout=profile.timeout_seconds,
+                    async with aclosing(cls._dispatch_stream(adapter, cred, provider, model_obj, stream_usage=tokens,
+                        retry_count=profile.retry_count, idle_timeout=profile.timeout_seconds,
                         base_url=provider.base_url,
                         api_key=api_key,
                         model_id=model_obj.provider_model_id,
                         request=cand_request,
                         extra_headers=provider.extra_headers,
-                        configuration=CredentialService.module_runtime_configuration(provider, cred),
+                        configuration=CredentialService.module_runtime_configuration(provider, cred, router_key),
                         proxy_url=proxy_url,
                         timeout=candidate_timeout,
                     )) as source:
                         async for chunk in source:
                             stream_started = True
-                            if '"usage"' in chunk:
-                                try:
-                                    for line in chunk.split("\n"):
-                                        if line.startswith("data: ") and not line.startswith("data: [DONE]"):
-                                            c_data = json.loads(line[6:])
-                                            if "usage" in c_data and c_data["usage"]:
-                                                has_seen_usage = True
-                                                approx_input_tokens = c_data["usage"].get("prompt_tokens", approx_input_tokens)
-                                                approx_output_tokens = c_data["usage"].get("completion_tokens", approx_output_tokens)
-                                except Exception:
-                                    pass
-                            else:
-                                approx_output_tokens += 1
+                            if tokens.done and tokens.reported is None:
+                                yield tokens.fallback(req_id, model_str)
+                            yield chunk
 
-                            if "data: [DONE]" in chunk:
-                                if not has_seen_usage:
-                                    has_seen_usage = True
-                                    usage_data = {
-                                        "id": req_id,
-                                        "object": "chat.completion.chunk",
-                                        "created": int(time.time()),
-                                        "model": model_str,
-                                        "choices": [],
-                                        "usage": {
-                                            "prompt_tokens": approx_input_tokens,
-                                            "completion_tokens": max(1, approx_output_tokens),
-                                            "total_tokens": approx_input_tokens + max(1, approx_output_tokens),
-                                        },
-                                    }
-                                    yield f"data: {json.dumps(usage_data)}\n\n"
-                                yield chunk
-                            else:
-                                yield chunk
-
-                    if not has_seen_usage and stream_started:
-                        has_seen_usage = True
-                        usage_data = {
-                            "id": req_id,
-                            "object": "chat.completion.chunk",
-                            "created": int(time.time()),
-                            "model": model_str,
-                            "choices": [],
-                            "usage": {
-                                "prompt_tokens": approx_input_tokens,
-                                "completion_tokens": max(1, approx_output_tokens),
-                                "total_tokens": approx_input_tokens + max(1, approx_output_tokens),
-                            },
-                        }
-                        yield f"data: {json.dumps(usage_data)}\n\n"
+                    if stream_started and not tokens.done and tokens.reported is None:
+                        yield tokens.fallback(req_id, model_str)
                         yield "data: [DONE]\n\n"
 
                     cand_latency = round((time.perf_counter() - cand_t0) * 1000, 2)
@@ -1766,8 +1722,8 @@ class RoutingEngine:
                                     resolved_provider_id=provider.id,
                                     resolved_credential_id=cred.id,
                                     upstream_model=model_obj.provider_model_id,
-                                    input_tokens=approx_input_tokens,
-                                    output_tokens=approx_output_tokens,
+                                    input_tokens=tokens.prompt,
+                                    output_tokens=tokens.completion,
                                     input_price_per_1m=model_obj.input_price_per_1m or 0.0,
                                     output_price_per_1m=model_obj.output_price_per_1m or 0.0,
                                     metadata_json={"stream": True},

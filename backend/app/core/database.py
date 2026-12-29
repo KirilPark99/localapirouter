@@ -1,13 +1,16 @@
 import asyncio
+import logging
 from datetime import datetime, timezone
 from typing import AsyncGenerator
+from anyio import CancelScope
 from sqlalchemy import DateTime, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.pool import NullPool
 from app.core.config import settings
 
-from sqlalchemy.pool import NullPool
+logger = logging.getLogger(__name__)
 
 engine = create_async_engine(
     settings.DATABASE_URL,
@@ -50,25 +53,28 @@ class TimestampMixin:
         nullable=False,
     )
 
-async def _safe_close_session(session: AsyncSession) -> None:
-    """
-    Safely close an AsyncSession, protecting connection termination from
-    asyncio.CancelledError when a client disconnects mid-request.
-    """
-    try:
-        close_task = asyncio.create_task(session.close())
-        try:
-            await asyncio.shield(close_task)
-        except asyncio.CancelledError:
+
+async def finish_db_cleanup(coro) -> None:
+    """Drain cleanup before propagating cancellation, even on repeated disconnects."""
+    task = asyncio.create_task(coro)
+    cancelled = None
+    with CancelScope(shield=True):  # AnyIO re-cancels every checkpoint; Task.cancel() can still interrupt.
+        while not task.done():
             try:
-                await close_task
-            except Exception:
-                pass
-            raise
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        pass
+                await asyncio.wait((task,))  # Cancelling the waiter never cancels the DB operation.
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+    if cancelled is not None:
+        raise cancelled from task.exception()
+    task.result()
+
+
+async def _safe_close_session(session: AsyncSession) -> None:
+    try:
+        await finish_db_cleanup(session.close())
+    except Exception as exc:
+        logger.error("Session close failed: %s", type(exc).__name__)
+
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     session = AsyncSessionLocal()
@@ -76,19 +82,9 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         yield session
     except Exception:
         try:
-            rb_task = asyncio.create_task(session.rollback())
-            try:
-                await asyncio.shield(rb_task)
-            except asyncio.CancelledError:
-                try:
-                    await rb_task
-                except Exception:
-                    pass
-                raise
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            pass
+            await finish_db_cleanup(session.rollback())
+        except Exception as exc:
+            logger.error("Session rollback failed: %s", type(exc).__name__)
         raise
     finally:
         await _safe_close_session(session)

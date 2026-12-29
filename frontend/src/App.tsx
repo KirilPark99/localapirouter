@@ -7,6 +7,7 @@ import { ProvidersPage } from "./pages/ProvidersPage";
 import { CredentialsPage } from "./pages/CredentialsPage";
 import { ModelsPage } from "./pages/ModelsPage";
 import { RoutingPage } from "./pages/RoutingPage";
+import { PromptsPage } from "./pages/PromptsPage";
 import { JudgeRoutingPage } from "./pages/JudgeRoutingPage";
 import { FusionPage } from "./pages/FusionPage";
 import { ApiKeysPage } from "./pages/ApiKeysPage";
@@ -24,14 +25,14 @@ import { containDialogFocus } from "./components/Modal";
 
 const DocsPage = lazy(() => import("./pages/DocsPage").then(({ DocsPage }) => ({ default: DocsPage })));
 
-const PAGE_IDS: PageId[] = ["dashboard", "analytics", "providers", "modules", "credentials", "models", "routing", "judge", "fusion", "compression", "keys", "proxies", "playground", "logs", "settings", "docs"];
+const PAGE_IDS: PageId[] = ["dashboard", "analytics", "providers", "modules", "credentials", "models", "routing", "prompts", "judge", "fusion", "compression", "keys", "proxies", "playground", "logs", "settings", "docs"];
 export function pageFromHash(hash: string): PageId {
   const page = hash.slice(1) as PageId;
   return PAGE_IDS.includes(page) ? page : "dashboard";
 }
 
 export const App: React.FC = () => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [username, setUsername] = useState<string>("admin");
   const [activePage, setActivePage] = useState<PageId>(() => pageFromHash(window.location.hash));
@@ -124,7 +125,7 @@ export const App: React.FC = () => {
   }
 
   // Get active page label from translation
-  const activePageLabel = (t.nav as Record<string, any>)[activePage] || activePage.replace("-", " ");
+  const activePageLabel = activePage === "prompts" ? tr("Prompts") : (t.nav as Record<string, any>)[activePage] || activePage.replace("-", " ");
 
   return (
     <div className="flex h-full w-full bg-[#080c14] text-slate-100 overflow-hidden relative">
@@ -191,6 +192,7 @@ export const App: React.FC = () => {
           {activePage === "credentials" && <CredentialsPage />}
           {activePage === "models" && <ModelsPage />}
           {activePage === "routing" && <RoutingPage />}
+          {activePage === "prompts" && <PromptsPage />}
           {activePage === "judge" && <JudgeRoutingPage />}
           {activePage === "fusion" && <FusionPage />}
           {activePage === "compression" && <CompressionPage />}

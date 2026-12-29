@@ -291,9 +291,38 @@ async def test_dual_owner_cancellation_waits_for_refund(monkeypatch):
             return await original(*args)
         monkeypatch.setattr(QuotaService,'settle',paused)
         task = asyncio.create_task(ticket.finish(dispatched=False))
-        await entered.wait(); task.cancel(); release.set()
+        await entered.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        release.set()
         with pytest.raises(asyncio.CancelledError): await task
         assert (await usage(credential))[0]['used']['tokens'] == 0
+        assert (await router_usage(router))[0]['used']['tokens'] == 0
+
+
+@pytest.mark.asyncio
+async def test_cancel_after_reservation_commit_refunds_before_dispatch(monkeypatch):
+    credential = await create(rule(tokens=1000, requests=1))
+    router = await create_router(rule(tokens=1000))
+    assert router is not None
+    committed, release = asyncio.Event(), asyncio.Event()
+    commit = AsyncSessionLocal.class_.commit
+
+    async def paused(db):
+        await commit(db)
+        committed.set()
+        await release.wait()
+
+    monkeypatch.setattr(AsyncSessionLocal.class_, 'commit', paused)
+    with request_log_context({'router_key_id': router.id}):
+        task = asyncio.create_task(reserve(credential))
+        await asyncio.wait_for(committed.wait(), 5)
+        task.cancel()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert (await usage(credential))[0]['used']['requests'] == 0
         assert (await router_usage(router))[0]['used']['tokens'] == 0
 
 

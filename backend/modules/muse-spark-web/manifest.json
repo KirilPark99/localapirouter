@@ -1,0 +1,44 @@
+{
+  "id": "muse-spark-web",
+  "name": "Muse Spark Web",
+  "version": "1.1.0",
+  "description": "Meta AI · чат и клиентские функции через промт. Для продолжения диалога передавайте user и полную историю. Для автоматического получения токена нужен Playwright Chromium.",
+  "auth_type": "custom_fields",
+  "fields": [
+    {
+      "key": "cookie",
+      "label": "Cookie meta.ai или значение ecto_1_sess",
+      "type": "password",
+      "required": true
+    },
+    {
+      "key": "authorization",
+      "label": "Токен WebSocket ecto1:… (необязательно)",
+      "type": "password",
+      "required": false
+    }
+  ],
+  "default_models": [
+    {
+      "id": "muse-spark",
+      "name": "Muse Spark",
+      "context_length": null,
+      "max_output_tokens": null,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": false}
+    },
+    {
+      "id": "muse-spark-thinking",
+      "name": "Muse Spark Thinking",
+      "context_length": null,
+      "max_output_tokens": null,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "muse-spark-contemplating",
+      "name": "Muse Spark Contemplating",
+      "context_length": null,
+      "max_output_tokens": null,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    }
+  ]
+}

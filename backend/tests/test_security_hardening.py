@@ -83,6 +83,22 @@ def test_recursive_pydantic_tools_reasoning_ids_and_signatures():
     assert SECRET not in str(redacted.tools)
 
 
+def test_incomplete_scan_warns_once_per_request(monkeypatch):
+    from unittest.mock import Mock
+    from app.security.prompt_injection import logger
+    from app.services.log_service import request_log_context
+
+    warning = Mock()
+    monkeypatch.setattr(logger, 'warning', warning)
+    guard = PromptInjectionGuardrail(max_scan_bytes=512)
+    for _ in range(2):
+        with request_log_context():
+            for text in ('a' * 600, 'b' * 600):
+                result = run(guard.pre_call({'messages': [{'content': text}]}, GuardrailContext()))
+                assert 'prompt_injection_incomplete_scan' in result.warnings
+    assert warning.call_count == 2
+
+
 def test_scan_prioritizes_recent_untrusted_and_counts_utf8():
     messages = [{"role": "system", "content": "a" * 20000}, {"role": "user", "content": ATTACK}]
     text, incomplete = scan_text_from_messages(messages, 512)

@@ -235,6 +235,12 @@ class PromptInjectionGuardrail(BaseGuardrail):
             )
         warnings = [f"prompt_injection_{d['name']}" for d in detections] if self.mode != "log" else []
         if incomplete:
-            logger.warning("Injection scan incomplete (mode=%s)", self.mode)
+            # Input and post-compression checks both run; report the budget once per request.
+            from app.services.log_service import request_telemetry
+            details = request_telemetry.get()
+            if details is None or not details.get("incomplete_injection_scan"):
+                logger.warning("Injection scan incomplete (mode=%s, budget=%d bytes)", self.mode, self.max_scan_bytes)
+                if details is not None:
+                    details["incomplete_injection_scan"] = True
             warnings.append("prompt_injection_incomplete_scan")
         return GuardrailResult(warnings=warnings, severity=top_severity, meta=meta)

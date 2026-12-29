@@ -15,7 +15,7 @@ from app.core.errors import RouterException
 
 class CredentialService:
     @classmethod
-    def module_runtime_configuration(cls, provider, credential):
+    def module_runtime_configuration(cls, provider, credential, router_key=None):
         configuration = {**provider.adapter_configuration,
             "credential_metadata": getattr(credential, "metadata_json", {}) or {}}
         configuration["credential_id"] = credential.id
@@ -28,7 +28,13 @@ class CredentialService:
             ).isoformat()
         if configuration.get("module_id") in ("lingling", "freebuff", "qoder"):
             configuration["profile_proxy_id"] = getattr(credential, "proxy_id", None)
-        if configuration.get("module_id") not in ("codex_cli", "grok_builder_cli", "qoder"):
+        muse = configuration.get("module_id") in ("muse-spark-web", "muse-web")
+        if muse or configuration.get("module_id") == "workbuddy":
+            # Only a trusted router identity can opt into server-side thread reuse.
+            configuration["muse_scope" if muse else "workbuddy_scope"] = (
+                router_key.id, str(router_key.created_at), str(credential.created_at)
+            ) if router_key and router_key.id else None
+        if not muse and configuration.get("module_id") not in ("codex_cli", "grok_builder_cli", "qoder"):
             return configuration
 
         original_secret = credential.encrypted_api_key
@@ -37,7 +43,12 @@ class CredentialService:
             nonlocal original_secret
             import json
             from app.core.database import AsyncSessionLocal
-            if configuration["module_id"] == "qoder":
+            if muse:
+                cookie = fields.get("cookie") if isinstance(fields, dict) else None
+                if (not isinstance(cookie, str) or set(fields) != {"cookie"} or not cookie.strip()
+                        or len(cookie) > 32768 or not cookie.isascii() or not cookie.isprintable()):
+                    raise ValueError("Invalid rotated Muse cookie")
+            elif configuration["module_id"] == "qoder":
                 from modules.qoder.handler import normalize_auth
                 if not isinstance(fields, dict) or set(fields) != {"auth_json"}:
                     raise ValueError("Invalid rotated Qoder account fields")
@@ -46,16 +57,24 @@ class CredentialService:
                 any(name not in ("access_token", "refresh_token", "id_token") or not isinstance(value, str) or not value for name, value in fields.items())):
                 raise ValueError("Invalid rotated CLI token fields")
             async with AsyncSessionLocal() as db:
+                if muse:
+                    from app.services.quota_service import lock_key
+                    # Serialize compare + replace with profile edits, in provider → credential order.
+                    await lock_key(db, credential.provider_id, Provider)
+                    await lock_key(db, credential.id, ProviderCredential)
                 current = await cls.get_credential(db, credential.id)
                 if current is None:
                     raise ValueError("CLI credential was deleted during refresh")
-                if decrypt_secret(current.encrypted_api_key) != decrypt_secret(original_secret):
+                if muse:
+                    if current.encrypted_api_key != original_secret:
+                        raise ValueError("Muse profile changed during refresh")
+                elif decrypt_secret(current.encrypted_api_key) != decrypt_secret(original_secret):
                     raise ValueError("CLI credential was changed during refresh")
                 values = json.loads(decrypt_secret(current.encrypted_api_key))
                 if not isinstance(values, dict):
                     raise ValueError("CLI credentials must use encrypted JSON storage")
                 values.update(fields)
-                if configuration["module_id"] != "qoder" and values.get("auth_json"):
+                if not muse and configuration["module_id"] != "qoder" and values.get("auth_json"):
                     auth = json.loads(values["auth_json"])
                     if not isinstance(auth, dict):
                         raise ValueError("Invalid pasted CLI auth JSON")

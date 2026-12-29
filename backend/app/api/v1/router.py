@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db, AsyncSessionLocal, _safe_close_session
 from app.api.deps import get_router_key_dep, get_inference_key_dep
-from app.models.entities import RouterApiKey, DiscoveredModel, RoutingProfile, FusionProfile, JudgeProfile, Provider
+from app.models.entities import AppSetting, RouterApiKey, DiscoveredModel, RoutingProfile, FusionProfile, JudgeProfile, Provider
 from app.schemas.chat import (
     ChatCompletionRequest,
     ChatCompletionResponse,
@@ -26,10 +26,11 @@ from app.routing.engine import RoutingEngine
 from app.fusion.engine import FusionEngine
 from app.judge.engine import JudgeEngine
 from app.jev.engine import JevEngine
-from app.core.errors import RouterException
+from app.core.errors import ErrorCategory, RouterException
 from app.core.config import settings
 from app.services.log_service import LogService, request_log_context, request_telemetry
 from app.services.audio_service import SpeechRequest
+from app.services.prompts import PromptProfile, prompt_targets, target_available
 from functools import wraps
 
 router = APIRouter(prefix="/v1", tags=["OpenAI Compatible API"])
@@ -70,7 +71,12 @@ async def _metadata_cards(db):
         for profile in (await db.scalars(select(entity).where(entity.enabled == True))).all():
             identifier = f"{kind}/{profile.slug}"
             cards.append(ModelCard(id=identifier, root=identifier, context_length=getattr(profile, "context_length", None)))
-    return list({card.id: card for card in cards}.values())
+    catalog = {card.id: card for card in cards}
+    for alias, target in (await prompt_targets(db)).items():
+        parent = catalog.get(target)
+        if parent and parent.model_type == "openai":
+            catalog[alias] = parent.model_copy(update={"id": alias, "root": alias, "parent": target})
+    return list(catalog.values())
 
 
 def _metadata_allowed(router_key, model_id):
@@ -87,7 +93,7 @@ def _metadata_allowed(router_key, model_id):
 
 @router.get("/models", response_model=ModelListResponse)
 async def list_models(db: AsyncSession = Depends(get_db), router_key: Optional[RouterApiKey] = Depends(get_router_key_dep)):
-    return ModelListResponse(data=[card for card in await _metadata_cards(db) if _metadata_allowed(router_key, card.id)])
+    return ModelListResponse(data=[card for card in await _metadata_cards(db) if _metadata_allowed(router_key, card.parent or card.id)])
 
 
 @router.get("/models/{model_id:path}", response_model=ModelCard)
@@ -102,7 +108,7 @@ async def retrieve_model(model_id: str, db: AsyncSession = Depends(get_db), rout
     if card is None:
         return JSONResponse(status_code=404, content={"error": {"message": "Model not found", "type": "invalid_request_error", "code": "model_not_found"}})
     permission_id = wanted if wanted == card.root else card.id
-    if not _metadata_allowed(router_key, permission_id):
+    if not _metadata_allowed(router_key, card.parent or permission_id):
         return JSONResponse(status_code=403, content={"error": {"message": "Forbidden", "type": "auth_error"}})
     return card
 
@@ -172,10 +178,23 @@ async def _prepare_chat_payload(payload, request, response, db, router_key, *, c
     if telemetry is not None:
         telemetry["requested_parameters"] = LogService.request_parameters(payload)
     try:
-        payload.model = await _normalize_profile_id(payload.model.strip(), session)
+        alias = payload.model.strip()
+        prompt = None
+        if alias.startswith("prompt/"):
+            saved = await session.scalar(select(AppSetting.value_json).where(AppSetting.key == alias))
+            if saved is None:
+                raise RouterException("Prompt profile not found", ErrorCategory.MODEL_NOT_FOUND)
+            prompt = PromptProfile.model_validate(saved)
+            payload.model = prompt.target
+        else:
+            payload.model = await _normalize_profile_id(alias, session)
         fusion, judge = payload.model.startswith("fusion/"), payload.model.startswith("judge/")
         if router_key is not None:
             RoutingEngine._check_permissions(router_key, payload.model)
+        if prompt:
+            if not await target_available(session, prompt.target):
+                raise RouterException("Prompt target unavailable", ErrorCategory.MODEL_NOT_FOUND)
+            prompt.apply(payload.messages)
         sec_cfg = await GuardrailRegistry.get_security_config(session)
 
         async def guard():
@@ -199,6 +218,8 @@ async def _prepare_chat_payload(payload, request, response, db, router_key, *, c
         payload = checked
         payload, context = await RoutingEngine.prepare_effective_request(session, payload, router_key)
         context = dict(context)
+        if prompt:
+            context["prompt_profile"] = alias
         context["is_fusion"], context["is_judge"] = fusion, judge
         context["skip_response_cache"] = context.get("skip_response_cache", False) or router_key is None
         safe_policy = {k: v for k, v in sec_cfg.items() if k.startswith(("injection_", "mask_", "custom_")) or k in (
@@ -258,7 +279,6 @@ async def _prepare_chat_payload(payload, request, response, db, router_key, *, c
             if router_key.rate_limit_tpm is not None and output_tokens is None:
                 output_tokens = router_key.rate_limit_tpm - prompt_tokens
                 if output_tokens <= 0:
-                    from app.core.errors import ErrorCategory
                     raise RouterException("API key TPM budget cannot cover an output token", ErrorCategory.RATE_LIMIT, status_code=429, retry_after=60)
                 payload = payload.model_copy(update={"max_tokens": output_tokens})
             reservation = admission.reserve("router-key", router_key.id, rpm=router_key.rate_limit_rpm,
@@ -635,7 +655,7 @@ async def chat_completions(
         else:
             # Check if caller passed a JEV decision structure or model is configured as JEV
             parsed_jev_payload = None
-            if payload.messages and len(payload.messages) > 0:
+            if payload.messages and not cache_context.get("prompt_profile"):
                 last_content = payload.messages[-1].content
                 if isinstance(last_content, str) and ("\"questions\"" in last_content or "'questions'" in last_content):
                     try:
@@ -770,6 +790,8 @@ async def systemone_decision(
     router_key: Optional[RouterApiKey] = Depends(get_inference_key_dep),
 ):
     req_id = f"dec_{uuid.uuid4().hex[:16]}"
+    if payload.model.strip().startswith("prompt/"):
+        raise HTTPException(400, "Prompt profiles require a chat request")
     envelope = ChatCompletionRequest(model=payload.model, messages=[ChatMessage(
         role="user", content=json.dumps({"state": payload.state, "questions": payload.questions}, ensure_ascii=False),
     )])

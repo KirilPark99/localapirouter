@@ -9,13 +9,17 @@ import hashlib
 import json
 import math
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from anyio.lowlevel import checkpoint_if_cancelled
 from sqlalchemy import select, update
-from app.core.database import AsyncSessionLocal
+from app.core.database import AsyncSessionLocal, finish_db_cleanup, get_db
 from app.core.errors import RouterException, ErrorCategory
 from app.models.entities import (RouterApiKey, ProviderCredential, PeriodQuotaCounter, PeriodQuotaReservation,
     CredentialPeriodQuotaCounter, CredentialPeriodQuotaReservation)
 from app.services.log_service import LogService, request_telemetry
+
+_db_session = asynccontextmanager(get_db)
 
 
 def denied(message, credential_id=None):
@@ -96,12 +100,7 @@ class QuotaTicket:
             if claimed and not dispatched and details is not None:
                 pending = details.setdefault('quota_direct_pending', [])
                 pending.extend(credit for credit in self.direct_credits if credit not in pending)
-        task = asyncio.create_task(settle())
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            await task
-            raise
+        await finish_db_cleanup(settle())
 
 
 class QuotaService:
@@ -132,17 +131,18 @@ class QuotaService:
             owners.append((ProviderCredential, CredentialPeriodQuotaCounter, CredentialPeriodQuotaReservation, credential.id))
         if not owners:
             return None, request
-        async with AsyncSessionLocal() as db:
-            active = []
-            for owner, counters, reservations, key_id in owners:
-                configured = await db.scalar(select(owner.quota_rules).where(owner.id == key_id))
-                if configured and any(r['enabled'] for r in configured):
-                    active.append((owner, counters, reservations, key_id))
-            if not active:
-                return None, request
-            await db.rollback()
-            direct_credits = []
-            try:
+        ticket = None
+        direct_credits = []
+        try:
+            async with _db_session() as db:
+                active = []
+                for owner, counters, reservations, key_id in owners:
+                    configured = await db.scalar(select(owner.quota_rules).where(owner.id == key_id))
+                    if configured and any(r['enabled'] for r in configured):
+                        active.append((owner, counters, reservations, key_id))
+                if not active:
+                    return None, request
+                await finish_db_cleanup(db.rollback())
                 requested = normalize_profile(details.get('requested_model'))
                 now = datetime.now(timezone.utc)
                 rows = []
@@ -155,7 +155,6 @@ class QuotaService:
                             row, end = await counter(db, key.id, r, now, counters)
                             rows.append((r, row, end, owner, reservations, key.id))
                 if not rows:
-                    await db.rollback()
                     return None, request
                 rules = [r for r, *_ in rows]
                 # ponytail: fail closed until provider-aware speech budgets can bound audio tokens/cost.
@@ -215,7 +214,6 @@ class QuotaService:
                     raise denied('USD quota cannot reserve an unknown or nonfinite cost')
                 usd = estimated_cost or 0
                 allocations = {}
-                direct_credits = []
                 for rule, row, _, owner, reservations, key_id in rows:
                     credit = (row.rule_identity, row.window_start)
                     admitted_direct = owner is RouterApiKey and rule['scope'] == 'model' and credit in details.get('quota_direct_pending', [])
@@ -234,13 +232,18 @@ class QuotaService:
                 # Claim request-local first-dispatch credit before releasing SQLite's writer lock.
                 for credit in direct_credits:
                     pending.remove(credit)
-                await db.commit()
-                return QuotaTicket(reservation_id, direct_credits), request
-            except BaseException:
-                await db.rollback()
+                # Cancellation can arrive after COMMIT but before the caller owns the ticket.
+                ticket = QuotaTicket(reservation_id, direct_credits)
+                await finish_db_cleanup(db.commit())
+            await checkpoint_if_cancelled()
+            return ticket, request
+        except BaseException as exc:
+            if ticket is not None and isinstance(exc, asyncio.CancelledError):
+                await ticket.finish(dispatched=False)
+            elif direct_credits:
                 pending = details.setdefault('quota_direct_pending', [])
                 pending.extend(credit for credit in direct_credits if credit not in pending)
-                raise
+            raise
 
     @staticmethod
     async def settle(reservation_id, usage, dispatched):

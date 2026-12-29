@@ -12,12 +12,16 @@ from app.compression.stages.session_dedup import SessionDedupStage
 
 
 def test_math_and_quotes_roundtrip():
-    text = 'please "please" $a + the + is + b$ ```python\nx="please"\n```'
+    quoted = '"keep  `please` and $a + b$"'
+    text = 'please "please" $a + the + is + b$ ```python\nx="please"\n``` ' + quoted
     masked, blocks = PreservationGuards.extract(text)
     assert '$a' not in masked and '"please"' not in masked
     assert PreservationGuards.restore(masked, blocks) == text
+    assert quoted in [b.content for b in blocks]
     with pytest.raises(ValueError):
         PreservationGuards.restore('', blocks)
+    with pytest.raises(ValueError):
+        PreservationGuards.restore(masked + blocks[-1].placeholder, blocks)
 
 
 @pytest.mark.asyncio

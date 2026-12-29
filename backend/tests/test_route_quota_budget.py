@@ -560,6 +560,28 @@ async def test_slow_consumer_does_not_spend_upstream_idle_window(route,monkeypat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('reported', [None, 0, 7])
+async def test_stream_tokens_ignore_frame_count(route, monkeypatch, reported):
+    route.model.input_price_per_1m = route.model.output_price_per_1m = 0
+
+    async def chunks(**kwargs):
+        for piece in parts:
+            yield 'data: ' + json.dumps({'choices': [{'delta': {'content': piece}}]}) + '\n\n'
+        yield 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+        if reported is not None:
+            usage = dict(prompt_tokens=11, completion_tokens=reported, total_tokens=11 + reported)
+            yield 'data: ' + json.dumps({'choices': [], 'usage': usage}) + '\n\n'
+        yield 'data: [DONE]\n\n'
+
+    monkeypatch.setattr(routing, 'get_adapter', lambda _: NS(stream_chat=chunks, normalize_error=normalize_upstream_error))
+    for parts in (['hello world!'], list('hello world!')):
+        frames = await route.invoke(True)
+        expected = 4 if reported is None else reported
+        assert [json.loads(f[6:])['usage']['completion_tokens'] for f in frames if '"usage"' in f] == [expected]
+        assert route.logs.await_args.kwargs['output_tokens'] == expected
+
+
+@pytest.mark.asyncio
 async def test_empty_completed_stream_preserves_trailing_usage_after_start_deadline(route,monkeypatch):
     clock=[0.0]
     monkeypatch.setattr(routing,'time',NS(monotonic=lambda:clock[0],perf_counter=time.perf_counter))
