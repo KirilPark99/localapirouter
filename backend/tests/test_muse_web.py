@@ -1,5 +1,4 @@
 import json
-import re
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -57,7 +56,11 @@ async def test_muse_web_ignores_loading_text_before_markdown():
         draft = await page.evaluate(state)
         await page.set_content('<div class="hatch-agent-bubble-bg"><p><strong>Заголовок</strong></p></div>')
         final = await page.evaluate(state)
+        await page.set_content('<div class="hatch-agent-bubble-bg"><pre><code>{"a":</code>'
+                               '<code>1}</code></pre></div>')
+        split = await page.evaluate(state)
         await browser.close()
+    assert json.loads(split['texts'][0].strip('`')) == {'a': 1}
     assert draft['texts'] == [''] and draft['busy']
     assert final['texts'] == ['**Заголовок**'] and not final['busy']
 
@@ -115,6 +118,69 @@ async def test_muse_web_client_steps_and_title():
 
 
 @pytest.mark.asyncio
+async def test_muse_warm_tool_turn_and_fork():
+    playwright = pytest.importorskip('playwright.async_api')
+    ModuleLoader.scan_modules()
+    web = ModuleLoader.get_adapter('muse-web')
+    ctx = ModuleExecutionContext(credentials={'cookie': 'hatch_sess=test; hatch_native_auth_device=test'},
+                                 extra_config={'credential_id': 7, 'muse_scope': 'key'}, timeout=8)
+    req = ChatCompletionRequest(model='muse-chat', messages=[{'role': 'user', 'content': 'original'}],
+                                tools=[{'type': 'function', 'function': {'name': 'lookup'}}])
+    pages, sent = [], []
+    goto = playwright.Page.goto
+    html = r"""<textarea></textarea><button aria-label="Send">Send</button><main></main><script>
+        const area = document.querySelector('textarea'), log = document.querySelector('main');
+        window.next = {router: {push(path) { log.replaceChildren(); history.pushState({}, '', path); }}};
+        document.querySelector('button').onclick = () => {
+            const text = area.value, fresh = location.pathname === '/thread/new';
+            const nonce = text.match(/"_nonce": "(\w+)"/)[1];
+            record([fresh, text, nonce]); area.value = '';
+            if (fresh) history.replaceState({}, '', '/thread/' + nonce);
+            const bubble = document.createElement('div'); bubble.className = 'hatch-agent-bubble-bg';
+            bubble.innerHTML = '<div>json</div><pre><code></code></pre>';
+            bubble.querySelector('code').textContent = JSON.stringify({_nonce:nonce, content:fresh?'':'done',
+                tool_calls:fresh?[1,2].map(i=>({name:'lookup',arguments:{z:'тест',n:i}})):[]});
+            log.append(bubble);
+            if (!fresh) {  // The syntax highlighter can pause mid-object even without a Stop button.
+                const code = bubble.querySelector('code'), final = code.textContent;
+                code.textContent = final.slice(0, -3);
+                setTimeout(() => code.textContent = final, 1300);
+            }
+        };
+    </script>"""
+
+    async def navigate(page, url, **kwargs):
+        pages.append(page)
+        if len(pages) == 1 or page is not pages[0]:
+            await page.route('**/*', lambda route: route.fulfill(body=html, content_type='text/html'))
+            await page.expose_function('record', lambda item: sent.append(item))
+        return await goto(page, url, **kwargs)
+
+    try:
+        with patch.object(playwright.Page, 'goto', navigate):
+            reply = (await collect_chat_completion(web.stream_chat(req, ctx), req.model, True)).choices[0].message
+            reply.content = ''  # Hermes wire form
+            for call in reply.tool_calls:
+                call.function.arguments = json.dumps(json.loads(call.function.arguments), sort_keys=True, separators=(',', ':'))
+            results = [ChatMessage(role='tool', tool_call_id=c.id, content='receipt'+str(i))
+                       for i, c in enumerate(reversed(reply.tool_calls))]
+            req.messages.extend([reply, *results])
+            final = (await web.chat_completions(req, ctx)).choices[0].message
+            await web.chat_completions(req, ctx)  # same history is now a fork
+            assert len(pages) == 1 and [new for new, _, _ in sent] == [True, False, True]
+            assert final.content == 'done' and len({nonce for _, _, nonce in sent}) == 3
+            assert all(('original' in text and '"functions"' in text) == new for new, text, _ in sent)
+            delta = json.loads(sent[1][1].split('New messages only:\n')[1].split('\n\n')[0])
+            assert delta['previous_call_ids_in_order'] == [c.id for c in reply.tool_calls]
+            assert [json.loads(msg['content']) for msg in delta['messages']] == [
+                {'tool_call_id': r.tool_call_id, 'result': r.content} for r in results]
+            await web.close_profile(7)
+            assert pages[0].is_closed()
+    finally:
+        await web.close()
+
+
+@pytest.mark.asyncio
 async def test_spark_corrected_stream_and_tools():
     ModuleLoader.scan_modules()
     spark = ModuleLoader.get_adapter('muse-spark-web')
@@ -134,7 +200,8 @@ async def test_spark_corrected_stream_and_tools():
             sock.send_bytes = AsyncMock()
             sock.close_code = 1000
             sock.__anext__.side_effect = [json.dumps({'type': 'full' if not final or i < len(texts)-1 else 'final',
-                'sections': [{'view_model': {'primitive': {'text': text}}}]}).encode() for i, text in enumerate(texts)]
+                'sections': [{'view_model': {'primitive': text if isinstance(text, dict) else {'text': text}}}]}).encode()
+                for i, text in enumerate(texts)]
             return (await collect_chat_completion(spark.stream_chat(request, ctx), request.model, True)).choices[0]
 
     first = await run(req, '**Hel**', '**Hello**', '**Hello**')
@@ -155,7 +222,83 @@ async def test_spark_corrected_stream_and_tools():
     assert sent[-1][1] != sent[0][1] and 'hello' in sent[-1][0]
     tool_req = req.model_copy(update={'tools': [{'type': 'function', 'function': {'name': 'weather'}}]})
     with patch('secrets.token_hex', return_value='testnonce'):
-        result = await run(tool_req, '<tool>{"name":"weather","arguments":{},"_nonce":"testnonce"}</tool>')
-    assert re.search('weather', sent[-1][0]) and 'testnonce' in sent[-1][0]
-    assert result.finish_reason == 'tool_calls' and result.message.tool_calls[0].function.name == 'weather'
-    assert not (await run(tool_req, '<tool>{"name":"weather","_nonce":"other"}</tool>')).message.tool_calls
+        # A native web reply claiming to have run the tool isn't a client step.
+        with pytest.raises(RouterException):
+            await run(tool_req, 'Done.')
+        step = {'_nonce': 'testnonce', 'content': '', 'tool_calls': [{'name': 'weather', 'arguments': {'city': 'Київ'}}]}
+        # Meta AI returns fenced JSON as syntax-highlighted fragments, not primitive.text.
+        code = {'language': 'json', 'code_blocks': [{'content': '{'}, {'content': json.dumps(step)[1:]}]}
+        result = await run(tool_req, 'draft', code)
+        assert '"functions":' in sent[-1][0] and 'weather' in sent[-1][0] and 'testnonce' in sent[-1][0]
+        call, = result.message.tool_calls
+        assert result.finish_reason == 'tool_calls' and call.function.name == 'weather'
+        assert json.loads(call.function.arguments) == {'city': 'Київ'}
+        with pytest.raises(RouterException):
+            await run(tool_req, json.dumps({**step, '_nonce': 'other'}))
+        tool_req.messages.extend([result.message, ChatMessage(role='tool', tool_call_id=call.id, content='sunny')])
+        final = await run(tool_req, json.dumps({'_nonce': 'testnonce', 'content': 'clear', 'tool_calls': []}))
+        assert final.finish_reason == 'stop' and final.message.content == 'clear'
+        assert call.id in sent[-1][0] and 'sunny' in sent[-1][0]
+
+
+@pytest.mark.asyncio
+async def test_spark_reuses_token_and_prepared_conversation():
+    ModuleLoader.scan_modules()
+    spark = ModuleLoader.get_adapter('muse-spark-web')
+    ctx = ModuleExecutionContext(credentials={'cookie': 'fixture'}, extra_config={'credential_id': 9, 'muse_scope': 'A'})
+    req = ChatCompletionRequest(model='muse-spark', messages=[{'role': 'user', 'content': 'original'}],
+                                tools=[{'type': 'function', 'function': {'name': 'lookup'}}])
+    sent, queries = [], []
+
+    def frames(prompt, conversation, rid):
+        sent.append((conversation, prompt))
+        return b'intro', b'body'
+
+    def graphql(request):
+        queries.append(json.loads(request.content)['variables'])
+        return httpx.Response(200, json={'data': {'ok': True}})
+
+    def client(*args):
+        return httpx.AsyncClient(transport=httpx.MockTransport(graphql))
+
+    def answer():
+        calls = [{'name': 'lookup', 'arguments': {}}] if len(sent) == 1 else []
+        text = json.dumps({'_nonce': 'binding', 'content': '' if calls else 'done', 'tool_calls': calls})
+        return json.dumps({'sections': [{'view_model': {'primitive': {'text': text}}}]}).encode()
+
+    async def rotate(jar, proxy):
+        jar['ecto_1_sess'] = 'updated'
+        return 'ecto1:fixture'
+
+    browser = AsyncMock(side_effect=rotate)
+    with patch.dict(spark.stream_chat.__globals__, _frames=frames, _browser_token=browser), \
+            patch('app.core.http_client.http_client_manager.get_client', side_effect=client), \
+            patch('curl_cffi.requests.AsyncSession.ws_connect') as connect, patch('secrets.token_hex', return_value='binding'):
+        sock = connect.return_value.__aenter__.return_value
+        sock.send_bytes = AsyncMock()
+        sock.__anext__.side_effect = answer
+        first = (await spark.chat_completions(req, ctx)).choices[0].message
+        call, = first.tool_calls
+        req.messages.extend([first, ChatMessage(role='tool', tool_call_id=call.id, content='receipt')])
+        await collect_chat_completion(spark.stream_chat(req, ctx), req.model, True)
+        assert len(queries) == 3 and sent[1][0] == sent[0][0]
+        assert call.id in sent[1][1] and 'receipt' in sent[1][1] and '"functions"' not in sent[1][1]
+        assert '"user_request": "original"' in sent[1][1]
+        await spark.chat_completions(req, ctx)  # fork: new conversation, same login
+        assert len(queries) == 5 and sent[2][0] != sent[0][0] and 'original' in sent[2][1]
+        browser.assert_awaited_once()
+        await spark.close_profile(9)
+        await spark.chat_completions(req, ctx)
+        assert len(queries) == 8 and browser.await_count == 2
+
+        from curl_cffi import CurlError, CurlECode
+        rejected = CurlError('Refused WebSocket upgrade: 401', CurlECode.HTTP_RETURNED_ERROR)
+        connect.return_value.__aenter__.side_effect = [rejected, sock]
+        await spark.chat_completions(req, ctx)
+        assert len(queries) == 11 and browser.await_count == 3 and sock.send_bytes.await_count == 10
+        connect.return_value.__aenter__.side_effect = None
+        sock.send_bytes.side_effect = rejected
+        with pytest.raises(RouterException) as exc:
+            await spark.chat_completions(req, ctx)
+        assert not exc.value.replay_safe and sock.send_bytes.await_count == 11 and browser.await_count == 3
+        await spark.close()

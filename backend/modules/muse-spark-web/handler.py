@@ -6,8 +6,12 @@ import re
 import secrets
 import time
 import uuid
-from contextlib import aclosing
+from contextlib import AsyncExitStack, aclosing, nullcontext
+from contextvars import Context
 from urllib.parse import urlencode
+from weakref import WeakValueDictionary
+
+from pydantic import SecretStr
 
 from app.core.errors import ErrorCategory, RouterException
 from app.core.http_client import http_client_manager
@@ -19,7 +23,7 @@ from modules.chatgpt_web.handler import playwright_proxy
 MODELS = catalog(__file__)
 SITE = "https://www.meta.ai/"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36"
-TOKEN = re.compile(r'accessToken[\\"]+:\s*[\\"]+(ecto1:[A-Za-z0-9_-]+)')
+TOKEN = r'accessToken[\\"]+:\s*[\\"]+(ecto1:[A-Za-z0-9_-]+)[\\"]'
 
 
 def _conversation():
@@ -111,31 +115,39 @@ async def _browser_token(cookies, proxy):
             page = await browser.new_page(user_agent=UA)
             await page.context.add_cookies([dict(name=k, value=v, domain=".meta.ai", path="/", secure=True)
                                             for k, v in cookies.items()])
-            await page.goto(SITE, wait_until="networkidle", timeout=30000)
+            await page.goto(SITE, wait_until="commit", timeout=30000)
             if page.url.startswith(SITE):
-                match = TOKEN.search(await page.content())
-                if match:
+                match = await page.wait_for_function(
+                    "pattern => location.origin === 'https://www.meta.ai' && "
+                    "document.documentElement?.outerHTML.match(new RegExp(pattern))?.[1]",
+                    arg=TOKEN, polling=100, timeout=30000,
+                )
+                if page.url.startswith(SITE):
                     cookies.update({c["name"]: c["value"] for c in await page.context.cookies(SITE)
                                     if c["name"] == "ecto_1_sess"})
-                    return match[1]
+                    return await match.json_value()
         finally:
             await browser.close()
     raise RouterException("Muse Spark Web: обновите cookie meta.ai", ErrorCategory.AUTH_ERROR)
 
 
-async def _prepare(ctx, model=None, conversation=None):
+async def _prepare(ctx, model=None, conversation=None, token=None):
     cookies = web.cookies(ctx, "ecto_1_sess")
     initial = cookies.copy()
     headers = {"User-Agent": UA, "Origin": "https://meta.ai"}
-    token = ctx.credentials.get("authorization")
-    async with await http_client_manager.get_client(ctx.proxy_url, ctx.timeout) as client:
+    token = ctx.credentials.get("authorization") or token
+    client = nullcontext()
+    if not token or not model or conversation:
+        client = await http_client_manager.get_client(ctx.proxy_url, ctx.timeout)
+    async with client:
         async def graphql(doc, variables):
             headers["Cookie"] = web.header(cookies)
             res = await client.post(SITE + "api/graphql", headers=headers, follow_redirects=False,
                                     json={"doc_id": doc, "variables": variables})
             check_status(res, "Meta AI")
             if res.text.lstrip().startswith("{"):
-                if res.json().get("errors"):
+                payload = res.json()
+                if payload.get("errors") or not payload.get("data"):
                     raise RouterException("Meta AI: GraphQL отклонил запрос", ErrorCategory.UPSTREAM_5XX)
             elif "multipart/mixed" not in res.headers.get("content-type", ""):
                 raise RouterException("Meta AI: обновите cookie", ErrorCategory.AUTH_ERROR)
@@ -147,7 +159,7 @@ async def _prepare(ctx, model=None, conversation=None):
             token = await _browser_token(cookies, ctx.proxy_url)
         if not isinstance(token, str) or not re.fullmatch(r"ecto1:[A-Za-z0-9_-]+", token):
             raise RouterException("Meta AI: неверный токен WebSocket", ErrorCategory.AUTH_ERROR)
-        if model:
+        if conversation:
             await graphql("e7f802582dbfed8e181b012e010993eb", {"conversationId": conversation})
             mode = "think_fast" if model == "muse-spark" else "think_hard"
             await graphql("c32bbe999c48e64e855dc63177d5153f", {"input": {"conversationId": conversation, "mode": mode}})
@@ -170,6 +182,15 @@ def _events(data):
         yield event
 
 
+def _section_text(section):
+    primitive = section.get("view_model", {}).get("primitive", {})
+    if blocks := primitive.get("code_blocks"):
+        # Clippy splits fenced code into syntax tokens, including whitespace.
+        code = "".join(block["content"] for block in blocks)
+        return f"```{primitive.get('language') or ''}\n{code}\n```" if code else ""
+    return primitive.get("text") or ""
+
+
 async def _answer(socket, timeout):
     text = ""
     while True:
@@ -190,7 +211,7 @@ async def _answer(socket, timeout):
                             text = op["value"]
             else:
                 sections = (event.get("response") or event).get("sections") or []
-                snapshot = "".join(s.get("view_model", {}).get("primitive", {}).get("text") or "" for s in sections)
+                snapshot = "".join(_section_text(s) for s in sections)
                 if event.get("type") == "final" or ("type" not in event and sections):
                     if not snapshot:
                         raise ValueError("Empty Meta AI response")
@@ -206,6 +227,26 @@ class MuseSparkWeb(web.WebChat):
     models = MODELS
     provider = "muse-spark-web"
 
+    def __init__(self):
+        super().__init__()
+        self._tokens = {}
+        self._locks = WeakValueDictionary()
+
+    def _discard(self, key):
+        if cached := self._tokens.pop(key, None):
+            cached[1].cancel()
+
+    async def close_profile(self, credential_id):
+        await super().close_profile(credential_id)
+        for key in list(self._tokens):
+            if key[0] == credential_id:
+                self._discard(key)
+
+    async def close(self):
+        await super().close()
+        for key in list(self._tokens):
+            self._discard(key)
+
     async def validate_credentials(self, ctx):
         try:
             async with asyncio.timeout(ctx.timeout):
@@ -219,22 +260,69 @@ class MuseSparkWeb(web.WebChat):
     def stream_chat(self, request, ctx):
         return self._stream(request, ctx)
 
-    async def snapshots(self, request, ctx, turn):
-        req = str(uuid.uuid4())
-        prompt = request.messages[-1].content if turn.thread else turn.prompt
-        turn.thread = turn.thread or _conversation()
-        frames = _frames(prompt, turn.thread, req)
-        try:
-            from curl_cffi.requests import AsyncSession
-            async with asyncio.timeout(ctx.timeout):
-                headers, token = await _prepare(ctx, turn.model, turn.thread)
+    async def _connect(self, stack, ctx, request, turn, conversation, req):
+        from curl_cffi import CurlECode, CurlError
+        from curl_cffi.requests import AsyncSession
+
+        key = None
+        if (not ctx.credentials.get("authorization") and ctx.extra_config.get("credential_id")
+                and ctx.extra_config.get("muse_scope")):
+            key = self._key(ctx, request, turn.model, None)
+        loop = asyncio.get_running_loop()
+        generation = self._generation
+        session = await stack.enter_async_context(AsyncSession())
+
+        async def upgrade(headers, token):
             params = {"x-dgw-appid": "1522763855472543", "x-dgw-appversion": "1.0.0", "x-dgw-authtype": "15:0",
                       "x-dgw-version": "5", "x-dgw-uuid": "0", "x-dgw-tier": "prod", "Authorization": token,
                       "x-dgw-app-origin": "meta.ai", "x-dgw-app-clippy-request-id": req, "x-dgw-app-clippy-async": "true"}
             url = "wss://gateway.meta.ai/ws/clippy?" + urlencode(params)
-            async with AsyncSession() as session, session.ws_connect(
+            return await stack.enter_async_context(session.ws_connect(
                 url, headers=headers, proxy=ctx.proxy_url or "", allow_redirects=False, timeout=ctx.timeout,
-            ) as socket:
+            ))
+
+        # Only hold the per-scope lock through the handshake, not the answer.
+        lock = self._locks.setdefault(key, asyncio.Lock()) if key else nullcontext()
+        async with lock:
+            cached = self._tokens.get(key)
+            if cached and cached[1].when() > loop.time():
+                headers, token = await _prepare(ctx, turn.model, conversation, cached[0].get_secret_value())
+                if (self._tokens.get(key) is cached and cached[1].when() > loop.time()
+                        and key == self._key(ctx, request, turn.model, None)):
+                    try:
+                        return await upgrade(headers, token)
+                    except CurlError as exc:
+                        # Never retry a send, only an explicitly rejected WS upgrade.
+                        if exc.code != CurlECode.HTTP_RETURNED_ERROR or not re.search(r"upgrade: (401|403)\b", str(exc)):
+                            raise
+                conversation = None  # The thread and mode have already been prepared.
+            if cached and self._tokens.get(key) is cached:
+                self._discard(key)
+            headers, token = await _prepare(ctx, turn.model, conversation)
+            socket = await upgrade(headers, token)
+            if key and generation == self._generation:
+                key = self._key(ctx, request, turn.model, None)  # after cookie rotation
+                self._discard(key)
+                if len(self._tokens) >= 64:
+                    self._discard(next(iter(self._tokens)))
+                # ponytail: opaque tokens, cap reuse at two minutes until Meta exposes expiry.
+                timer = loop.call_later(120, self._tokens.pop, key, None, context=Context())
+                self._tokens[key] = SecretStr(token), timer
+            return socket
+
+    async def snapshots(self, request, ctx, turn):
+        req = str(uuid.uuid4())
+        conversation = None
+        if turn.thread:
+            prompt = turn.followup or request.messages[-1].content
+        else:
+            turn.thread = conversation = _conversation()
+            prompt = turn.prompt
+        frames = _frames(prompt, turn.thread, req)
+        try:
+            async with AsyncExitStack() as stack:
+                async with asyncio.timeout(ctx.timeout):
+                    socket = await self._connect(stack, ctx, request, turn, conversation, req)
                 object.__setattr__(request, "_upstream_submission_started", True)
                 for frame in frames:
                     await socket.send_bytes(frame)

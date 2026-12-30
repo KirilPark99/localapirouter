@@ -183,6 +183,48 @@ async def test_kimi_web_models():
     assert k28_model.capabilities.get("vision") is True
     assert k28_model.capabilities.get("reasoning") is True
     assert k28_model.capabilities.get("streaming") is True
+    assert all(m.capabilities["tools"] and m.capabilities["structured_output"] for m in models)
+
+
+@pytest.mark.asyncio
+async def test_kimi_web_client_tools(monkeypatch):
+    import re
+    import httpx
+    from app.core.errors import RouterException
+    from modules.kimi_web.handler import KimiWebAdapter
+
+    adapter = KimiWebAdapter()
+    ctx = ModuleExecutionContext(credentials={'access_token': 'test'})
+    args = {'calls': [{'name': 'lookup', 'arguments': {'key': 'test'}}]}
+    req = ChatCompletionRequest(model='kimi-k2.8', messages=[{'role': 'user', 'content': 'lookup'}],
+                                tools=[{'type': 'function', 'function': {'name': 'tool_call'}}])
+
+    def upstream(request):
+        body = decode_connect_frame(request.content)[2]
+        prompt = body['message']['blocks'][0]['text']['content']
+        assert not body['tools'] and '"name":"tool_call"' in prompt
+        nonce = re.search(r'"_nonce": "([0-9a-f]+)"', prompt)[1]
+        if len(req.messages) == 1:
+            calls = [{'name': 'tool_call', 'arguments': args}]
+        else:
+            assert prompt.count(req.messages[-1].tool_call_id) == 2 and 'receipt' in prompt
+            calls = []
+        text = json.dumps({'_nonce': nonce, 'content': '' if calls else 'done', 'tool_calls': calls})
+        data = b''.join(frame_connect_message({'op': 'append', 'mask': 'block.text.content',
+                                              'block': {'text': {'content': part}}}) for part in (text[:8], text[8:]))
+        return httpx.Response(200, content=data + struct.pack('>BI', 2, 2) + b'{}')
+
+    monkeypatch.setattr(adapter, 'create_http_client', lambda ctx: httpx.AsyncClient(transport=httpx.MockTransport(upstream)))
+    choice = (await adapter.chat_completions(req, ctx)).choices[0]
+    assert choice.finish_reason == 'tool_calls' and not choice.message.content
+    call, = choice.message.tool_calls
+    assert call.function.name == 'tool_call' and json.loads(call.function.arguments) == args
+    req.messages.extend([choice.message, ChatMessage(role='tool', tool_call_id=call.id, content='receipt')])
+    stream = ''.join([chunk async for chunk in adapter.stream_chat(req, ctx)])
+    assert 'done' in stream and '_nonce' not in stream and stream.endswith('data: [DONE]\n\n')
+    req.messages[-1].tool_call_id = 'unknown'
+    with pytest.raises(RouterException, match='tool_call_id'):
+        await adapter.chat_completions(req, ctx)
 
 
 def test_lmarena_module_cookie_and_models():

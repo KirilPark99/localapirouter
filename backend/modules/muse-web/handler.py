@@ -2,7 +2,9 @@
 import asyncio
 import base64
 import re
-from contextlib import aclosing
+from collections import namedtuple
+from contextlib import AsyncExitStack, aclosing
+from contextvars import Context
 from urllib.parse import urlsplit
 
 from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error
@@ -72,7 +74,9 @@ STATE = r"""() => {
         const c = b.cloneNode(true);
         c.querySelectorAll('button,svg,script,style').forEach(e => e.remove());
         c.querySelectorAll('pre').forEach(e => {
-            const code = e.querySelector('code') || e;
+            // A highlighted JSON block may have a separate code element per line.
+            const parts = e.querySelectorAll('code');
+            const code = parts.length === 1 ? parts[0] : e;
             const lang = code.className.match(/language-([\w+-]+)/)?.[1] || '';
             e.replaceWith('\n```' + lang + '\n' + code.textContent.trimEnd() + '\n```\n');
         });
@@ -149,38 +153,76 @@ def _thread(page):
     return url.path.rstrip('/')
 
 
+READY = r"""path => {
+    const shell = document.querySelector('[data-hatch-shell-hydration-state]');
+    const box = [...document.querySelectorAll('textarea')].find(e => e.getClientRects().length);
+    return location.origin === 'https://muse.ai' && location.pathname.replace(/\/$/, '') === path
+        && box && box.checkVisibility({visibilityProperty:true}) && !box.disabled && !box.readOnly && !box.value
+        && (!shell || shell.dataset.hatchShellHydrationState === 'hydrated')
+        && !document.body.innerText.includes('Connecting...');
+}"""
+FRESH = '/thread/new'
+_Idle = namedtuple('_Idle', 'key page stack timer')
+
+
 async def _open(page, path):
     result = await page.goto(SITE + path, wait_until='domcontentloaded')
     if result and not result.ok:
-        if result.status == 404 and path != '/thread/new':
+        if result.status == 404 and path != FRESH:
             return None
         raise normalize_upstream_error(status_code=result.status, response_body=f'Muse Web: HTTP {result.status}')
-    _thread(page)
-    await page.wait_for_function("""() => {
-        const shell = document.querySelector('[data-hatch-shell-hydration-state]');
-        return !!document.querySelector('textarea') && (!shell || shell.dataset.hatchShellHydrationState === 'hydrated')
-            && !document.body.innerText.includes('Connecting...');
-    }""")
+    if _thread(page) != path:
+        return None
+    await page.wait_for_function(READY, arg=path)
     return await page.evaluate(STATE)
 
 
-async def _chat(page, request, turn):
-    fresh = '/thread/new'
-    base = await _open(page, turn.thread or fresh)
-    prompt = turn.prompt
+def _usable(state, turn):
+    if not state or state['busy'] or state['approval'] or state['limited'] or state['cards']:
+        return False
     if turn.thread:
-        if (base and _thread(page) == turn.thread and base['texts'] and base['texts'][-1] == request.messages[-2].content
-                and not base['busy'] and not base['approval']):
-            prompt = request.messages[-1].content
-        else:
-            turn.thread = ''
-            base = await _open(page, fresh)
-    if not turn.thread and (base['texts'] or base['cards'] or base['busy'] or base['approval']):
+        return bool(state['texts']) and web._digest(state['texts']) == turn.previous
+    return not state['texts']
+
+
+async def _prepare(page, turn):
+    from playwright.async_api import Error
+    if page.url != 'about:blank':
+        try:
+            async with asyncio.timeout(3):
+                path = _thread(page)
+                if turn.thread and path == turn.thread:
+                    if await page.evaluate(READY, path):
+                        state = await page.evaluate(STATE)
+                        if _usable(state, turn):
+                            return state
+                    turn.thread = ''
+                if not turn.thread and path != FRESH:
+                    await page.evaluate("() => window.next.router.push('/thread/new')")
+                    await page.wait_for_function(READY, arg=FRESH)
+                    state = await page.evaluate(STATE)
+                    if _usable(state, turn):
+                        return state
+        except (Error, TimeoutError, RouterException):
+            pass  # Only navigation can fall back. Never retry a submitted message.
+    if turn.thread:
+        state = await _open(page, turn.thread)
+        if _usable(state, turn):
+            return state
+        turn.thread = ''
+    state = await _open(page, FRESH)
+    if not _usable(state, turn):
         raise ValueError('Expected a blank thread')
+    return state
+
+
+async def _chat(page, request, turn):
+    base = await _prepare(page, turn)
+    prompt = (turn.followup or request.messages[-1].content) if turn.thread else turn.prompt
     kind = {'muse-image': 'image', 'muse-video': 'video'}.get(turn.model)
     if kind:
         prompt = f'Generate one {kind} and attach it directly here, without publishing it: {prompt}'
-    if _thread(page) != (turn.thread or fresh):
+    if _thread(page) != (turn.thread or FRESH):
         raise ValueError('Unexpected navigation')
     if turn.files:
         upload = page.locator('input[type=file]').first
@@ -195,7 +237,7 @@ async def _chat(page, request, turn):
         invalid('Muse Web: сайт обрезал запрос')
     send = page.locator('button:visible:is([aria-label*="Send" i],[aria-label*="Submit" i],'
                         '[aria-label*="发送"],[aria-label*="發送"],[data-testid*="send" i])').first
-    if _thread(page) != (turn.thread or fresh):
+    if _thread(page) != (turn.thread or FRESH) or await page.evaluate(STATE) != base:
         raise ValueError('Thread changed before submission')
     object.__setattr__(request, '_upstream_submission_started', True)
     if await send.count():
@@ -208,7 +250,7 @@ async def _chat(page, request, turn):
         await asyncio.sleep(0.2)
         state = await page.evaluate(STATE)
         path = _thread(page)
-        if turn.thread and path != turn.thread:
+        if turn.thread and (path != turn.thread or state['texts'][:len(base['texts'])] != base['texts']):
             raise ValueError('Thread changed')
         if state['approval']:
             raise RouterException('Muse Web: действие требует подтверждения на сайте', ErrorCategory.INVALID_REQUEST, replay_safe=False)
@@ -221,13 +263,21 @@ async def _chat(page, request, turn):
         last = state
         if stable < 4:
             continue
+        if stable == 4 and text and turn.json_mode:
+            # An unfinished code block may briefly look idle. Recheck the same DOM, never resubmit.
+            try:
+                await asyncio.to_thread(web._json_payload, text)
+            except (ValueError, RecursionError, ArithmeticError):
+                await asyncio.sleep(1)
+                continue
         if kind:
             if kind not in state['cards']:
                 continue
             yield await _media(page, kind, state['cards'].index(kind))
             return
         if text:
-            turn.thread = path if path != fresh else ''
+            turn.thread = path if path != FRESH else ''
+            turn.previous = web._digest(state['texts'])
             return
 
 
@@ -255,28 +305,66 @@ class MuseWeb(web.WebChat):
     def stream_chat(self, request, ctx):
         return self._stream(request, ctx)
 
+    # ponytail: one idle browser per worker; concurrent turns get separate browsers.
+    _idle = None
+
+    def _take(self):
+        idle, self._idle = self._idle, None
+        if idle:
+            idle.timer.cancel()
+        return idle
+
+    def _expire(self):
+        if idle := self._take():
+            asyncio.create_task(idle.stack.aclose())
+
+    async def close_profile(self, credential_id):
+        await super().close_profile(credential_id)
+        if self._idle and self._idle.key[0] == credential_id:
+            await self._take().stack.aclose()
+
+    async def close(self):
+        await super().close()
+        if idle := self._take():
+            await idle.stack.aclose()
+
     async def snapshots(self, request, ctx, turn):
         from playwright.async_api import TimeoutError as BrowserTimeout, async_playwright
         jar = web.cookies(ctx, *SESSION)
+        keep = (turn.model == 'muse-chat' and not turn.files and ctx.extra_config.get('credential_id')
+                and ctx.extra_config.get('muse_scope'))
+        generation = self._generation
+        loop = asyncio.get_running_loop()
         try:
-            async with async_playwright() as pw:
-                browser = await pw.chromium.launch(proxy=playwright_proxy(ctx.proxy_url))
-                try:
+            idle = self._take() if keep else None
+            if idle and (idle.key != self._key(ctx, request, turn.model, None) or idle.timer.when() <= loop.time()
+                         or idle.page.is_closed()):
+                await idle.stack.aclose()
+                idle = None
+            async with idle.stack if idle else AsyncExitStack() as stack:
+                if idle:
+                    page = idle.page
+                else:
+                    pw = await stack.enter_async_context(async_playwright())
+                    browser = await pw.chromium.launch(proxy=playwright_proxy(ctx.proxy_url))
+                    stack.push_async_callback(browser.close)
                     page = await browser.new_page(locale='en-US', accept_downloads=False)
-                    page.set_default_timeout(ctx.timeout * 1000)
                     await page.context.add_cookies([dict(name=k, value=v, url=SITE, secure=True) for k, v in jar.items()])
-                    async with aclosing(_chat(page, request, turn)) as source:
-                        while True:
-                            # A suspended yield belongs to the client, not the browser's idle timeout.
-                            async with asyncio.timeout(ctx.timeout):
-                                text = await anext(source, None)
-                            if text is None:
-                                break
-                            yield text
-                    cookies = await page.context.cookies(SITE)
-                    await web.rotate(ctx, jar, {c['name']: c['value'] for c in cookies if c['name'] in ROTATE and c['value']})
-                finally:
-                    await browser.close()
+                page.set_default_timeout(ctx.timeout * 1000)
+                async with aclosing(_chat(page, request, turn)) as source:
+                    while True:
+                        # A suspended yield belongs to the client, not the browser's idle timeout.
+                        async with asyncio.timeout(ctx.timeout):
+                            text = await anext(source, None)
+                        if text is None:
+                            break
+                        yield text
+                cookies = await page.context.cookies(SITE)
+                await web.rotate(ctx, jar, {c['name']: c['value'] for c in cookies if c['name'] in ROTATE and c['value']})
+                if keep and turn.thread and generation == self._generation and self._idle is None:
+                    key = self._key(ctx, request, turn.model, None)
+                    timer = loop.call_later(90, self._expire, context=Context())
+                    self._idle = _Idle(key, page, stack.pop_all(), timer)
         except RouterException:
             raise
         except (TimeoutError, BrowserTimeout):

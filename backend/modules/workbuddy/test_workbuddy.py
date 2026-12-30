@@ -521,6 +521,32 @@ for i, line in enumerate(sys.stdin, 1):
         await adapter.close()
 
 
+def test_workbuddy_marked_call_suffix():
+    import json
+    from app.schemas.chat import ChatCompletionRequest
+    from modules.workbuddy.handler import _DSML_PREFIXES, _reply
+
+    req = ChatCompletionRequest(model='deepseek-v4.1-flash', messages=[{'role': 'user', 'content': 'test'}])
+    marker = 'CALL_' + 'a' * 32
+    args = {'calls': [{'name': 'lookup', 'arguments': {'text': '}</user_query>'}}]}
+    call = marker + ' ' + json.dumps({'content': '', 'tool_calls': [{'name': 'tool_call', 'arguments': args}]})
+    dsml = '</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>'
+
+    def parse(text, prefixes=('CALL_', *_DSML_PREFIXES)):
+        result = dict(subtype='success', is_error=False, result=text)
+        return _reply(result, req, {'tool_call': {}}, None, marker, prefixes)
+
+    for suffix in ('</user_query>', dsml, '</｜DSML｜｜parameter>', '</｜｜DSML｜｜>'):
+        tool, = parse(call + suffix).tool_calls
+        assert tool.function.name == 'tool_call' and json.loads(tool.function.arguments) == args
+    for bad in (call + '{}', call + dsml + 'x', call + dsml.replace('｜｜DSML｜｜', '｜DSML｜', 1),
+                call + '</other>', call.replace(marker, 'CALL_' + 'b' * 32) + dsml):
+        with pytest.raises(RouterException):
+            parse(bad)
+    with pytest.raises(RouterException):
+        parse(call + dsml, ('CALL_',))
+
+
 @pytest.mark.parametrize('tag', ['｜DSML｜', '｜DSML｜｜', '｜｜DSML｜', '｜｜DSML｜｜'])
 async def test_workbuddy_dsml(tmp_path, monkeypatch, tag):
     import json

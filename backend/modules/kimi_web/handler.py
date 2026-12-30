@@ -1,24 +1,20 @@
-import os
+import asyncio
 import json
 import time
 import uuid
 import struct
-import logging
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
-import httpx
 from app.core.errors import normalize_upstream_error, RouterException, ErrorCategory
-from app.modules.base import BaseModuleAdapter, ModuleExecutionContext, collect_chat_completion
+from app.modules.base import BaseModuleAdapter, ChatStreamAccumulator, ModuleExecutionContext, collect_chat_completion
 from app.schemas.chat import (
     ChatCompletionRequest,
     ChatCompletionResponse,
-    ChatCompletionChoice,
     ChatMessage,
-    UsageInfo,
 )
 from app.adapters.base import DiscoveredModelData
-
-logger = logging.getLogger("app.modules.kimi_web")
+from modules import _muse_web as web
+from modules._omniroute import catalog
 
 BASE_URL = "https://www.kimi.ai"
 CHAT_URL = f"{BASE_URL}/apiv2/kimi.gateway.chat.v1.ChatService/Chat"
@@ -184,80 +180,7 @@ class KimiWebAdapter(BaseModuleAdapter):
         self,
         ctx: ModuleExecutionContext,
     ) -> List[DiscoveredModelData]:
-        return [
-            DiscoveredModelData(
-                provider_model_id="kimi-k2.8",
-                display_name="Kimi K2.8 (Web)",
-                capabilities={"chat": True, "streaming": True, "vision": True, "tools": False, "reasoning": True},
-                context_length=1048576,
-                max_output_tokens=16384,
-            ),
-            DiscoveredModelData(
-                provider_model_id="kimi-k2.8-thinking",
-                display_name="Kimi K2.8 (Deep Thinking)",
-                capabilities={"chat": True, "streaming": True, "vision": True, "tools": False, "reasoning": True},
-                context_length=1048576,
-                max_output_tokens=16384,
-                reasoning_effort="low",
-            ),
-            DiscoveredModelData(
-                provider_model_id="k2d8",
-                display_name="Kimi K2.8 (Web Alias)",
-                capabilities={"chat": True, "streaming": True, "vision": True, "tools": False, "reasoning": True},
-                context_length=1048576,
-                max_output_tokens=16384,
-            ),
-            DiscoveredModelData(
-                provider_model_id="k2.8",
-                display_name="Kimi K2.8 (Short)",
-                capabilities={"chat": True, "streaming": True, "vision": True, "tools": False, "reasoning": True},
-                context_length=1048576,
-                max_output_tokens=16384,
-            ),
-            DiscoveredModelData(
-                provider_model_id="kimi-k3",
-                display_name="Kimi K3 (Web)",
-                capabilities={"chat": True, "streaming": True, "vision": False, "tools": False, "reasoning": True},
-                context_length=1048576,
-                max_output_tokens=16384,
-            ),
-            DiscoveredModelData(
-                provider_model_id="kimi-k3-thinking",
-                display_name="Kimi K3 (Deep Thinking)",
-                capabilities={"chat": True, "streaming": True, "vision": False, "tools": False, "reasoning": True},
-                context_length=1048576,
-                max_output_tokens=16384,
-                reasoning_effort="low",
-            ),
-            DiscoveredModelData(
-                provider_model_id="k3",
-                display_name="Kimi K3 (Web Alias)",
-                capabilities={"chat": True, "streaming": True, "vision": False, "tools": False, "reasoning": True},
-                context_length=1048576,
-                max_output_tokens=16384,
-            ),
-            DiscoveredModelData(
-                provider_model_id="kimi-k2.6",
-                display_name="Kimi K2.6 (Web)",
-                capabilities={"chat": True, "streaming": True, "vision": False, "tools": False, "reasoning": True},
-                context_length=1048576,
-                max_output_tokens=16384,
-            ),
-            DiscoveredModelData(
-                provider_model_id="k2d6",
-                display_name="Kimi K2.6 (Web Alias)",
-                capabilities={"chat": True, "streaming": True, "vision": False, "tools": False, "reasoning": True},
-                context_length=1048576,
-                max_output_tokens=16384,
-            ),
-            DiscoveredModelData(
-                provider_model_id="k2.6",
-                display_name="Kimi K2.6 (Short)",
-                capabilities={"chat": True, "streaming": True, "vision": False, "tools": False, "reasoning": True},
-                context_length=1048576,
-                max_output_tokens=16384,
-            ),
-        ]
+        return list(catalog(__file__).values())
 
     async def chat_completions(
         self,
@@ -294,7 +217,14 @@ class KimiWebAdapter(BaseModuleAdapter):
             else:
                 reasoning_effort = "REASONING_EFFORT_LOW"
 
-        prompt, system_prompt = fold_messages(request.messages)
+        tools, validate, nonce = await web.client_options(request, "Kimi")
+        json_mode = bool(tools) or validate is not None
+        if json_mode or any(m.tool_calls or m.role == "tool" for m in request.messages):
+            turn = web.Turn(model_name)
+            web._prompt(request, turn, None, tools, nonce, validate is not None, "Kimi")
+            prompt, system_prompt = turn.prompt, ""
+        else:
+            prompt, system_prompt = fold_messages(request.messages)
         if not prompt:
             raise ValueError("Kimi Web requires a non-empty user message")
 
@@ -327,17 +257,24 @@ class KimiWebAdapter(BaseModuleAdapter):
         framed = frame_connect_message(req_body)
         headers = self._build_headers(token)
 
-        req_id = f"chatcmpl-kimi-{uuid.uuid4().hex[:12]}"
-        created_ts = int(time.time())
+        base = dict(id=f"chatcmpl-kimi-{uuid.uuid4().hex[:12]}", object="chat.completion.chunk",
+                    created=int(time.time()), model=model_name)
+
+        def chunk(delta, finish=None, usage=None):
+            data = dict(base, choices=[dict(index=0, delta=delta, finish_reason=finish)])
+            if usage:
+                data["usage"] = usage
+            return f"data: {json.dumps(data)}\n\n"
 
         async with self.create_http_client(ctx) as client:
             async with client.stream("POST", CHAT_URL, headers=headers, content=framed, timeout=ctx.timeout or 120.0) as resp:
                 if resp.status_code != 200:
                     err_text = await resp.aread()
-                    raise normalize_upstream_error(status_code=resp.status_code, response_body=(await resp.aread()).decode("utf-8", errors="replace"))
+                    raise normalize_upstream_error(status_code=resp.status_code, response_body=err_text.decode("utf-8", errors="replace"))
 
                 buffer = bytearray()
                 role_emitted = False
+                reply = bytearray()
 
                 async for chunk_bytes in resp.aiter_bytes():
                     buffer.extend(chunk_bytes)
@@ -351,6 +288,8 @@ class KimiWebAdapter(BaseModuleAdapter):
                             break
                         offset += consumed
 
+                        if json_mode and (not isinstance(msg, dict) or flags not in (0, 2)):
+                            raise RouterException("Kimi: invalid Connect frame", ErrorCategory.UPSTREAM_5XX, replay_safe=False)
                         if flags is not None and (flags & 0x02) != 0:
                             # End stream frame
                             if msg and msg.get("error"):
@@ -358,37 +297,35 @@ class KimiWebAdapter(BaseModuleAdapter):
                                 code = err.get("code", "unknown")
                                 m_text = err.get("message", "upstream error")
                                 raise normalize_upstream_error(status_code=502, response_body=f"Kimi Connect EndStream error: {code}: {m_text}")
-                            terminal = {"id": req_id, "object": "chat.completion.chunk", "created": created_ts,
-                                        "model": model_name, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
-                            if msg and msg.get("usage"):
-                                terminal["usage"] = msg["usage"]
-                            yield f"data: {json.dumps(terminal)}\n\n"
+                            finish = "stop"
+                            if json_mode:
+                                message = await asyncio.to_thread(web._json_reply, reply.decode(), request,
+                                                                  tools, nonce, validate, "Kimi")
+                                delta = message.model_dump(exclude_none=True)
+                                if message.tool_calls:
+                                    finish = "tool_calls"
+                                    for i, call in enumerate(delta["tool_calls"]):
+                                        call["index"] = i
+                                yield chunk(delta)
+                            yield chunk({}, finish, msg.get("usage") if msg else None)
                             yield "data: [DONE]\n\n"
                             return
 
                         delta = extract_delta(msg)
-                        if delta:
-                            kind, text = delta
-                            if not role_emitted:
-                                role_emitted = True
-                                role_chunk = {
-                                    "id": req_id,
-                                    "object": "chat.completion.chunk",
-                                    "created": created_ts,
-                                    "model": model_name,
-                                    "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}],
-                                }
-                                yield f"data: {json.dumps(role_chunk)}\n\n"
-
-                            delta_dict = {"reasoning_content": text} if kind == "think" else {"content": text}
-                            chunk_data = {
-                                "id": req_id,
-                                "object": "chat.completion.chunk",
-                                "created": created_ts,
-                                "model": model_name,
-                                "choices": [{"index": 0, "delta": delta_dict, "finish_reason": None}],
-                            }
-                            yield f"data: {json.dumps(chunk_data)}\n\n"
+                        if not delta:
+                            continue
+                        kind, text = delta
+                        if json_mode:
+                            # Never stream the private envelope or execute a partial call before EndStream.
+                            if kind == "text":
+                                reply.extend(text.encode())
+                                if len(reply) > ChatStreamAccumulator.MAX_BYTES:
+                                    raise RouterException("Kimi: reply too large", ErrorCategory.UPSTREAM_5XX, replay_safe=False)
+                            continue
+                        if not role_emitted:
+                            role_emitted = True
+                            yield chunk({"role": "assistant", "content": ""})
+                        yield chunk({"reasoning_content" if kind == "think" else "content": text})
 
                     if offset > 0:
                         buffer = buffer[offset:]

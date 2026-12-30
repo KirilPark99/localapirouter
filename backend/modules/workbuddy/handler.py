@@ -469,6 +469,10 @@ _INVOKE = re.compile(r'\s*<｜｜DSML｜｜ invoke name="([A-Za-z0-9_.-]+)">')
 _PARAMETER = re.compile(r'\s*<｜｜DSML｜｜ parameter name="([^"<>]+)" string="(true|false)">'
                         r'(.*?)</｜｜DSML｜｜ parameter>', re.S)
 _END_INVOKE = re.compile(r'\s*</｜｜DSML｜｜ invoke>')
+# DeepSeek sometimes appends closing tags to a complete, marker-bound JSON call.
+_CALL_SUFFIX = re.compile(
+    r'</user_query>|</｜DSML｜｜parameter>|</｜｜DSML｜｜>|'
+    r'</(｜{1,2}DSML｜{1,2}) parameter>\s*</\1 invoke>\s*</\1 calls>')
 
 
 def _canonical_dsml(text: str) -> str:
@@ -535,7 +539,13 @@ def _reply(result, request, tools, validate, marker, prefixes):
         if not marker or not text.startswith(prefixes):
             return ChatMessage(role='assistant', content=answer)
         if text.startswith(marker):
-            output = json.loads(text[len(marker):])
+            payload = text[len(marker):].lstrip(' \t\r\n')
+            output, end = json.JSONDecoder().raw_decode(payload)
+            if end != len(payload):
+                if _DSML not in prefixes or not _CALL_SUFFIX.fullmatch(payload[end:].lstrip()):
+                    raise ValueError
+                if not isinstance(output, dict) or not output.get('tool_calls'):
+                    raise ValueError
         elif text.startswith(_DSML_PREFIXES):
             output = {'content': '', 'tool_calls': _dsml_calls(text, request, tools)}
         else:
