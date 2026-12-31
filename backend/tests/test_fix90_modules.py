@@ -57,14 +57,15 @@ async def deepseek(a, body, status=200, tracked=None):
     async def token(*args): return 'fixture-access'
     async def session(*args): return 'fixture-session'
     prompts, deleted = [], []
-    async def completion(client, access, sid, model, thinking, search, prompt):
+    async def completion(client, access, payload, request):
+        prompt = payload["prompt"]
         prompts.append(prompt)
         # Echo only the bound nonce supplied by the real handler prompt.
         import re
         nonce = re.search(r'"_nonce": "([a-f0-9]+)"', prompt)
-        if body == 'TOOLS':
+        if body in ('TOOLS', 'TWO_TOOLS'):
             value = '<tool>' + json.dumps({'name': 'lookup', 'arguments': {'x': 1}, '_nonce': nonce.group(1)}) + '</tool>'
-            return httpx.Response(200, text=wire({'v': value}) + 'data: [DONE]\n\n')
+            return httpx.Response(200, text=wire({'v': value * (2 if body == 'TWO_TOOLS' else 1)}) + 'data: [DONE]\n\n')
         return await client.send(client.build_request('POST', 'https://fixture.invalid/completion'), stream=True)
     async def delete(*args): deleted.append(True)
     a._acquire_access_token, a._create_session = token, session
@@ -163,7 +164,8 @@ async def test_point(point, monkeypatch):
         with pytest.raises(RouterException) as caught: await consume(a)
         assert caught.value.upstream_status == 503
         await deepseek(a, wire({'error': {'message': 'fixture SSE failure'}}))
-        with pytest.raises(RouterException, match='fixture SSE failure'): await consume(a)
+        with pytest.raises(RouterException, match='upstream rejected') as caught: await consume(a)
+        assert 'fixture SSE failure' not in str(caught.value) and not caught.value.replay_safe
         a = adapter('zai_web')
         c, _, _ = await zai(monkeypatch, a, wire({'choices': [{'delta': {'content': 'partial'}}]}) + wire({'data': {'done': True, 'error': {'code': 'FRONTEND_CAPTCHA_REQUIRED', 'detail': 'fixture failure'}}}))
         chunks = []
@@ -479,3 +481,181 @@ async def test_ddg_bounded_worker_delivery(mode, monkeypatch):
         for chunk in chunks: acc.feed(chunk)
         assert acc.response('synthetic', require_complete=True).choices[0].message.content == 'answer'
     assert closed.is_set() and await asyncio.to_thread(exited.wait, .5)
+
+
+@pytest.mark.asyncio
+async def test_deepseek_tool_choice():
+    a = adapter('deepseek_web')
+    lookup, other = [{'type': 'function', 'function': {'name': n}} for n in ('lookup', 'other')]
+    tools = [lookup, other]
+    _, prompts, _ = await deepseek(a, wire({'v': 'plain'}) + 'data: [DONE]\n\n')
+    result = await a.chat_completions(req(tools=tools, tool_choice='none'), ctx())
+    assert result.choices[0].message.content == 'plain' and '_nonce' not in prompts[0]
+    with pytest.raises(RouterException) as exc:
+        await consume(a, req(tools=tools, tool_choice='required'))
+    assert not exc.value.replay_safe
+
+    _, prompts, _ = await deepseek(a, 'TOOLS')
+    await consume(a, req(tools=tools, tool_choice=lookup))
+    assert '- lookup' in prompts[0] and '- other' not in prompts[0]
+    with pytest.raises(RouterException):
+        await consume(a, req(tools=tools, tool_choice=other))
+    await deepseek(a, 'TWO_TOOLS')
+    with pytest.raises(RouterException):
+        await consume(a, req(tools=tools, parallel_tool_calls=False))
+
+
+@pytest.mark.asyncio
+async def test_deepseek_auth_error_before_stream():
+    a = adapter('deepseek_web')
+    denied = {'code': 40003, 'msg': 'private detail'}
+    install(a, lambda r: httpx.Response(200, json=denied))
+    with pytest.raises(RouterException) as rejected:
+        await a.chat_completions(req(), ctx())
+    assert rejected.value.status_code == 401 and 'private detail' not in str(rejected.value)
+
+    _, prompts, deleted = await deepseek(a, '')
+    install(a, lambda r: httpx.Response(200, json=denied))
+    a._token_cache[a._account(ctx(), 'fixture-user')] = ('fixture-access', float('inf'))
+    with pytest.raises(RouterException) as rejected:
+        await anext(a.stream_chat(req(), ctx()))
+    assert rejected.value.status_code == 401 and not rejected.value.replay_safe
+    assert len(prompts) == 1 and deleted and not a._token_cache
+
+
+@pytest.mark.asyncio
+async def test_deepseek_v4_turns(monkeypatch):
+    from types import SimpleNamespace
+    from app.services.credential_service import CredentialService
+    from modules.deepseek_web import handler as ds
+
+    a = adapter('deepseek_web')
+    key = SimpleNamespace(id=2, created_at='now')
+    provider = SimpleNamespace(adapter_configuration={'module_id': 'deepseek_web'})
+    c = ctx(extra_config=CredentialService.module_runtime_configuration(provider, key, key))
+    c.credentials['persist_session'] = True
+    c.model_id = 'deepseek-v4-flash-think-search'
+    seen, posts = [], []
+    async def solve(challenge): return 1, 'proof'
+    monkeypatch.setattr(ds, 'solve_deepseek_pow', solve)
+    def send(r):
+        stage = r.url.path.split('/')[-1]
+        seen.append(stage)
+        assert 'cookie' not in r.headers and r.headers['x-client-version'] == '2.10.2'
+        assert int(r.headers['x-client-timezone-offset']) == ds.time.localtime().tm_gmtoff
+        if stage == 'current':
+            data = {'token': f'access-{seen.count(stage)}'}
+        elif stage == 'create':
+            if seen.count(stage) == 1:
+                return httpx.Response(200, json={'code': 40003})
+            data = {'chat_session': {'id': str(seen.count(stage))}}
+        elif stage == 'create_pow_challenge':
+            data = {'challenge': {'challenge': 'test', 'target_path': json.loads(r.content)['target_path']}}
+        elif stage == 'upload_file':
+            assert r.headers['x-file-size'] == '9' and b'GIF89a123' in r.content
+            assert r.headers['x-ds-pow-response'] == 'proof'
+            data = {'id': 'image', 'status': 'PROCESSING'}
+        elif stage == 'fetch_files':
+            assert r.url.params['file_ids'] == 'image'
+            data = {'files': [{'id': 'image', 'status': 'SUCCESS'}]}
+        elif stage == 'completion':
+            posts.append(json.loads(r.content))
+            return httpx.Response(200, text='event: ready\n' + wire({'response_message_id': '12'}) +
+                wire({'p': 'response/search_status', 'v': 'SEARCHING'}) +
+                wire({'p': 'response', 'o': 'BATCH', 'v': [{'p': 'fragments', 'v': [
+                    {'type': 'THINK', 'content': 'think'}, {'type': 'ANSWER', 'content': 'ok'}]}]}) +
+                wire({'p': 'response/status', 'v': 'FINISHED'}) +
+                wire({'p': 'response/search_results', 'v': [{'title': 'Page', 'url': 'https://example.org'}]}) +
+                wire({'p': 'response/search_results', 'o': 'BATCH', 'v': [{'p': '0/cite_index', 'v': 1}]}))
+        else:
+            assert stage == 'delete'
+            data = {}
+        return httpx.Response(200, json={'data': {'biz_data': data}})
+
+    install(a, send)
+    r = req()
+    first = (await a.chat_completions(r, c)).choices[0].message
+    assert first.content == 'ok\n\n[1]: [Page](https://example.org)' and first.reasoning_content == 'think'
+    assert seen.count('current') == 2 and posts[0]['action'] is None
+    assert posts[0]['search_enabled'] and posts[0]['thinking_enabled'] and posts[0]['model_type'] == 'default'
+    image = {'type': 'image_url', 'image_url': {'url': 'data:image/gif;base64,R0lGODlhMTIz'}}
+    r.messages.extend([first, ChatMessage(role='user', content=[{'type': 'text', 'text': 'next'}, image, image])])
+    await a.chat_completions(r, c)
+    assert posts[1]['chat_session_id'] == posts[0]['chat_session_id'] and posts[1]['parent_message_id'] == 12
+    assert posts[1]['model_type'] is None and posts[1]['prompt'] == 'next' and posts[1]['ref_file_ids'] == ['image']
+    c.extra_config['deepseek_scope'] = ('another',)
+    await a.chat_completions(r, c)
+    assert posts[2]['parent_message_id'] is None and posts[2]['chat_session_id'] != posts[0]['chat_session_id']
+    assert seen.count('upload_file') == 1
+    assert {m.provider_model_id for m in await a.list_models(c) if m.capabilities.get('vision')} >= {'deepseek-v4-flash'}
+    await a.close_profile(key.id)
+    assert not a._session_cache and not a._token_cache
+
+
+@pytest.mark.asyncio
+async def test_deepseek_bound_calls_and_limits():
+    from modules.deepseek_web.handler import parse_tool_calls_from_text, build_prompt_from_messages
+    block = ('<｜DSML｜｜ calls><｜DSML｜｜ invoke name="lookup">'
+             '<｜DSML｜｜ parameter name="_nonce" string="true">turn</｜DSML｜｜ parameter>'
+             '<｜DSML｜｜ parameter name="x" string="false">1</｜DSML｜｜ parameter>'
+             '</｜DSML｜｜ invoke></｜DSML｜｜ calls>')
+    for text in (block, '<tool name="lookup"><arguments>{"_nonce":"turn","x":1}</arguments></tool>',
+                 '{"name":"lookup","arguments":{"x":1},"_nonce":"turn"}'):
+        clean, calls = parse_tool_calls_from_text(text, 'turn', {'lookup'})
+        assert not clean and len(calls) == 1 and json.loads(calls[0].function.arguments) == {'x': 1}
+        assert not parse_tool_calls_from_text(text, 'old', {'lookup'})[1]
+    assert not parse_tool_calls_from_text(block + block.replace('turn', 'old'), 'turn', {'lookup'})[1]
+    assert 'first' in build_prompt_from_messages([ChatMessage(role='user', content='first'),
+        ChatMessage(role='assistant', content='next')], 1, 'tools')
+    a = adapter('deepseek_web')
+    for text in (wire({'code': 40002}), 'event: hint\n' + wire({'type': 'error', 'finish_reason': 'rate_limit_reached'})):
+        _, prompts, _ = await deepseek(a, text)
+        with pytest.raises(RouterException) as e:
+            await anext(a.stream_chat(req(), ctx()))
+        assert e.value.status_code == 429 and not e.value.replay_safe and len(prompts) == 1
+    await deepseek(a, 'TOOLS')
+    with pytest.raises(RouterException):
+        await consume(a, req(tools=[{'type': 'function', 'function': {'name': 'lookup', 'parameters':
+            {'type': 'object', 'properties': {'x': {'type': 'string'}}}}}]))
+
+
+@pytest.mark.asyncio
+async def test_deepseek_refresh_is_singleflight_and_never_replays(monkeypatch):
+    from modules.deepseek_web import handler as ds
+
+    a = adapter('deepseek_web')
+    c = ctx()
+    key = a._account(c, c.credentials['user_token'])
+    calls = []
+    async def solve(challenge): return 1, 'proof'
+    monkeypatch.setattr(ds, 'solve_deepseek_pow', solve)
+    async def send(request):
+        path = request.url.path.split('/')[-1]
+        calls.append(path)
+        if path == 'current':
+            await asyncio.sleep(0)
+            data = {'token': 'fresh'}
+        elif path == 'create':
+            data = {'chat_session': {'id': 'temporary'}}
+        elif path == 'create_pow_challenge':
+            data = {'challenge': {'challenge': 'test'}}
+        elif path == 'completion':
+            return httpx.Response(200, json={'data': {'biz_code': 40003}})
+        else:
+            assert path == 'delete'
+            data = {}
+        return httpx.Response(200, json={'data': {'biz_data': data}})
+    install(a, send)
+    a._token_cache[key] = ('old', ds.time.monotonic() + 590)
+    async with a.create_http_client(c) as client:
+        assert await asyncio.gather(*(a._acquire_access_token(client, 'fixture-user', key) for _ in range(3))) == ['fresh'] * 3
+    r = req()
+    with pytest.raises(RouterException) as error:
+        await consume(a, r, c)
+    assert calls == ['current', 'create', 'create_pow_challenge', 'completion', 'delete']
+    assert error.value.status_code == 401 and not error.value.replay_safe and not a._token_cache
+    assert r._upstream_submission_started
+    for ref in ('http://example.com/x', 'https://127.0.0.1/x', 'data:image/png;base64,R0lGODlhMTIz'):
+        with pytest.raises(RouterException) as invalid_image:
+            await ds._images([ChatMessage(role='user', content=[{'type': 'image_url', 'image_url': ref}])], None)
+        assert invalid_image.value.status_code == 400

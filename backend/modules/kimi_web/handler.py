@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import time
 import uuid
@@ -18,11 +19,26 @@ from modules._omniroute import catalog
 
 BASE_URL = "https://www.kimi.ai"
 CHAT_URL = f"{BASE_URL}/apiv2/kimi.gateway.chat.v1.ChatService/Chat"
+REFRESH_URL = f"{BASE_URL}/api/auth/token/refresh"
+ACCOUNT_URL = f"{BASE_URL}/api/user"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36"
 )
 MAX_FRAME_LEN = 8 * 1024 * 1024
+REFRESH_WINDOW = 240
+
+
+def _token_exp(token: str) -> Optional[float]:
+    """Read JWT exp for refresh timing; the token is still validated by Kimi."""
+    try:
+        payload = token.split(".", 2)[1]
+        payload += "=" * (-len(payload) % 4)
+        data = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")))
+        exp = data.get("exp") if isinstance(data, dict) else None
+        return float(exp) if isinstance(exp, (int, float)) and not isinstance(exp, bool) else None
+    except Exception:
+        return None
 
 
 def frame_connect_message(json_obj: Dict[str, Any]) -> bytes:
@@ -106,15 +122,43 @@ class KimiWebAdapter(BaseModuleAdapter):
     Uses Connect-RPC 5-byte unary stream framing.
     """
 
-    def _get_token(self, ctx: ModuleExecutionContext) -> str:
-        token = (
-            ctx.credentials.get("access_token")
-            or ctx.credentials.get("accessToken")
-            or ctx.credentials.get("api_key")
-            or ctx.credentials.get("token")
+    def __init__(self):
+        super().__init__()
+        self._refresh_locks: Dict[str, asyncio.Lock] = {}
+        self._token_cache: Dict[str, Dict[str, Any]] = {}
+
+    async def close_profile(self, credential_id):
+        self._token_cache.pop(str(credential_id), None)
+
+    def _token_values(self, ctx: ModuleExecutionContext) -> Tuple[str, str]:
+        credentials = ctx.credentials
+        access = str(
+            credentials.get("access_token")
+            or credentials.get("accessToken")
+            or credentials.get("api_key")
+            or credentials.get("token")
             or ""
-        )
-        return str(token).strip()
+        ).strip()
+        refresh = str(credentials.get("refresh_token") or credentials.get("refreshToken") or "").strip()
+        if access.startswith("{") and access.endswith("}"):
+            try:
+                parsed = json.loads(access)
+                if isinstance(parsed, dict):
+                    access = str(parsed.get("access_token") or parsed.get("token") or "").strip()
+                    refresh = refresh or str(parsed.get("refresh_token") or "").strip()
+            except ValueError:
+                pass
+        return access, refresh
+
+    def _get_token(self, ctx: ModuleExecutionContext) -> str:
+        return self._token_values(ctx)[0]
+
+    @staticmethod
+    def _update_credentials(ctx: ModuleExecutionContext, access: str, refresh: str) -> None:
+        fields = {"access_token": access}
+        if refresh:
+            fields["refresh_token"] = refresh
+        ctx.credentials.update(fields)
 
     def _build_headers(self, token: str) -> Dict[str, str]:
         headers = {
@@ -129,52 +173,114 @@ class KimiWebAdapter(BaseModuleAdapter):
             headers["Authorization"] = f"Bearer {token}"
         return headers
 
+    @staticmethod
+    def _json_headers(token: str) -> Dict[str, str]:
+        return {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json, text/plain, */*",
+            "Origin": BASE_URL,
+            "Referer": f"{BASE_URL}/",
+            "User-Agent": USER_AGENT,
+        }
+
+    async def _get_access_token(
+        self,
+        ctx: ModuleExecutionContext,
+        client: Any,
+        *,
+        rejected: Optional[str] = None,
+    ) -> str:
+        """Refresh the JWT access token when near expiry or after a 401.
+
+        The profile carries both the short-lived access token and the rotating
+        refresh token. A per-credential lock and cache keep concurrent requests
+        from consuming the same refresh token twice.
+        """
+        access, refresh = self._token_values(ctx)
+        key = str(ctx.extra_config.get("credential_id") or refresh or access)
+        async with self._refresh_locks.setdefault(key, asyncio.Lock()):
+            cached = self._token_cache.get(key)
+            source = refresh or access
+            if cached and source not in (cached.get("source_token"), cached.get("refresh_token"), cached.get("access_token")):
+                self._token_cache.pop(key, None)
+                cached = None
+            if cached:
+                if cached.get("access_token") and cached["access_token"] != rejected:
+                    access = cached["access_token"]
+                refresh = cached.get("refresh_token") or refresh
+                if (access and access != rejected and
+                        cached.get("expires_at", 0) > time.time() + REFRESH_WINDOW):
+                    self._update_credentials(ctx, access, refresh)
+                    return access
+            expires = _token_exp(access) if access else None
+            if access and rejected is None and (expires is None or expires > time.time() + REFRESH_WINDOW):
+                return access
+            if not refresh:
+                if not access or rejected is not None:
+                    raise normalize_upstream_error(status_code=401, response_body="Kimi access_token is missing or expired")
+                return access
+
+            resp = await client.get(REFRESH_URL, headers=self._json_headers(refresh), timeout=15.0)
+            if resp.status_code != 200:
+                raise normalize_upstream_error(
+                    status_code=401 if resp.status_code in (400, 401, 403) else resp.status_code,
+                    response_body="Kimi token refresh failed",
+                )
+            try:
+                data = resp.json()
+            except ValueError:
+                data = None
+            new_access = data.get("access_token") if isinstance(data, dict) else None
+            if not isinstance(new_access, str) or not new_access.strip():
+                raise normalize_upstream_error(status_code=502, response_body="Kimi token refresh returned no access_token")
+            new_access = new_access.strip()
+            rotated = data.get("refresh_token") if isinstance(data, dict) else None
+            new_refresh = rotated.strip() if isinstance(rotated, str) and rotated.strip() else refresh
+            fields = {"access_token": new_access, "refresh_token": new_refresh}
+            self._token_cache[key] = {
+                **fields,
+                "source_token": source or refresh,
+                "expires_at": _token_exp(new_access) or (time.time() + 900),
+            }
+            self._update_credentials(ctx, new_access, new_refresh)
+            persist = ctx.extra_config.get("persist_credentials")
+            if persist:
+                await persist(fields)
+            return new_access
+
     async def validate_credentials(
         self,
         ctx: ModuleExecutionContext,
     ) -> Tuple[bool, str, int]:
-        token = self._get_token(ctx)
-        if not token:
+        access, refresh = self._token_values(ctx)
+        if not access and not refresh:
             return False, "Missing Kimi access_token", 0
 
-        # Validate by testing chat service with a 1-token prompt
         try:
-            req_body = {
-                "chat_id": "",
-                "scenario": "SCENARIO_K2D5",
-                "tools": [],
-                "message": {
-                    "id": "",
-                    "parent_id": "",
-                    "children_message_ids": [],
-                    "role": "user",
-                    "blocks": [{"id": "", "message_id": "", "text": {"content": "hi"}}],
-                    "scenario": "SCENARIO_K2D5",
-                    "labels": [],
-                    "references": [],
-                    "is_goal": False,
-                },
-                "options": {
-                    "thinking": False,
-                    "enable_plugin": False,
-                    "reasoning_effort": "REASONING_EFFORT_NONE",
-                },
-                "project_id": "",
-            }
-            framed = frame_connect_message(req_body)
-            headers = self._build_headers(token)
-
             async with self.create_http_client(ctx) as client:
-                async with client.stream("POST", CHAT_URL, headers=headers, content=framed, timeout=15.0) as resp:
-                    if resp.status_code in (401, 403):
-                        return False, f"Authentication failed: HTTP {resp.status_code}", 0
-                    if resp.status_code == 200:
-                        models = await self.list_models(ctx)
-                        return True, "Kimi access_token is valid and active", len(models)
-                    err_text = await resp.aread()
-                    return False, f"Kimi returned HTTP {resp.status_code}: {err_text.decode('utf-8', errors='ignore')[:200]}", 0
-        except Exception as e:
-            return False, f"Connection error: {str(e)}", 0
+                token = await self._get_access_token(ctx, client)
+                headers = self._json_headers(token)
+                resp = await client.get(ACCOUNT_URL, headers=headers, timeout=15.0)
+                if resp.status_code == 401 and refresh:
+                    token = await self._get_access_token(ctx, client, rejected=token)
+                    headers = self._json_headers(token)
+                    resp = await client.get(ACCOUNT_URL, headers=headers, timeout=15.0)
+                if resp.status_code in (401, 403):
+                    return False, f"Authentication failed: HTTP {resp.status_code}", 0
+                if resp.status_code != 200:
+                    return False, f"Kimi returned HTTP {resp.status_code}", 0
+                try:
+                    user = resp.json()
+                except ValueError:
+                    user = None
+                if not isinstance(user, dict) or not user.get("id"):
+                    return False, "Kimi returned an invalid user response", 0
+                models = await self.list_models(ctx)
+                return True, "Kimi access_token is valid and active", len(models)
+        except RouterException as exc:
+            return False, exc.message, 0
+        except Exception as exc:
+            return False, f"Connection error: {str(exc)}", 0
 
     async def list_models(
         self,
@@ -195,8 +301,8 @@ class KimiWebAdapter(BaseModuleAdapter):
         request: ChatCompletionRequest,
         ctx: ModuleExecutionContext,
     ) -> AsyncGenerator[str, None]:
-        token = self._get_token(ctx)
-        if not token:
+        access, refresh = self._token_values(ctx)
+        if not access and not refresh:
             raise RuntimeError("Missing Kimi access_token")
 
         model_name = request.model or ctx.model_id or "kimi-k2.8"
@@ -255,7 +361,6 @@ class KimiWebAdapter(BaseModuleAdapter):
             "project_id": "",
         }
         framed = frame_connect_message(req_body)
-        headers = self._build_headers(token)
 
         base = dict(id=f"chatcmpl-kimi-{uuid.uuid4().hex[:12]}", object="chat.completion.chunk",
                     created=int(time.time()), model=model_name)
@@ -267,67 +372,74 @@ class KimiWebAdapter(BaseModuleAdapter):
             return f"data: {json.dumps(data)}\n\n"
 
         async with self.create_http_client(ctx) as client:
-            async with client.stream("POST", CHAT_URL, headers=headers, content=framed, timeout=ctx.timeout or 120.0) as resp:
-                if resp.status_code != 200:
-                    err_text = await resp.aread()
-                    raise normalize_upstream_error(status_code=resp.status_code, response_body=err_text.decode("utf-8", errors="replace"))
+            token = await self._get_access_token(ctx, client)
+            for auth_attempt in range(2):
+                headers = self._build_headers(token)
+                async with client.stream("POST", CHAT_URL, headers=headers, content=framed, timeout=ctx.timeout or 120.0) as resp:
+                    if resp.status_code == 401 and auth_attempt == 0 and self._token_values(ctx)[1]:
+                        await resp.aread()
+                        token = await self._get_access_token(ctx, client, rejected=token)
+                        continue
+                    if resp.status_code != 200:
+                        err_text = await resp.aread()
+                        raise normalize_upstream_error(status_code=resp.status_code, response_body=err_text.decode("utf-8", errors="replace"))
 
-                buffer = bytearray()
-                role_emitted = False
-                reply = bytearray()
+                    buffer = bytearray()
+                    role_emitted = False
+                    reply = bytearray()
 
-                async for chunk_bytes in resp.aiter_bytes():
-                    buffer.extend(chunk_bytes)
+                    async for chunk_bytes in resp.aiter_bytes():
+                        buffer.extend(chunk_bytes)
 
-                    offset = 0
-                    while offset < len(buffer):
-                        consumed, flags, msg = decode_connect_frame(buffer, offset)
-                        if consumed == -1:
-                            raise RuntimeError("Kimi Connect frame exceeded max size")
-                        if consumed == 0:
-                            break
-                        offset += consumed
+                        offset = 0
+                        while offset < len(buffer):
+                            consumed, flags, msg = decode_connect_frame(buffer, offset)
+                            if consumed == -1:
+                                raise RuntimeError("Kimi Connect frame exceeded max size")
+                            if consumed == 0:
+                                break
+                            offset += consumed
 
-                        if json_mode and (not isinstance(msg, dict) or flags not in (0, 2)):
-                            raise RouterException("Kimi: invalid Connect frame", ErrorCategory.UPSTREAM_5XX, replay_safe=False)
-                        if flags is not None and (flags & 0x02) != 0:
-                            # End stream frame
-                            if msg and msg.get("error"):
-                                err = msg["error"]
-                                code = err.get("code", "unknown")
-                                m_text = err.get("message", "upstream error")
-                                raise normalize_upstream_error(status_code=502, response_body=f"Kimi Connect EndStream error: {code}: {m_text}")
-                            finish = "stop"
+                            if json_mode and (not isinstance(msg, dict) or flags not in (0, 2)):
+                                raise RouterException("Kimi: invalid Connect frame", ErrorCategory.UPSTREAM_5XX, replay_safe=False)
+                            if flags is not None and (flags & 0x02) != 0:
+                                # End stream frame
+                                if msg and msg.get("error"):
+                                    err = msg["error"]
+                                    code = err.get("code", "unknown")
+                                    m_text = err.get("message", "upstream error")
+                                    raise normalize_upstream_error(status_code=502, response_body=f"Kimi Connect EndStream error: {code}: {m_text}")
+                                finish = "stop"
+                                if json_mode:
+                                    message = await asyncio.to_thread(web._json_reply, reply.decode(), request,
+                                                                      tools, nonce, validate, "Kimi")
+                                    delta = message.model_dump(exclude_none=True)
+                                    if message.tool_calls:
+                                        finish = "tool_calls"
+                                        for i, call in enumerate(delta["tool_calls"]):
+                                            call["index"] = i
+                                    yield chunk(delta)
+                                yield chunk({}, finish, msg.get("usage") if msg else None)
+                                yield "data: [DONE]\n\n"
+                                return
+
+                            delta = extract_delta(msg)
+                            if not delta:
+                                continue
+                            kind, text = delta
                             if json_mode:
-                                message = await asyncio.to_thread(web._json_reply, reply.decode(), request,
-                                                                  tools, nonce, validate, "Kimi")
-                                delta = message.model_dump(exclude_none=True)
-                                if message.tool_calls:
-                                    finish = "tool_calls"
-                                    for i, call in enumerate(delta["tool_calls"]):
-                                        call["index"] = i
-                                yield chunk(delta)
-                            yield chunk({}, finish, msg.get("usage") if msg else None)
-                            yield "data: [DONE]\n\n"
-                            return
+                                # Never stream the private envelope or execute a partial call before EndStream.
+                                if kind == "text":
+                                    reply.extend(text.encode())
+                                    if len(reply) > ChatStreamAccumulator.MAX_BYTES:
+                                        raise RouterException("Kimi: reply too large", ErrorCategory.UPSTREAM_5XX, replay_safe=False)
+                                continue
+                            if not role_emitted:
+                                role_emitted = True
+                                yield chunk({"role": "assistant", "content": ""})
+                            yield chunk({"reasoning_content" if kind == "think" else "content": text})
 
-                        delta = extract_delta(msg)
-                        if not delta:
-                            continue
-                        kind, text = delta
-                        if json_mode:
-                            # Never stream the private envelope or execute a partial call before EndStream.
-                            if kind == "text":
-                                reply.extend(text.encode())
-                                if len(reply) > ChatStreamAccumulator.MAX_BYTES:
-                                    raise RouterException("Kimi: reply too large", ErrorCategory.UPSTREAM_5XX, replay_safe=False)
-                            continue
-                        if not role_emitted:
-                            role_emitted = True
-                            yield chunk({"role": "assistant", "content": ""})
-                        yield chunk({"reasoning_content" if kind == "think" else "content": text})
+                        if offset > 0:
+                            buffer = buffer[offset:]
 
-                    if offset > 0:
-                        buffer = buffer[offset:]
-
-                raise normalize_upstream_error(status_code=502, response_body="Kimi Connect stream ended without EndStream or with incomplete frame")
+                    raise normalize_upstream_error(status_code=502, response_body="Kimi Connect stream ended without EndStream or with incomplete frame")

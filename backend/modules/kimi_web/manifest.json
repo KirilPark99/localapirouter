@@ -1,8 +1,8 @@
 {
   "id": "kimi_web",
   "name": "Kimi AI Web Chat",
-  "version": "1.1.0",
-  "description": "Moonshot Kimi Web consumer chat (www.kimi.ai) with Connect-RPC unary envelope framing, reasoning deltas, and multi-turn prompt folding.",
+  "version": "1.2.0",
+  "description": "Moonshot Kimi Web consumer chat (www.kimi.ai) with Connect-RPC unary envelope framing, reasoning deltas, multi-turn prompt folding, and refresh-token renewal.",
   "author": "Omniroute Port",
   "icon": "MessageSquare",
   "auth_type": "bearer",
@@ -14,6 +14,14 @@
       "required": true,
       "placeholder": "access_token from kimi.ai localStorage",
       "description": "DevTools → Application → Local Storage → https://www.kimi.ai → access_token"
+    },
+    {
+      "key": "refresh_token",
+      "label": "Kimi refresh_token (optional, enables auto-refresh)",
+      "type": "password",
+      "required": false,
+      "placeholder": "refresh_token from kimi.ai localStorage",
+      "description": "DevTools → Application → Local Storage → https://www.kimi.ai → refresh_token. Without it, copy a fresh access_token every 15 minutes."
     }
   ],
   "default_models": [

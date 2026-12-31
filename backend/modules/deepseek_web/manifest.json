@@ -1,8 +1,8 @@
 {
   "id": "deepseek_web",
   "name": "DeepSeek Web Chat",
-  "version": "1.0.0",
-  "description": "Reverse-engineered DeepSeek Web chat module based on OmniRoute architecture. Features DeepSeekHashV1 WASM PoW solver, R1 reasoning/thinking support, web search citations, multi-turn history window, and proxy routing.",
+  "version": "1.1.0",
+  "description": "DeepSeek V4 Flash: web chat, thinking, search, images and client tools.",
   "author": "Omniroute Port",
   "icon": "Bot",
   "auth_type": "custom_fields",
@@ -34,63 +34,69 @@
       "required": false,
       "default": 20,
       "placeholder": "20",
-      "description": "Number of recent turns to fold into the rolling prompt transcript (default: 20)."
+      "description": "Number of recent turns to fold into the rolling prompt transcript (default: 20; tool history is kept in full)."
     }
   ],
   "default_models": [
     {
-      "id": "deepseek-chat",
-      "name": "DeepSeek V3 (Chat Web)",
+      "id": "deepseek-v4-flash",
+      "name": "DeepSeek V4 Flash",
       "context_length": 64000,
       "max_output_tokens": 8192,
-      "capabilities": {
-        "chat": true,
-        "streaming": true,
-        "vision": false,
-        "tools": true,
-        "reasoning": false
-      }
+      "capabilities": {"chat": true, "streaming": true, "vision": true, "tools": true, "reasoning": false}
+    },
+    {
+      "id": "deepseek-v4-flash-think",
+      "name": "DeepSeek V4 Flash Think",
+      "context_length": 64000,
+      "max_output_tokens": 8192,
+      "reasoning_effort": "high",
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "deepseek-v4-flash-search",
+      "name": "DeepSeek V4 Flash Search",
+      "context_length": 64000,
+      "max_output_tokens": 8192,
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": false}
+    },
+    {
+      "id": "deepseek-v4-flash-think-search",
+      "name": "DeepSeek V4 Flash Think+Search",
+      "context_length": 64000,
+      "max_output_tokens": 8192,
+      "reasoning_effort": "high",
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
+    },
+    {
+      "id": "deepseek-chat",
+      "name": "DeepSeek V4 Flash (legacy ID)",
+      "context_length": 64000,
+      "max_output_tokens": 8192,
+      "capabilities": {"chat": true, "streaming": true, "vision": true, "tools": true, "reasoning": false}
     },
     {
       "id": "deepseek-reasoner",
-      "name": "DeepSeek R1 (Reasoner Web)",
+      "name": "DeepSeek V4 Flash Think (legacy ID)",
       "context_length": 64000,
       "max_output_tokens": 8192,
       "reasoning_effort": "high",
-      "capabilities": {
-        "chat": true,
-        "streaming": true,
-        "vision": false,
-        "tools": true,
-        "reasoning": true
-      }
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
     },
     {
       "id": "deepseek-search",
-      "name": "DeepSeek Chat + Web Search",
+      "name": "DeepSeek V4 Flash Search (legacy ID)",
       "context_length": 64000,
       "max_output_tokens": 8192,
-      "capabilities": {
-        "chat": true,
-        "streaming": true,
-        "vision": false,
-        "tools": true,
-        "reasoning": false
-      }
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": false}
     },
     {
       "id": "deepseek-reasoner-search",
-      "name": "DeepSeek R1 + Web Search",
+      "name": "DeepSeek V4 Flash Think+Search (legacy ID)",
       "context_length": 64000,
       "max_output_tokens": 8192,
       "reasoning_effort": "high",
-      "capabilities": {
-        "chat": true,
-        "streaming": true,
-        "vision": false,
-        "tools": true,
-        "reasoning": true
-      }
+      "capabilities": {"chat": true, "streaming": true, "vision": false, "tools": true, "reasoning": true}
     }
   ]
 }

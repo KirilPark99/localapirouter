@@ -28,13 +28,15 @@ class CredentialService:
             ).isoformat()
         if configuration.get("module_id") in ("lingling", "freebuff", "qoder"):
             configuration["profile_proxy_id"] = getattr(credential, "proxy_id", None)
-        muse = configuration.get("module_id") in ("muse-spark-web", "muse-web")
-        if muse or configuration.get("module_id") == "workbuddy":
+        module = configuration.get("module_id")
+        muse = module in ("muse-spark-web", "muse-web")
+        if muse or module in ("workbuddy", "deepseek_web"):
             # Only a trusted router identity can opt into server-side thread reuse.
-            configuration["muse_scope" if muse else "workbuddy_scope"] = (
+            scope = "muse_scope" if muse else {"workbuddy": "workbuddy_scope", "deepseek_web": "deepseek_scope"}[module]
+            configuration[scope] = (
                 router_key.id, str(router_key.created_at), str(credential.created_at)
             ) if router_key and router_key.id else None
-        if not muse and configuration.get("module_id") not in ("codex_cli", "grok_builder_cli", "qoder"):
+        if not muse and configuration.get("module_id") not in ("codex_cli", "grok_builder_cli", "qoder", "kimi_web"):
             return configuration
 
         original_secret = credential.encrypted_api_key
@@ -309,6 +311,8 @@ class CredentialService:
             cred.max_concurrency = data.max_concurrency
 
         await db.commit()
+        if data.api_key is not None:
+            circuit_breaker.reset(credential_id)
         full_cred = await cls.get_credential(db, credential_id)
         assert full_cred is not None
         if invalidate_module and (data.api_key is not None or data.enabled is False or "proxy_id" in data.model_fields_set):
@@ -499,7 +503,7 @@ class CredentialService:
                 cred.last_success_at = now
                 cred.last_error = None
                 cred.consecutive_failures = 0
-                circuit_breaker.record_success(credential_id)
+                circuit_breaker.reset(credential_id)
                 await db.commit()
                 return CredentialTestResult(
                     success=True,
