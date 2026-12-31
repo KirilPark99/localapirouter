@@ -25,10 +25,11 @@ class _Headers:
 
 
 class _Response:
-    def __init__(self, lines, headers=None):
+    def __init__(self, lines, headers=None, body=b"", status=200):
         self.lines = lines
         self.headers = _Headers(headers)
-        self.status = 200
+        self.body = body
+        self.status = status
         self.closed = False
 
     def __enter__(self):
@@ -41,7 +42,8 @@ class _Response:
         return iter(self.lines)
 
     def read(self, size=-1):
-        return b""
+        data, self.body = self.body, b""
+        return data if size < 0 else data[:size]
 
     def close(self):
         self.closed = True
@@ -256,6 +258,90 @@ async def test_err_challenge_retries_once_with_fresh_headers(monkeypatch):
     result = await _consume(adapter, _request())
     assert result.choices[0].message.content == "ok"
     assert opener.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_stream_without_done_keeps_content(monkeypatch):
+    response = _Response(
+        [b'data: {"message":"partial"}\n'],
+        headers={"Content-Type": "text/event-stream"},
+    )
+    adapter = _install_adapter(monkeypatch, _Opener([response]))
+    result = await _consume(adapter, _request())
+    assert result.choices[0].finish_reason == "stop"
+    assert result.choices[0].message.content == "partial"
+
+
+@pytest.mark.asyncio
+async def test_tool_stream_without_done_keeps_tool_call(monkeypatch):
+    monkeypatch.setattr(ddg.secrets, "token_hex", lambda n: "nonce-1")
+    tool = '<tool>{"name":"lookup","arguments":{"q":"x"},"_nonce":"nonce-1"}</tool>'
+    response = _Response(
+        [("data: " + json.dumps({"message": tool}) + "\n").encode()],
+        headers={"Content-Type": "text/event-stream"},
+    )
+    adapter = _install_adapter(monkeypatch, _Opener([response]))
+    request = _request(tools=[{
+        "type": "function",
+        "function": {"name": "lookup", "description": "Lookup", "parameters": {"type": "object"}},
+    }])
+    result = await _consume(adapter, request)
+    message = result.choices[0].message
+    assert result.choices[0].finish_reason == "tool_calls"
+    calls = message.tool_calls or []
+    assert calls and calls[0].function.name == "lookup"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("response", "expected_status"),
+    [
+        (_Response([], headers={"Content-Type": "text/html; charset=utf-8"},
+                   body=b"<html>challenge</html>"), 429),
+        (_Response([], headers={"Content-Type": "application/json"},
+                   body=b'{"type":"ERR_BN_LIMIT"}'), 429),
+        (_Response([], headers={"Content-Type": "application/json"},
+                   body=b'{"type":"ERR_MODEL_RESTRICTED"}'), 403),
+    ],
+)
+async def test_non_sse_response_is_classified(monkeypatch, response, expected_status):
+    adapter = _install_adapter(monkeypatch, _Opener([response]))
+    with pytest.raises(RouterException) as caught:
+        await _consume(adapter, _request())
+    assert caught.value.status_code == expected_status
+    if expected_status == 429:
+        assert caught.value.category == ErrorCategory.RATE_LIMIT
+        assert caught.value.retry_after == ddg.SOFT_BLOCK_RETRY_AFTER
+
+
+@pytest.mark.asyncio
+async def test_empty_sse_stream_is_soft_block(monkeypatch):
+    response = _Response(
+        [b"event: ping\n"],
+        headers={"Content-Type": "text/event-stream"},
+    )
+    adapter = _install_adapter(monkeypatch, _Opener([response]))
+    with pytest.raises(RouterException) as caught:
+        await _consume(adapter, _request())
+    assert caught.value.category == ErrorCategory.RATE_LIMIT
+    assert caught.value.status_code == 429
+    assert caught.value.retry_after == ddg.SOFT_BLOCK_RETRY_AFTER
+
+
+@pytest.mark.asyncio
+async def test_429_clears_session_and_honors_retry_after(monkeypatch):
+    adapter = _install_adapter(monkeypatch, _Opener([_http_error(429, '{"type":"ERR_BN_LIMIT"}')]))
+    adapter._pending_vqd["anonymous"] = "pending"
+    adapter._cookies["anonymous"] = {"a": "b"}
+    adapter._warmed.add("anonymous")
+    with pytest.raises(RouterException) as caught:
+        await _consume(adapter, _request())
+    assert caught.value.category == ErrorCategory.RATE_LIMIT
+    assert caught.value.retry_after == ddg.SOFT_BLOCK_RETRY_AFTER
+    assert "anonymous" not in adapter._pending_vqd
+    assert "anonymous" not in adapter._cookies
+    assert "anonymous" not in adapter._warmed
+    assert ddg._chat_error(429, "{}", 120).retry_after == 120
 
 
 def test_solver_runs_with_vendored_parse5():

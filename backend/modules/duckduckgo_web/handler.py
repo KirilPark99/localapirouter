@@ -46,6 +46,9 @@ DEFAULT_USER_AGENT = (
 
 DEFAULT_MODEL = "gpt-5.4-mini"
 MODEL_CACHE_TTL = 10 * 60
+# ponytail: DuckDuckGo soft-blocks an IP for several minutes after 429; if the
+# upstream omits Retry-After, wait 5 min instead of retrying into the block.
+SOFT_BLOCK_RETRY_AFTER = 300.0
 
 BASE_COOKIES = {
     "5": "1",
@@ -269,8 +272,13 @@ def _retry_after(headers: Any) -> Optional[float]:
         return None
 
 
+def _cooldown_after(retry_after: Optional[float]) -> float:
+    return retry_after if retry_after and retry_after > 0 else SOFT_BLOCK_RETRY_AFTER
+
+
 def _chat_error(status: int, body: str, retry_after: Optional[float] = None) -> RouterException:
     etype, override = _error_info(body)
+    cooldown = _cooldown_after(retry_after)
     if etype == "ERR_MODEL_RESTRICTED" or "ERR_MODEL_RESTRICTED" in body:
         return RouterException(
             "DuckDuckGo: выбранная модель требует DuckDuckGo Pro",
@@ -285,7 +293,7 @@ def _chat_error(status: int, body: str, retry_after: Optional[float] = None) -> 
             ErrorCategory.RATE_LIMIT,
             status_code=429,
             upstream_status=status,
-            retry_after=retry_after,
+            retry_after=cooldown,
         )
     if etype == "ERR_CHALLENGE":
         return RouterException(
@@ -301,7 +309,7 @@ def _chat_error(status: int, body: str, retry_after: Optional[float] = None) -> 
             ErrorCategory.RATE_LIMIT,
             status_code=429,
             upstream_status=status,
-            retry_after=retry_after,
+            retry_after=cooldown,
         )
     return normalize_upstream_error(status_code=status, response_body=body, retry_after=retry_after)
 
@@ -547,6 +555,13 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
             with self._lock:
                 self._pending_vqd[self._profile_key(ctx)] = value
 
+    def _reset_session(self, ctx: ModuleExecutionContext) -> None:
+        key = self._profile_key(ctx)
+        with self._lock:
+            self._pending_vqd.pop(key, None)
+            self._cookies.pop(key, None)
+            self._warmed.discard(key)
+
     def _clear_pending(self, ctx: ModuleExecutionContext) -> None:
         with self._lock:
             self._pending_vqd.pop(self._profile_key(ctx), None)
@@ -660,10 +675,10 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
             if exc.code == 429:
                 raise RouterException(
                     "DuckDuckGo временно ограничил этот IP по частоте запросов (HTTP 429). "
-                    "Привяжите прокси к профилю модуля в админ-панели или подождите минуту.",
+                    "Привяжите прокси к профилю модуля или подождите минуту.",
                     category=ErrorCategory.RATE_LIMIT,
                     status_code=429,
-                    retry_after=retry_after,
+                    retry_after=_cooldown_after(retry_after),
                 ) from None
             raise normalize_upstream_error(status_code=exc.code, response_body=body, retry_after=retry_after)
         with response:
@@ -975,6 +990,8 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
                             self._clear_pending(ctx)
                             auth_headers = self._acquire_auth_headers_sync(ctx, ctx.credentials.get("cookie"))
                             continue
+                        if exc.code == 429 or etype in ("ERR_BN_LIMIT", "ERR_CHALLENGE"):
+                            self._reset_session(ctx)
                         raise _chat_error(exc.code, body, retry_after)
                 if response is None:
                     raise RouterException(
@@ -990,7 +1007,32 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
                     response.close()
                     return
                 terminal = False
+                saw_event = False
                 with response:
+                    try:
+                        content_type = str(response_headers.get("Content-Type") or "") if response_headers is not None else ""
+                    except Exception:
+                        content_type = ""
+                    if content_type and "text/event-stream" not in content_type.lower():
+                        body = ""
+                        try:
+                            body = response.read(200_000).decode("utf-8", errors="replace")
+                        except Exception:
+                            pass
+                        self._reset_session(ctx)
+                        status_code = getattr(response, "status", 200) or 200
+                        retry_after = _retry_after(response_headers)
+                        etype, _ = _error_info(body)
+                        if status_code >= 400 or etype in ("ERR_MODEL_RESTRICTED", "ERR_BN_LIMIT", "ERR_CHALLENGE"):
+                            raise _chat_error(status_code, body, retry_after)
+                        raise RouterException(
+                            "DuckDuckGo AI Chat: anti-bot/rate-limit ответ вместо SSE. "
+                            "Повторите позже или смените прокси.",
+                            ErrorCategory.RATE_LIMIT,
+                            status_code=429,
+                            upstream_status=status_code,
+                            retry_after=_cooldown_after(retry_after),
+                        )
                     for line_bytes in response:
                         if stop.is_set():
                             return
@@ -1007,15 +1049,30 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
                             continue
                         if not isinstance(data, dict):
                             continue
-                        if data.get("error"):
+                        if data.get("error") or str(data.get("type") or "").startswith("ERR_"):
+                            raw_data = json.dumps(data, ensure_ascii=False)
+                            self._reset_session(ctx)
+                            etype, _ = _error_info(raw_data)
+                            if etype:
+                                raise _chat_error(
+                                    getattr(response, "status", 200) or 200,
+                                    raw_data,
+                                    _retry_after(response_headers),
+                                )
                             raise normalize_upstream_error(response_body=data)
+                        saw_event = True
                         content = data.get("message") or data.get("content") or ""
                         if isinstance(content, str) and content:
                             deliver(content)
-                if not terminal and not stop.is_set():
-                    raise normalize_upstream_error(
-                        status_code=502,
-                        response_body="DuckDuckGo stream ended before terminal event",
+                if not terminal and not saw_event and not stop.is_set():
+                    self._reset_session(ctx)
+                    raise RouterException(
+                        "DuckDuckGo AI Chat: пустой поток без SSE-событий (anti-bot/rate-limit). "
+                        "Повторите позже или смените прокси.",
+                        ErrorCategory.RATE_LIMIT,
+                        status_code=429,
+                        upstream_status=getattr(response, "status", 200),
+                        retry_after=_cooldown_after(_retry_after(response_headers)),
                     )
             except Exception as exc:
                 deliver(exc if isinstance(exc, RouterException) else normalize_upstream_error(exception=exc))
