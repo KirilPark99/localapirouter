@@ -89,13 +89,14 @@ async def test_duckduckgo_web_module():
     models = await adapter.list_models(ctx)
     assert len(models) >= 6
     model_ids = [m.provider_model_id for m in models]
-    assert "gpt-5.6-luna" in model_ids
+    assert "gpt-6-luna" in model_ids
     assert "gpt-5.4-mini" in model_ids
-    assert "claude-haiku-4-5" in model_ids
+    assert "claude-haiku-5-5" in model_ids
 
     assert ddg_normalize_model("gpt-4o-mini") == "gpt-5.4-mini"
     assert ddg_normalize_model("o3-mini") == "gpt-5.4-mini"
-    assert ddg_normalize_model("duckduckgo-web/claude-haiku-4-5") == "claude-haiku-4-5"
+    assert ddg_normalize_model("duckduckgo-web/claude-haiku-4-5") == "claude-haiku-5-5"
+    assert ddg_normalize_model("gpt-5.6-luna") == "gpt-6-luna"
 
 
 @pytest.mark.asyncio

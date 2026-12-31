@@ -2,17 +2,9 @@ const { createHash } = require("crypto");
 const vm = require("vm");
 const path = require("path");
 
-// Try resolving parse5 from omniroute if not in local node_modules
-let parse5;
-try {
-  parse5 = require("parse5");
-} catch {
-  try {
-    parse5 = require("/home/kiril/.nvm/versions/node/v24.18.0/lib/node_modules/omniroute/node_modules/parse5");
-  } catch {
-    parse5 = null;
-  }
-}
+// Vendored parse5 8.1.1 (MIT) + entities 9.0.0 (BSD-2-Clause) so solving does
+// not depend on a global OmniRoute install or the caller's node_modules.
+const parse5 = require(path.join(__dirname, "vendor", "parse5", "dist", "index.js"));
 
 const CHALLENGE_STUBS = `
 var __ua = __DDG_REAL_UA__;
