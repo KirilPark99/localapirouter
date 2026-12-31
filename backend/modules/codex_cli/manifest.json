@@ -1,7 +1,7 @@
 {
   "id": "codex_cli",
   "name": "OpenAI Codex CLI",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "OpenAI Codex CLI integration with auto-discovery from ~/.codex/auth.json, ChatGPT Responses API routing, and the current Codex model catalog.",
   "author": "Omniroute Port",
   "icon": "Terminal",
@@ -54,9 +54,74 @@
   ],
   "default_models": [
     {
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3-Astra",
+      "context_length": 272000,
+      "max_output_tokens": null,
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "vision": true,
+        "tools": true,
+        "reasoning": true
+      }
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2-Astra",
+      "context_length": 272000,
+      "max_output_tokens": null,
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "vision": true,
+        "tools": true,
+        "reasoning": true
+      }
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2-Sol",
+      "context_length": 500000,
+      "max_output_tokens": null,
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "vision": true,
+        "tools": true,
+        "reasoning": true
+      }
+    },
+    {
+      "id": "gpt-reserve",
+      "name": "GPT-Reserve",
+      "context_length": 272000,
+      "max_output_tokens": null,
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "vision": true,
+        "tools": true,
+        "reasoning": true
+      }
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "name": "GPT-6.1 Terra",
+      "context_length": 500000,
+      "max_output_tokens": null,
+      "capabilities": {
+        "chat": true,
+        "streaming": true,
+        "vision": true,
+        "tools": true,
+        "reasoning": true
+      }
+    },
+    {
       "id": "gpt-6.1-sol",
       "name": "GPT-6.1-Sol",
-      "context_length": 272000,
+      "context_length": 500000,
       "max_output_tokens": null,
       "capabilities": {
         "chat": true,
@@ -106,32 +171,6 @@
       }
     },
     {
-      "id": "gpt-5.6-sol",
-      "name": "GPT-5.6-Sol",
-      "context_length": 272000,
-      "max_output_tokens": null,
-      "capabilities": {
-        "chat": true,
-        "streaming": true,
-        "vision": true,
-        "tools": true,
-        "reasoning": true
-      }
-    },
-    {
-      "id": "gpt-5.6-terra",
-      "name": "GPT-5.6-Terra",
-      "context_length": 272000,
-      "max_output_tokens": null,
-      "capabilities": {
-        "chat": true,
-        "streaming": true,
-        "vision": true,
-        "tools": true,
-        "reasoning": true
-      }
-    },
-    {
       "id": "gpt-5.6-luna",
       "name": "GPT-5.6-Luna",
       "context_length": 272000,
@@ -145,8 +184,8 @@
       }
     },
     {
-      "id": "gpt-5.5",
-      "name": "GPT-5.5",
+      "id": "codex-auto-review",
+      "name": "Codex Auto Review",
       "context_length": 272000,
       "max_output_tokens": null,
       "capabilities": {

@@ -175,9 +175,14 @@ async def test_codex_cli_adapter():
     models = await adapter.list_models(ModuleExecutionContext())
     assert len(models) >= 5
     model_ids = [m.provider_model_id for m in models]
-    assert "gpt-5.5" in model_ids
-    assert "gpt-5.6-sol" in model_ids
+    assert "gpt-5.6-luna" in model_ids
+    assert "gpt-6.1-terra" in model_ids
     assert "gpt-6.1-sol" in model_ids
+    assert "gpt-6.2-astra" in model_ids
+    assert "gpt-6.2-sol" in model_ids
+    assert "gpt-6.3-astra" in model_ids
+    assert "gpt-reserve" in model_ids
+    assert "codex-auto-review" in model_ids
     assert "gpt-4o" not in model_ids
 
 
@@ -260,7 +265,7 @@ async def test_grok_builder_cli_adapter():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("module_id,adapter_class,count", [
     ("agy_cli", AgyCliAdapter, 14),
-    ("codex_cli", CodexCliAdapter, 8),
+    ("codex_cli", CodexCliAdapter, 11),
     ("grok_builder_cli", GrokBuilderCliAdapter, 4),
 ])
 async def test_current_cli_catalog_matches_manifest(module_id, adapter_class, count):
