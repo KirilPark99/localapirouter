@@ -20,7 +20,7 @@ from app.schemas.chat import (
     ChatMessage,
 )
 from app.adapters.base import DiscoveredModelData
-from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error
+from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error, parse_retry_after
 
 logger = logging.getLogger("app.modules.grok_builder_cli")
 
@@ -427,10 +427,7 @@ class GrokBuilderCliAdapter(BaseModuleAdapter):
             ) as resp:
                 if resp.status_code != 200:
                     err_body = await resp.aread()
-                    try:
-                        retry_after = float(resp.headers["Retry-After"])
-                    except (KeyError, ValueError):
-                        retry_after = None
+                    retry_after = parse_retry_after(resp.headers.get('Retry-After'))
                     raise normalize_upstream_error(
                         retry_after=retry_after,
                         status_code=resp.status_code,

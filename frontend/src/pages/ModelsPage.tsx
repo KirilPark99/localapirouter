@@ -31,6 +31,7 @@ import { DiscoveredModel, Provider } from "../types";
 import { Modal } from "../components/Modal";
 import { LoadError } from "../components/LoadError";
 import { ModelIntelligenceBadge } from "../components/ModelIntelligenceBadge";
+import { ModelProbePanel } from "../components/ModelProbePanel";
 import { isTtsModel } from "../utils/models";
 import { useI18n } from "../i18n";
 import { copyText } from "../utils/clipboard";
@@ -1307,6 +1308,7 @@ export const ModelsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <ModelProbePanel models={models} providers={providers} />
       {/* Top Header & Global Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>

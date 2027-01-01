@@ -11,7 +11,53 @@ interface LogWaterfallTraceProps {
   metadata?: Record<string, any>;
 }
 
-export const LogWaterfallTrace: React.FC<LogWaterfallTraceProps> = ({
+
+const STAGE_KEYS: Array<[string, string]> = [
+  ["admission_ms", "Admission"],
+  ["prepared_ms", "Prepared"],
+  ["send_started_ms", "Send"],
+  ["first_chunk_ms", "First byte"],
+  ["content_ms", "Content"],
+  ["terminal_ms", "Terminal event"],
+  ["finished_ms", "Finished"],
+];
+
+const AttemptStageTimeline: React.FC<{ dispatches: any[]; totalLatencyMs: number }> = ({ dispatches, totalLatencyMs }) => {
+  const { tr } = useI18n();
+  if (!dispatches.length) return null;
+  const scale = Math.max(totalLatencyMs || 0, ...dispatches.map((d) => d.latency_ms || d.timings?.finished_ms || 0), 1);
+  return (
+    <div className="space-y-3 bg-slate-950/60 p-3.5 rounded-xl border border-slate-800">
+      <div className="text-xs font-semibold text-slate-200">{tr("Timeline (ms)")}</div>
+      {dispatches.map((d, i) => {
+        const timings = d.timings || {};
+        const points = STAGE_KEYS.map(([k, label]) => ({ k, label: k === "prepared_ms" ? tr("Session") : tr(label), v: timings[k] }))
+          .filter((p) => typeof p.v === "number" && Number.isFinite(p.v));
+        return (
+          <div key={d.attempt_id || i} className="space-y-1.5 border-t border-white/[0.05] pt-2 first:border-t-0 first:pt-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-mono text-purple-300">#{i + 1} {d.provider} / {d.model} {d.attempt_id ? `(${d.attempt_id})` : ""}</span>
+              <span className="text-slate-400">
+                {tr("Upstream HTTP")}: {d.upstream_status ?? "—"} · {tr("Reason")}: {d.reason || "—"}{d.scope ? ` (${d.scope})` : ""} · {tr("Stream outcome")}: {d.stream_outcome || "—"}
+              </span>
+            </div>
+            <div className="relative h-2 bg-slate-900 rounded-full overflow-hidden" aria-hidden="true">
+              {points.map((p) => (
+                <div key={p.k} className="absolute top-0 h-2 w-0.5 bg-indigo-400" style={{ left: `${Math.min(100, Math.max(0, (p.v / scale) * 100))}%` }} />
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono text-slate-400">
+              {points.map((p) => <span key={p.k}><span className="text-slate-500">{p.label}:</span> {p.v} ms</span>)}
+              {d.ttft_ms != null && <span><span className="text-sky-400">TTFT ({d.first_delta_kind || "content"}):</span> {d.ttft_ms} ms</span>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const LogWaterfallTraceBody: React.FC<LogWaterfallTraceProps> = ({
   attempts,
   totalLatencyMs,
   status,
@@ -326,6 +372,18 @@ export const LogWaterfallTrace: React.FC<LogWaterfallTraceProps> = ({
           );
         })}
       </div>
+    </div>
+  );
+};
+
+export const LogWaterfallTrace: React.FC<LogWaterfallTraceProps> = (props) => {
+  const dispatches = (props.metadata as Record<string, any> | undefined)?.telemetry?.dispatches;
+  return (
+    <div className="space-y-3">
+      {Array.isArray(dispatches) && dispatches.length > 0 && (
+        <AttemptStageTimeline dispatches={dispatches} totalLatencyMs={props.totalLatencyMs} />
+      )}
+      <LogWaterfallTraceBody {...props} />
     </div>
   );
 };

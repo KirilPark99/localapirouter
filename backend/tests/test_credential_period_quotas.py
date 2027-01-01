@@ -400,7 +400,7 @@ def test_forward_migration_fresh_and_representative_upgrade_twice(monkeypatch):
                     before[table] = db.execute('SELECT * FROM '+table).fetchall()
         command.upgrade(config,'head'); command.upgrade(config,'head')
         with closing(sqlite3.connect(path)) as db:
-            assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0] == 'r1s2t3u4v5w6'
+            assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0] == 't3u4v5w6x7y8'
             assert [column[1] for column in db.execute('PRAGMA table_info(discovered_models)')].count('temperature') == 1
             for table, rows in before.items(): assert db.execute('SELECT * FROM '+table).fetchall() == rows
             if legacy:

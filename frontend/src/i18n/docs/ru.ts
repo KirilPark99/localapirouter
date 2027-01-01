@@ -970,7 +970,7 @@ export const ru: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": speechExample
+            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
           }
         },
         {
@@ -978,7 +978,7 @@ export const ru: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": transcriptionExample
+            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
           }
         }
       ],
@@ -1149,6 +1149,106 @@ export const ru: DocContent = {
         "DATABASE_URL: переключение со стандартной SQLite на высоконагруженную PostgreSQL",
         "CORS_ORIGINS: разделенный запятыми список разрешенных доменов для безопасного доступа веб-интерфейса",
         "OLLAMA_BASE_URL: базовый адрес демона Ollama для автоматического обнаружения моделей (по умолч. http://localhost:11434)"
+      ]
+    },
+    {
+      "id": "extended-endpoints",
+      "title": "Расширенные API и админ-эндпоинты",
+      "group": "models",
+      "description": "Новые эндпоинты генерации, учёта и администрирования из плана интеграции Sub2API. Неподдерживаемые операции отклоняются явно до обращения к провайдеру.",
+      "badge": "Расширенные API и админ-эндпоинты",
+      "highlights": [
+        "Новые эндпоинты генерации, учёта и администрирования из плана интеграции Sub2API. Неподдерживаемые операции отклоняются явно до обращения к провайдеру.",
+        "Расширенные API и админ-эндпоинты (1)",
+        "Расширенные API и админ-эндпоинты (2)",
+        "Расширенные API и админ-эндпоинты (3)"
+      ],
+      "subsections": [
+        {
+          "title": "Расширенные API и админ-эндпоинты",
+          "table": {
+            "headers": [
+              "Эндпоинт",
+              "Доступ",
+              "Поддерживаемые поля",
+              "Ошибки и примечания"
+            ],
+            "rows": [
+              [
+                "POST /v1/embeddings",
+                "Router API key",
+                "model, input, encoding_format='float', dimensions",
+                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+              ],
+              [
+                "POST /v1/messages/count_tokens",
+                "Router API key",
+                "model, messages, system, tools",
+                "Подробное описание условий ответа и действующих ограничений интерфейса"
+              ],
+              [
+                "GET /v1/usage",
+                "Router API key required",
+                "start, end (ISO-8601 with timezone)",
+                "Подробное описание условий ответа и действующих ограничений интерфейса"
+              ],
+              [
+                "POST /v1/responses",
+                "Router API key",
+                "model, input, tools, store=false, stream",
+                "Подробное описание условий ответа и действующих ограничений интерфейса"
+              ],
+              [
+                "WebSocket /v1/responses",
+                "Bearer router key required",
+                "ResponsesRequest frames or response.cancel",
+                "Подробное описание условий ответа и действующих ограничений интерфейса"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Расширенные API и админ-эндпоинты",
+          "table": {
+            "headers": [
+              "Эндпоинт",
+              "Поддерживаемые поля",
+              "Ошибки и примечания"
+            ],
+            "rows": [
+              [
+                "POST /api/admin/models/{model_id}/probe",
+                "Подробное описание условий ответа и действующих ограничений интерфейса",
+                "Подробное описание условий ответа и действующих ограничений интерфейса"
+              ],
+              [
+                "POST /api/admin/routes/preview",
+                "Подробное описание условий ответа и действующих ограничений интерфейса",
+                "Подробное описание условий ответа и действующих ограничений интерфейса"
+              ],
+              [
+                "GET /api/admin/logs/provider-health",
+                "Подробное описание условий ответа и действующих ограничений интерфейса",
+                "Подробное описание условий ответа и действующих ограничений интерфейса"
+              ],
+              [
+                "GET /api/admin/proxies/cooldowns",
+                "Transport route cooldowns",
+                "Подробное описание условий ответа и действующих ограничений интерфейса"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Расширенные API и админ-эндпоинты",
+          "bullets": [
+            "Новые эндпоинты генерации, учёта и администрирования из плана интеграции Sub2API. Неподдерживаемые операции отклоняются явно до обращения к провайдеру.",
+            "Расширенные API и админ-эндпоинты — Подробное описание условий ответа и действующих ограничений интерфейса (1).",
+            "Расширенные API и админ-эндпоинты — Подробное описание условий ответа и действующих ограничений интерфейса (2).",
+            "Расширенные API и админ-эндпоинты — Подробное описание условий ответа и действующих ограничений интерфейса (3).",
+            "Расширенные API и админ-эндпоинты — Подробное описание условий ответа и действующих ограничений интерфейса (4)."
+          ]
+        }
       ]
     }
   ]

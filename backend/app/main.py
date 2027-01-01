@@ -39,12 +39,17 @@ from app.compression.registry import StageRegistry
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.security.registry import GuardrailRegistry
+    from app.core.database import ensure_schema_current
+    await ensure_schema_current()
     async with AsyncSessionLocal() as db:
         await GuardrailRegistry.check_readiness(db)
         await AuthService.init_admin_user(db)
         await ProviderService.seed_default_presets(db)
         ModuleLoader.scan_modules()
         await ModuleLoader.sync_with_db(db)
+        from app.core.circuit_breaker import circuit_breaker
+        if not await circuit_breaker.restore(db):
+            raise RuntimeError('Cannot restore active circuit breaker limits')
         await StageRegistry.sync_with_db(db)
     yield
     from app.services.module_oauth import close_all

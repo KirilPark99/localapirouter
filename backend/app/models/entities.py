@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Optional, List, Any, Dict
 from sqlalchemy import (
-    String, Integer, Boolean, Float, DateTime, Text, ForeignKey, JSON, Enum as SQLEnum, Index
+    String, Integer, Boolean, Float, DateTime, Text, ForeignKey, JSON, Enum as SQLEnum, Index, UniqueConstraint
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base, TimestampMixin
@@ -91,10 +91,14 @@ class ProviderCredential(Base, TimestampMixin):
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     metadata_json: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     quota_rules: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, server_default="[]", nullable=False)
+    quota_project: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    last_generation_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     provider: Mapped["Provider"] = relationship("Provider", back_populates="credentials")
     proxy: Mapped[Optional["Proxy"]] = relationship("Proxy", back_populates="credentials")
-    discovered_models: Mapped[List["DiscoveredModel"]] = relationship("DiscoveredModel", back_populates="credential", cascade="all, delete-orphan")
+    catalog_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    catalog_complete_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    discovered_models: Mapped[List["DiscoveredModel"]] = relationship("DiscoveredModel", back_populates="credential")
     model_preferences: Mapped[List["CredentialModelPreference"]] = relationship("CredentialModelPreference", back_populates="credential", cascade="all, delete-orphan", order_by="CredentialModelPreference.priority_order")
 
 class DiscoveredModel(Base, TimestampMixin):
@@ -122,6 +126,30 @@ class DiscoveredModel(Base, TimestampMixin):
 
     provider: Mapped["Provider"] = relationship("Provider", back_populates="models")
     credential: Mapped[Optional["ProviderCredential"]] = relationship("ProviderCredential", back_populates="discovered_models")
+
+class CircuitBreakerLimit(Base):
+    __tablename__ = "circuit_breaker_limits"
+    __table_args__ = (UniqueConstraint("kind", "owner", "model", name="uq_cb_limit_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    owner: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    model: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reason: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    source: Mapped[str] = mapped_column(String(24), default="runtime", nullable=False)
+
+
+class CredentialModelAccess(Base):
+    __tablename__ = "credential_model_access"
+
+    credential_id: Mapped[int] = mapped_column(ForeignKey("provider_credentials.id", ondelete="CASCADE"), primary_key=True)
+    model_id: Mapped[int] = mapped_column(ForeignKey("discovered_models.id", ondelete="CASCADE"), primary_key=True, index=True)
+    allowed: Mapped[Optional[bool]] = mapped_column(Boolean)
+    source: Mapped[str] = mapped_column(String(32), default="unknown")
+    checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    probes: Mapped[dict] = mapped_column(JSON, default=dict)
+
 
 class CredentialModelPreference(Base, TimestampMixin):
     __tablename__ = "credential_model_preferences"

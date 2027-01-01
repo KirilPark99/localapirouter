@@ -125,10 +125,13 @@ class KimiWebAdapter(BaseModuleAdapter):
     def __init__(self):
         super().__init__()
         self._refresh_locks: Dict[str, asyncio.Lock] = {}
+        self._profile_epochs: Dict[str, int] = {}
         self._token_cache: Dict[str, Dict[str, Any]] = {}
 
     async def close_profile(self, credential_id):
-        self._token_cache.pop(str(credential_id), None)
+        key = str(credential_id)
+        self._profile_epochs[key] = self._profile_epochs.get(key, 0) + 1
+        self._token_cache.pop(key, None)
 
     def _token_values(self, ctx: ModuleExecutionContext) -> Tuple[str, str]:
         credentials = ctx.credentials
@@ -187,22 +190,49 @@ class KimiWebAdapter(BaseModuleAdapter):
         self,
         ctx: ModuleExecutionContext,
         client: Any,
-        *,
         rejected: Optional[str] = None,
     ) -> str:
-        """Refresh the JWT access token when near expiry or after a 401.
-
-        The profile carries both the short-lived access token and the rotating
-        refresh token. A per-credential lock and cache keep concurrent requests
-        from consuming the same refresh token twice.
-        """
         access, refresh = self._token_values(ctx)
-        key = str(ctx.extra_config.get("credential_id") or refresh or access)
-        async with self._refresh_locks.setdefault(key, asyncio.Lock()):
-            cached = self._token_cache.get(key)
+        credential_key = str(ctx.extra_config.get("credential_id") or refresh or access)
+        reader = ctx.extra_config.get("read_credentials")
+        epoch = self._profile_epochs.get(credential_key, 0)
+
+        async def recover(failed_refresh: str) -> Optional[str]:
+            """Adopt a winner's token after a refresh race; keep manual edits/account switches explicit."""
+            if not reader:
+                return None
+            current = await reader()
+            if not isinstance(current, dict):
+                return None
+            c_access, c_refresh = self._token_values(type("T", (), {"credentials": current})())
+            if not c_access or (c_refresh and failed_refresh and c_refresh != failed_refresh and not c_refresh):
+                return None
+            # If refresh token rotated to a new valid value, it is a winner rotation, not a different account.
+            if c_access == access or (rejected is not None and c_access == rejected):
+                return None
+            fields = {"access_token": c_access}
+            if c_refresh:
+                fields["refresh_token"] = c_refresh
+            self._token_cache[credential_key] = {
+                **fields, "source_token": c_refresh or c_access,
+                "expires_at": _token_exp(c_access) or (time.time() + 900),
+            }
+            self._update_credentials(ctx, c_access, c_refresh)
+            return c_access
+
+        async with self._refresh_locks.setdefault(credential_key, asyncio.Lock()):
+            if reader:
+                current = await reader()
+                if not isinstance(current, dict):
+                    raise normalize_upstream_error(status_code=401, response_body="Kimi profile is no longer available")
+                fresh_a, fresh_r = self._token_values(type("T", (), {"credentials": current})())
+                if fresh_a or fresh_r:
+                    access, refresh = fresh_a or access, fresh_r or refresh
+
+            cached = self._token_cache.get(credential_key)
             source = refresh or access
             if cached and source not in (cached.get("source_token"), cached.get("refresh_token"), cached.get("access_token")):
-                self._token_cache.pop(key, None)
+                self._token_cache.pop(credential_key, None)
                 cached = None
             if cached:
                 if cached.get("access_token") and cached["access_token"] != rejected:
@@ -222,9 +252,27 @@ class KimiWebAdapter(BaseModuleAdapter):
 
             resp = await client.get(REFRESH_URL, headers=self._json_headers(refresh), timeout=15.0)
             if resp.status_code != 200:
+                err_code = ""
+                try:
+                    payload = resp.json()
+                    if isinstance(payload, dict):
+                        err_code = str(payload.get("error") or payload.get("code") or "")
+                except Exception:
+                    pass
+                # Confirm refresh-token revocation once via fresh profile read.
+                if resp.status_code in (400, 401, 403) and err_code in ("invalid_grant", "invalid_token", "unauthorized_client"):
+                    winner = await recover(refresh)
+                    if winner:
+                        return winner
+                    if epoch == self._profile_epochs.get(credential_key, 0):
+                        raise normalize_upstream_error(status_code=401, response_body="Kimi token refresh rejected")
+                    raise normalize_upstream_error(status_code=401, response_body="Kimi profile authorization changed during refresh")
+                # Temporary upstream failure / network: never mark the credential INVALID.
+                if epoch != self._profile_epochs.get(credential_key, 0):
+                    raise normalize_upstream_error(status_code=503, response_body="Kimi profile changed during refresh")
                 raise normalize_upstream_error(
-                    status_code=401 if resp.status_code in (400, 401, 403) else resp.status_code,
-                    response_body="Kimi token refresh failed",
+                    status_code=resp.status_code if resp.status_code == 429 else (503 if resp.status_code >= 500 else 502),
+                    response_body="Kimi token refresh temporarily failed",
                 )
             try:
                 data = resp.json()
@@ -237,15 +285,21 @@ class KimiWebAdapter(BaseModuleAdapter):
             rotated = data.get("refresh_token") if isinstance(data, dict) else None
             new_refresh = rotated.strip() if isinstance(rotated, str) and rotated.strip() else refresh
             fields = {"access_token": new_access, "refresh_token": new_refresh}
-            self._token_cache[key] = {
-                **fields,
-                "source_token": source or refresh,
+            persist = ctx.extra_config.get("persist_credentials")
+            if persist:
+                try:
+                    await persist(fields)
+                except Exception:
+                    self._token_cache.pop(credential_key, None)
+                    winner = await recover(refresh)
+                    if winner:
+                        return winner
+                    raise normalize_upstream_error(status_code=503, response_body="Kimi profile changed during refresh")
+            self._token_cache[credential_key] = {
+                **fields, "source_token": source or refresh,
                 "expires_at": _token_exp(new_access) or (time.time() + 900),
             }
             self._update_credentials(ctx, new_access, new_refresh)
-            persist = ctx.extra_config.get("persist_credentials")
-            if persist:
-                await persist(fields)
             return new_access
 
     async def validate_credentials(

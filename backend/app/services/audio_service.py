@@ -16,7 +16,7 @@ from app.adapters.openai import GenericOpenAIAdapter
 from app.core.admission import admission
 from app.core.circuit_breaker import circuit_breaker
 from app.core.crypto import decrypt_secret
-from app.core.errors import ErrorCategory, RouterException
+from app.core.errors import ErrorCategory, RouterException, parse_retry_after
 from app.routing.engine import RoutingEngine
 from app.schemas.chat import ChatCompletionRequest, ChatMessage
 from app.schemas.audio import (SpeechRequest, SPEECH_ENDPOINT, MAX_SPEECH_BYTES, SPEECH_MEDIA_TYPES,
@@ -88,10 +88,7 @@ async def post_speech(adapter, client, url, *, headers, body, params=None):
         error.replay_safe = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
         raise error from exc
     if result.status_code != 200:
-        try:
-            retry_after = float(result.headers['Retry-After'])
-        except (KeyError, ValueError):
-            retry_after = None
+        retry_after = parse_retry_after(result.headers.get('Retry-After'))
         error = adapter.normalize_error(status_code=result.status_code, response_body=result.text, retry_after=retry_after)
         error.replay_safe = result.status_code in (401, 403, 404, 429)
         raise error
@@ -208,7 +205,7 @@ class AudioService:
                                           raw_error={'local_admission': True})
                 trace_request = ChatCompletionRequest(model=payload.model, messages=[ChatMessage(role='user',
                     content=payload.input if speech else payload.prompt or '')])
-                dispatch = LogService.start_dispatch(provider, model, trace_request, stream=False)
+                dispatch = LogService.start_dispatch(provider, model, trace_request, stream=False, credential=cred)
                 if dispatch is not None:
                     dispatch['parameters'] = {'endpoint': endpoint, 'response_format': payload.response_format, **(
                         {'voice': payload.voice, 'speed': payload.speed} if speech else
@@ -227,6 +224,7 @@ class AudioService:
                     else:
                         result = await adapter.transcribe_audio(**kwargs, audio=audio, filename=filename, content_type=content_type)
                 circuit_breaker.record_success(cred.id, model.provider_model_id)
+                await circuit_breaker.flush()
                 resolved_cred, resolved_model = cred, model
                 LogService.finish_dispatch(dispatch, 'SUCCESS', (time.perf_counter() - attempt_started) * 1000)
                 attempts.append({'attempt_number': len(attempts) + 1, 'provider_name': provider.name,
@@ -245,7 +243,7 @@ class AudioService:
                 local = bool(metadata.get('local_admission')) and not dispatched
                 credential_local = local and (credential_admission or metadata.get('credential_id') == cred.id)
                 if not local:
-                    RoutingEngine._record_dispatch_failure(cred, model, last_error)
+                    await RoutingEngine._persist_dispatch_failure(cred, model, last_error)
                 LogService.finish_dispatch(dispatch, 'FAILED', (time.perf_counter() - attempt_started) * 1000)
                 attempts.append({'attempt_number': len(attempts) + 1, 'provider_name': provider.name,
                     'credential_name': cred.name, 'model_name': model.provider_model_id, 'status': 'FAILED',

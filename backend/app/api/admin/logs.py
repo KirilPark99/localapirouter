@@ -8,6 +8,22 @@ from app.schemas.entities import RequestLogRead, LogsSummaryResponse, LogDateFil
 
 router = APIRouter(prefix="/logs", tags=["Admin Logs"])
 
+@router.get("/provider-health")
+async def get_provider_health(
+    hours: int = 24,
+    provider_name: str | None = None,
+    provider_id: int | None = None,
+    credential_id: int | None = None,
+    model: str | None = None,
+    protocol: str | None = None,
+    username: str = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.services.provider_health_service import provider_health
+    return await provider_health(db, hours, provider_name=provider_name, provider_id=provider_id,
+                                 credential_id=credential_id, model=model, protocol=protocol)
+
+
 @router.get("/summary", response_model=LogsSummaryResponse)
 async def get_logs_summary(
     start_date: Optional[LogDateFilter] = None,
@@ -18,6 +34,7 @@ async def get_logs_summary(
     provider_id: Optional[int] = None,
     model: Optional[str] = None,
     router_key_id: Optional[int] = None,
+    credential_id: Optional[int] = None,
     has_error: Optional[bool] = None,
     has_fallback: Optional[bool] = None,
     min_latency: Optional[float] = None,
@@ -36,6 +53,7 @@ async def get_logs_summary(
         provider_id=provider_id,
         model=model,
         router_key_id=router_key_id,
+        credential_id=credential_id,
         has_error=has_error,
         has_fallback=has_fallback,
         min_latency=min_latency,
@@ -56,6 +74,7 @@ async def list_logs(
     provider_id: Optional[int] = None,
     model: Optional[str] = None,
     router_key_id: Optional[int] = None,
+    credential_id: Optional[int] = None,
     has_error: Optional[bool] = None,
     has_fallback: Optional[bool] = None,
     min_latency: Optional[float] = None,
@@ -76,6 +95,7 @@ async def list_logs(
         provider_id=provider_id,
         model=model,
         router_key_id=router_key_id,
+        credential_id=credential_id,
         has_error=has_error,
         has_fallback=has_fallback,
         min_latency=min_latency,
@@ -95,6 +115,7 @@ async def list_logs(
         provider_id=provider_id,
         model=model,
         router_key_id=router_key_id,
+        credential_id=credential_id,
         has_error=has_error,
         has_fallback=has_fallback,
         min_latency=min_latency,

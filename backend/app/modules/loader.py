@@ -223,16 +223,12 @@ class ModuleLoader:
             existing_map = {m.provider_model_id: m for m in existing_models}
 
             if manifest.default_models:
-                manifest_ids = {def_model.id for def_model in manifest.default_models}
                 for def_model in manifest.default_models:
                     canonical_slug = f"{manifest.id}/{def_model.id}"
                     if def_model.id in existing_map:
                         m_obj = existing_map[def_model.id]
-                        m_obj.display_name = def_model.name
-                        m_obj.capabilities = def_model.capabilities
-                        m_obj.context_length = def_model.context_length
-                        m_obj.max_output_tokens = def_model.max_output_tokens
-                        m_obj.reasoning_effort = def_model.reasoning_effort
+                        if m_obj.capabilities.get("catalog_source") not in ("live", "cached"):
+                            m_obj.capabilities = {**m_obj.capabilities, **def_model.capabilities}
                     else:
                         m_obj = DiscoveredModel(
                             provider_id=provider.id,
@@ -251,11 +247,6 @@ class ModuleLoader:
                             model_type="openai",
                         )
                         db.add(m_obj)
-
-                # Remove obsolete models that are no longer part of the module manifest
-                for old_id, old_obj in existing_map.items():
-                    if old_id not in manifest_ids:
-                        await db.delete(old_obj)
 
                 await db.flush()
 

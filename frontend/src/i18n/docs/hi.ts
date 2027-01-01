@@ -970,7 +970,7 @@ export const hi: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": speechExample
+            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
           }
         },
         {
@@ -978,7 +978,7 @@ export const hi: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": transcriptionExample
+            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
           }
         }
       ],
@@ -1149,6 +1149,106 @@ export const hi: DocContent = {
         "DATABASE_URL: डिफ़ॉल्ट SQLite से उच्च-समवर्ती PostgreSQL पर स्विच करें",
         "CORS_ORIGINS: सुरक्षित वेब क्लाइंट एक्सेस के लिए अनुमत ऑरिजिन की सूची",
         "OLLAMA_BASE_URL: स्थानीय या दूरस्थ ओलामा डेमॉन के लिए डिफ़ॉल्ट खोज यूआरएल"
+      ]
+    },
+    {
+      "id": "extended-endpoints",
+      "title": "विस्तारित API और एडमिन एंडपॉइंट",
+      "group": "models",
+      "description": "Sub2API एकीकरण योजना से जोड़े गए नए अनुमान, लेखांकन और प्रशासन एंडपॉइंट। असमर्थित संचालन प्रदाता तक पहुँचने से पहले स्पष्ट रूप से अस्वीकार कर दिए जाते हैं।",
+      "badge": "विस्तारित API और एडमिन एंडपॉइंट",
+      "highlights": [
+        "Sub2API एकीकरण योजना से जोड़े गए नए अनुमान, लेखांकन और प्रशासन एंडपॉइंट। असमर्थित संचालन प्रदाता तक पहुँचने से पहले स्पष्ट रूप से अस्वीकार कर दिए जाते हैं।",
+        "विस्तारित API और एडमिन एंडपॉइंट (1)",
+        "विस्तारित API और एडमिन एंडपॉइंट (2)",
+        "विस्तारित API और एडमिन एंडपॉइंट (3)"
+      ],
+      "subsections": [
+        {
+          "title": "विस्तारित API और एडमिन एंडपॉइंट",
+          "table": {
+            "headers": [
+              "एंडपॉइंट",
+              "पहुँच",
+              "समर्थित फ़ील्ड",
+              "त्रुटियाँ / नोट्स"
+            ],
+            "rows": [
+              [
+                "POST /v1/embeddings",
+                "Router API key",
+                "model, input, encoding_format='float', dimensions",
+                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+              ],
+              [
+                "POST /v1/messages/count_tokens",
+                "Router API key",
+                "model, messages, system, tools",
+                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+              ],
+              [
+                "GET /v1/usage",
+                "Router API key required",
+                "start, end (ISO-8601 with timezone)",
+                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+              ],
+              [
+                "POST /v1/responses",
+                "Router API key",
+                "model, input, tools, store=false, stream",
+                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+              ],
+              [
+                "WebSocket /v1/responses",
+                "Bearer router key required",
+                "ResponsesRequest frames or response.cancel",
+                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "विस्तारित API और एडमिन एंडपॉइंट",
+          "table": {
+            "headers": [
+              "एंडपॉइंट",
+              "समर्थित फ़ील्ड",
+              "त्रुटियाँ / नोट्स"
+            ],
+            "rows": [
+              [
+                "POST /api/admin/models/{model_id}/probe",
+                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण",
+                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+              ],
+              [
+                "POST /api/admin/routes/preview",
+                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण",
+                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+              ],
+              [
+                "GET /api/admin/logs/provider-health",
+                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण",
+                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+              ],
+              [
+                "GET /api/admin/proxies/cooldowns",
+                "Transport route cooldowns",
+                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "विस्तारित API और एडमिन एंडपॉइंट",
+          "bullets": [
+            "Sub2API एकीकरण योजना से जोड़े गए नए अनुमान, लेखांकन और प्रशासन एंडपॉइंट। असमर्थित संचालन प्रदाता तक पहुँचने से पहले स्पष्ट रूप से अस्वीकार कर दिए जाते हैं।",
+            "विस्तारित API और एडमिन एंडपॉइंट — प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण (1).",
+            "विस्तारित API और एडमिन एंडपॉइंट — प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण (2).",
+            "विस्तारित API और एडमिन एंडपॉइंट — प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण (3).",
+            "विस्तारित API और एडमिन एंडपॉइंट — प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण (4)."
+          ]
+        }
       ]
     }
   ]

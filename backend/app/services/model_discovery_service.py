@@ -2,10 +2,10 @@ import asyncio
 import re
 from datetime import datetime, timezone
 from typing import List, Optional
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, update, delete as sa_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from app.models.entities import DiscoveredModel, Provider, ProviderCredential
+from app.models.entities import CredentialModelAccess, DiscoveredModel, Provider, ProviderCredential
 from app.schemas.entities import DiscoveredModelRead, DiscoveredModelUpdate, ModelRatingInfo, normalize_model_type
 from app.core.crypto import decrypt_secret
 from app.adapters.factory import get_adapter
@@ -103,6 +103,11 @@ class ModelDiscoveryService:
         )
 
         now = datetime.now(timezone.utc)
+        if not discovered_data:
+            # An empty licence/account response is ambiguous; never revoke access implicitly.
+            cred.catalog_checked_at = now
+            await db.commit()
+            return await cls.list_models(db, provider_id=provider.id)
         found_model_ids = {m.provider_model_id for m in discovered_data}
 
         # Query existing models for this provider (models belong to the provider)
@@ -142,7 +147,7 @@ class ModelDiscoveryService:
                 auto_type = "tts" if speech else "audio" if transcription else "jev" if ("jev" in low_id or "typesafe" in low_id) and ("router" not in low_id) else "openai"
                 new_model = DiscoveredModel(
                     provider_id=provider.id,
-                    credential_id=credential_id,
+                    credential_id=None,
                     provider_model_id=item.provider_model_id,
                     display_name=item.display_name,
                     canonical_slug=canonical_slug,
@@ -164,13 +169,132 @@ class ModelDiscoveryService:
                 if new_models_out is not None:
                     new_models_out.append(canonical_slug)
 
-        # For models not in upstream response anymore, mark available = False
-        for mid, m in existing_models.items():
-            if mid not in found_model_ids:
-                m.available = False
-
+        # Availability is shared and unioned across profiles; per-profile access lives below.
+        await db.flush()
+        provider_model_ids = [m for m in existing_models.values() if m.provider_model_id in found_model_ids]
+        current = {r.model_id: r for r in (await db.scalars(select(CredentialModelAccess).where(
+            CredentialModelAccess.credential_id == credential_id))).all()}
+        valid_ids = {m.id for m in provider_model_ids}
+        for model in provider_model_ids:
+            row = current.pop(model.id, None)
+            if row is None:
+                db.add(CredentialModelAccess(credential_id=credential_id, model_id=model.id,
+                                             allowed=True, source="discovery", checked_at=now))
+            else:
+                row.allowed = True
+                row.source = "discovery"
+                row.checked_at = now
+        for row in current.values():
+            # Probe-only rows (allowed=None, no discovery verdict) only carry probes — never deny via them.
+            if row.allowed is None and row.source == "probe":
+                continue
+            if row.allowed is not False:
+                row.allowed = False
+                row.source = "discovery"
+                row.checked_at = now
+        cred.catalog_checked_at = now
+        cred.catalog_complete_at = now
         await db.commit()
-        return await cls.list_models(db, provider_id=provider.id, credential_id=credential_id)
+        return await cls.list_models(db, provider_id=provider.id)
+
+    @classmethod
+    async def filter_model_profiles(cls, db: AsyncSession, model, credentials, request=None) -> list:
+        """Keep only profiles confirmed to serve this model; no rows at all keeps legacy behavior."""
+        credentials = list(credentials)
+        model_id = getattr(model, "id", None)
+        if (not credentials or model_id is None or not isinstance(db, AsyncSession)
+                or not isinstance(model, DiscoveredModel)):
+            return credentials
+        creds = [c for c in credentials if getattr(c, "id", None) is not None
+                 and (getattr(c, "provider_id", None) in (None, model.provider_id))]
+        if not creds:
+            return []
+        ids = [c.id for c in creds]
+        rows = (await db.scalars(select(CredentialModelAccess).where(
+            CredentialModelAccess.model_id == model_id,
+        ))).all()
+        denied = {r.credential_id for r in rows if r.allowed is False and r.credential_id in ids}
+        allowed_all = {r.credential_id for r in rows if r.allowed is True}
+        has_discovery = any(r.source == "discovery" for r in rows)
+        by_cred = {r.credential_id: r for r in rows}
+        caps = model.capabilities or {}
+
+        # Only check capabilities a real request actually uses (plain text is never blocked by tool tests).
+        wants_tools = bool(getattr(request, "tools", None)) or (
+            isinstance(getattr(request, "tool_choice", None), (str, dict)) and bool(getattr(request, "tool_choice", None)))
+        rf = getattr(request, "response_format", None)
+        wants_schema = isinstance(rf, dict) and rf.get("type") in ("json_schema", "json_object")
+        wants_vision = isinstance(getattr(request, "messages", None), list) and any(
+            isinstance(getattr(m, "content", None), list) and any(
+                isinstance(p, dict) and p.get("type") in ("image_url", "image", "input_image") for p in m.content)
+            for m in request.messages)
+
+        def permitted(c) -> bool:
+            if c.id in denied:
+                return False
+            # Explicit declared False on capabilities blocks matching modality before dispatch.
+            if wants_tools and caps.get("tools") is False:
+                return False
+            if wants_vision and caps.get("vision") is False:
+                return False
+            row = by_cred.get(c.id)
+            probes = (row.probes or {}) if row is not None else {}
+            # Probes are only applied to real requests that use them — and ONLY confirmed 'unsupported' verdicts.
+            if wants_tools and (probes.get("tools") or {}).get("status") == "unsupported":
+                return False
+            # Strict native-tool requirement: never route to emulation.
+            if wants_tools and (getattr(request, "native_tools_only", False) or (getattr(request, "tool_choice", None) == "native")):
+                impl = (probes.get("tools") or {}).get("implementation") or ("native" if caps.get("native_tools", True) else "emulation")
+                if impl != "native":
+                    return False
+            if wants_schema and (probes.get("json_schema") or {}).get("status") == "unsupported":
+                return False
+            if wants_vision and (probes.get("vision") or {}).get("status") == "unsupported":
+                return False
+            if c.id in allowed_all:
+                return True
+            # Profile explicitly synced its catalog and this model was absent from its snapshot.
+            if has_discovery and getattr(c, "catalog_complete_at", None) is not None and getattr(c, "enabled", True):
+                return False
+            # Never confirmed profile must not ride on a model confirmed for specific profiles.
+            if allowed_all:
+                return False
+            return True
+
+        return [c for c in creds if permitted(c)]
+
+    @classmethod
+    async def restrict_model_profile(cls, credential_id: int, model_id, db: Optional[AsyncSession] = None) -> None:
+        """Remove one profile-model pair after a confirmed upstream restricted-model refusal."""
+        from app.core.database import AsyncSessionLocal
+        async def apply(session: AsyncSession):
+            cred = await session.get(ProviderCredential, credential_id)
+            if cred is None:
+                return
+            if isinstance(model_id, int):
+                mid = model_id
+            else:
+                mid = await session.scalar(select(DiscoveredModel.id).where(
+                    DiscoveredModel.provider_id == cred.provider_id,
+                    DiscoveredModel.provider_model_id == model_id,
+                ).limit(1))
+            if mid is None:
+                return
+            row = await session.get(CredentialModelAccess, (credential_id, mid))
+            if row is None:
+                session.add(CredentialModelAccess(credential_id=credential_id, model_id=mid,
+                                                  allowed=False, source="error",
+                                                  checked_at=datetime.now(timezone.utc)))
+            else:
+                row.allowed = False
+                row.source = "error"
+                row.checked_at = datetime.now(timezone.utc)
+            await session.commit()
+        if db is not None:
+            await apply(db)
+        else:
+            async with AsyncSessionLocal() as session:
+                await apply(session)
 
     @classmethod
     async def fetch_all_models(cls, db: AsyncSession) -> dict:
@@ -506,3 +630,11 @@ class ModelDiscoveryService:
         await db.delete(m)
         await db.commit()
         return True
+
+
+async def filter_model_profiles(db, model, credentials, request=None):
+    return await ModelDiscoveryService.filter_model_profiles(db, model, credentials, request)
+
+
+async def restrict_model_profile(credential_id, model_id):
+    return await ModelDiscoveryService.restrict_model_profile(credential_id, model_id)

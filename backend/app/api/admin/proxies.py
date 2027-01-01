@@ -51,6 +51,14 @@ async def test_all_proxies(
         results[p.id] = res.model_dump()
     return {"results": results, "total": len(proxies)}
 
+@router.get("/cooldowns")
+async def proxy_cooldowns(
+    username: str = Depends(get_current_admin),
+):
+    from app.core.circuit_breaker import circuit_breaker
+    return circuit_breaker.proxy_routes_status()
+
+
 @router.get("", response_model=List[ProxyRead])
 async def list_proxies(
     resolve_country: bool = True,

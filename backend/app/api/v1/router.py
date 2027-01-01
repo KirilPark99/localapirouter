@@ -5,7 +5,8 @@ import logging
 
 logger = logging.getLogger(__name__)
 from typing import AsyncGenerator, Optional
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -89,6 +90,22 @@ def _metadata_allowed(router_key, model_id):
         if exc.status_code != 403:
             raise
         return False
+
+
+@router.get("/usage")
+async def get_usage(
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    router_key: Optional[RouterApiKey] = Depends(get_inference_key_dep),
+    db: AsyncSession = Depends(get_db),
+):
+    if router_key is None:
+        raise HTTPException(status_code=401, detail="Router API key is required")
+    from app.services.usage_service import usage_summary
+    try:
+        return await usage_summary(db, router_key.id, start, end)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/models", response_model=ModelListResponse)
@@ -458,6 +475,83 @@ async def audio_transcriptions(request: Request, response: Response, db: AsyncSe
         headers = {'X-Request-Id': req_id}
         headers.update(exc.retry_headers)
         return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(req_id), headers=headers)
+
+
+class EmbeddingRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    model: str
+    input: str | list[str]
+    encoding_format: str | None = None
+    dimensions: int | None = None
+    user: str | None = None
+
+
+@router.post("/embeddings")
+async def create_embeddings(
+    payload: EmbeddingRequest,
+    router_key: Optional[RouterApiKey] = Depends(get_inference_key_dep),
+    db: AsyncSession = Depends(get_db),
+):
+    import math
+    from app.adapters.factory import get_adapter
+    from app.core.crypto import decrypt_secret
+    from app.core.errors import ErrorCategory, RouterException
+    from app.models.entities import ProviderCredential
+    from app.services.credential_service import CredentialService
+    from app.services.proxy_service import ProxyService
+    from sqlalchemy import select
+    inputs = [payload.input] if isinstance(payload.input, str) else list(payload.input)
+    if not inputs or len(inputs) > 2048 or any(not isinstance(x, str) or not x.strip() or len(x) > 100000 for x in inputs) or sum(len(x) for x in inputs) > 2_000_000:
+        raise HTTPException(status_code=400, detail="Invalid embedding input")
+    if payload.encoding_format not in (None, "float"):
+        raise HTTPException(status_code=400, detail="Only float encoding_format is supported")
+    if payload.dimensions is not None and not 1 <= payload.dimensions <= 8192:
+        raise HTTPException(status_code=400, detail="Invalid dimensions")
+    if router_key is not None:
+        RoutingEngine._check_permissions(router_key, payload.model)
+    try:
+        pairs = await RoutingEngine._get_candidate_credentials_for_model(db, payload.model)
+    except RouterException as exc:
+        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict())
+    if not pairs:
+        return JSONResponse(status_code=503, content=RouterException(
+            "No available credentials for this model", ErrorCategory.MODEL_NOT_FOUND, status_code=503).to_openai_dict())
+    cred, model_obj = pairs[0]
+    if not ((model_obj.capabilities or {}).get("embeddings") is True
+            or "/embeddings" in (model_obj.supported_endpoints or [])):
+        raise HTTPException(status_code=400, detail="Model does not support embeddings")
+    provider = cred.provider
+    adapter = get_adapter(provider.adapter_type)
+    if not hasattr(adapter, "embeddings"):
+        raise HTTPException(status_code=400, detail="Provider adapter does not support embeddings")
+    try:
+        raw = await adapter.embeddings(
+            base_url=provider.base_url, api_key=decrypt_secret(cred.encrypted_api_key),
+            model_id=model_obj.provider_model_id, payload=payload.model_dump(exclude_none=True),
+            extra_headers=provider.extra_headers,
+            configuration=CredentialService.module_runtime_configuration(provider, cred, router_key),
+            proxy_url=ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None,
+            timeout=settings.DEFAULT_TIMEOUT_SECONDS)
+    except NotImplementedError:
+        raise HTTPException(status_code=400, detail="Provider adapter does not support embeddings")
+    data = raw.get("data") if isinstance(raw, dict) else None
+    if not isinstance(data, list) or len(data) != len(inputs):
+        raise HTTPException(status_code=502, detail="Upstream embeddings count mismatch")
+    vectors, dims, indexes = [], set(), set()
+    for item in data:
+        if not isinstance(item, dict) or type(item.get("index")) is not int or item["index"] in indexes:
+            raise HTTPException(status_code=502, detail="Invalid embeddings index")
+        vector = item.get("embedding")
+        if (not isinstance(vector, list) or not vector
+                or any(not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) for x in vector)):
+            raise HTTPException(status_code=502, detail="Invalid embeddings vector")
+        indexes.add(item["index"]); dims.add(len(vector)); vectors.append(item)
+    if indexes != set(range(len(inputs))) or len(dims) != 1:
+        raise HTTPException(status_code=502, detail="Invalid embeddings batch")
+    vectors.sort(key=lambda item: item["index"])
+    usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else {}
+    return {"object": "list", "data": vectors, "model": payload.model,
+            "usage": {"prompt_tokens": usage.get("prompt_tokens", 0), "total_tokens": usage.get("total_tokens", 0)}}
 
 
 @router.post("/chat/completions")
@@ -1285,6 +1379,206 @@ async def _responses_event_stream(source: AsyncGenerator[str, None], model: str,
     yield event("response.incomplete" if finish == "length" else "response.completed", response=completed)
 
 
+
+@router.websocket("/responses")
+async def responses_websocket(websocket: WebSocket):
+    """Responses WebSocket: Bearer auth, per-turn key re-auth, one active turn, real mid-turn cancel."""
+    import asyncio as _asyncio
+    from contextlib import aclosing as _aclosing
+    from fastapi import WebSocketDisconnect
+    from app.services.auth_service import AuthService
+    from app.services.api_key_service import ApiKeyService
+
+    async def deny_auth():
+        # RFC 6455 close codes are only sent after the handshake completes; closing pre-accept yields HTTP 403.
+        await websocket.accept()
+        await websocket.close(code=4401, reason="Unauthorized")
+
+    headers = {k.decode().lower(): v.decode() for k, v in websocket.scope.get("headers", [])}
+    raw = headers.get("authorization", "")
+    if not raw.startswith("Bearer "):
+        await deny_auth()
+        return
+    token = raw[7:].strip()
+
+    async def load_key() -> Optional[RouterApiKey]:
+        async with AsyncSessionLocal() as db:
+            if AuthService.verify_access_token(token):
+                # Admin session token: not a router API key, require a real router key on WS.
+                return None
+            valid, key_obj, _ = await ApiKeyService.authenticate_key(db, token)
+            if not valid or key_obj is None:
+                return None
+            _ = (key_obj.id, key_obj.permissions, key_obj.allowed_models, key_obj.allowed_routes,
+                 key_obj.allowed_fusions, key_obj.allowed_judges, key_obj.rate_limit_rpm, key_obj.rate_limit_tpm)
+            db.expunge(key_obj)
+            return key_obj
+
+    key = await load_key()
+    if key is None:
+        await deny_auth()
+        return
+    await websocket.accept()
+
+    async def send_failed(message: str, code: str = "invalid_request_error"):
+        await websocket.send_text(json.dumps({"type": "response.failed", "response": {
+            "id": f"resp_{uuid.uuid4().hex[:12]}", "object": "response", "status": "failed",
+            "error": {"code": code, "message": message, "type": "invalid_request_error"}}}))
+
+    async def run_turn(data: dict, turn_key: RouterApiKey):
+        req_id = f"resp_{uuid.uuid4().hex[:16]}"
+        body = data.get("response") if isinstance(data.get("response"), dict) else data
+        body = {k: v for k, v in body.items() if k != "type"}
+        wants_stream = bool(body.get("stream", False))
+        body["stream"] = wants_stream
+        try:
+            payload = ResponsesRequest.model_validate(body)
+            payload.to_chat_request()
+        except Exception as exc:
+            msg = getattr(exc, "errors", None) and "Invalid Responses request" or str(exc)
+            await send_failed(msg if isinstance(msg, str) else "Invalid Responses request")
+            return
+
+        session_scope = {
+            "type": "http", "headers": [(b"authorization", raw.encode())],
+            "method": "POST", "path": "/v1/responses", "query_string": b"", "app": websocket.scope.get("app")}
+        ws_req = Request(session_scope)
+        async with AsyncSessionLocal() as turn_session:
+            result = await responses_api(payload, turn_key, turn_session, ws_req, Response())
+            if isinstance(result, StreamingResponse):
+                async with _aclosing(result.body_iterator) as stream:
+                    buffer = ""
+                    async for chunk in stream:
+                        buffer += chunk
+                        while "\n\n" in buffer:
+                            frame, buffer = buffer.split("\n\n", 1)
+                            data_lines = [ln[5:].lstrip() for ln in frame.splitlines() if ln.startswith("data:")]
+                            if not data_lines:
+                                continue
+                            joined = "\n".join(data_lines).strip()
+                            if joined and joined != "[DONE]":
+                                try:
+                                    obj = json.loads(joined)
+                                    if isinstance(obj, dict) and obj.get("object") == "response" and "type" not in obj:
+                                        obj = {**obj, "type": "response.completed" if obj.get("status") == "completed" else "response.incomplete"}
+                                    await websocket.send_text(json.dumps(obj))
+                                except ValueError:
+                                    await send_failed("Malformed stream frame", "upstream_error")
+            else:
+                body_bytes = result.body if isinstance(result, Response) else json.dumps(result).encode()
+                obj = json.loads(body_bytes)
+                if isinstance(result, Response) and getattr(result, "status_code", 200) >= 400:
+                    err = (obj.get("error") or {}) if isinstance(obj, dict) else {}
+                    await send_failed(err.get("message", "Request failed"), str(err.get("code") or "invalid_request_error"))
+                elif isinstance(obj, dict) and obj.get("object") == "response":
+                    await websocket.send_text(json.dumps(obj))
+                else:
+                    # Normalize any bare chat completion into a Responses envelope.
+                    await websocket.send_text(json.dumps(_responses_payload(ChatCompletionResponse.model_validate(obj), req_id)))
+
+    incoming: _asyncio.Queue = _asyncio.Queue(maxsize=32)
+    disconnect = object()
+
+    async def reader():
+        try:
+            while True:
+                msg = await websocket.receive_text()
+                if incoming.full():
+                    # Bounded buffer: drop only by cancelling explicit overflow signal? Refuse overflow safely.
+                    await websocket.close(code=4429)
+                    return
+                incoming.put_nowait(msg)
+        except (WebSocketDisconnect, RuntimeError):
+            incoming.put_nowait(disconnect)
+
+    reader_task = _asyncio.create_task(reader())
+    turn_task: Optional[_asyncio.Task] = None
+    try:
+        while True:
+            if turn_task is not None:
+                get_next = _asyncio.create_task(incoming.get())
+                done, pending = await _asyncio.wait({get_next, turn_task}, return_when=_asyncio.FIRST_COMPLETED)
+                # Keep reader task alive: do not cancel get_next (it consumes the shared queue).
+                if get_next not in done:
+                    get_next.cancel()
+                    try:
+                        await get_next
+                    except (_asyncio.CancelledError, Exception):
+                        pass
+                if turn_task in done:
+                    exc = turn_task.exception() if not turn_task.cancelled() else None
+                    turn_task = None
+                    if exc is not None and not isinstance(exc, WebSocketDisconnect):
+                        try:
+                            await send_failed("Turn interrupted", "upstream_error")
+                        except Exception:
+                            break
+                if get_next in done and not get_next.cancelled():
+                    try:
+                        msg = get_next.result()
+                    except Exception:
+                        break
+                    if msg is disconnect:
+                        if turn_task is not None and not turn_task.done():
+                            turn_task.cancel()
+                            try:
+                                await turn_task
+                            except BaseException:
+                                pass
+                        return
+                    try:
+                        frame = json.loads(msg)
+                    except ValueError:
+                        await send_failed("Frames must be JSON objects")
+                        continue
+                    if frame.get("type") == "response.cancel":
+                        if turn_task is not None and not turn_task.done():
+                            turn_task.cancel()
+                            try:
+                                await turn_task
+                            except (_asyncio.CancelledError, Exception):
+                                pass
+                            turn_task = None
+                            await websocket.send_text(json.dumps({"type": "response.cancelled", "status": "cancelled"}))
+                        continue
+                    # A non-cancel frame while a turn is active is rejected, never pipelined.
+                    await send_failed("A response turn is already active on this connection", "turn_in_progress")
+            else:
+                try:
+                    msg = await _asyncio.wait_for(incoming.get(), timeout=60)
+                except _asyncio.TimeoutError:
+                    await websocket.close(code=1000)
+                    break
+                if msg is disconnect:
+                    break
+                try:
+                    frame = json.loads(msg)
+                    if not isinstance(frame, dict):
+                        raise ValueError("object expected")
+                except ValueError:
+                    await send_failed("Frames must be JSON objects")
+                    continue
+                if frame.get("type") == "response.cancel":
+                    continue
+                turn_key = await load_key()
+                if turn_key is None:
+                    await websocket.close(code=4401)
+                    break
+                turn_task = _asyncio.create_task(run_turn(frame, turn_key))
+    finally:
+        reader_task.cancel()
+        if turn_task is not None and not turn_task.done():
+            turn_task.cancel()
+            try:
+                await turn_task
+            except BaseException:
+                pass
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+
+
 @router.post("/responses")
 async def responses_api(
     payload: ResponsesRequest,
@@ -1296,6 +1590,25 @@ async def responses_api(
     req_id = f"resp_{uuid.uuid4().hex[:16]}"
     request = request if request is not None else Request({"type": "http", "headers": []})
     response = response if response is not None else Response()
+    try:
+        payload.to_chat_request()
+        from app.services.native_responses_service import NativeResponsesService
+        native = await NativeResponsesService.try_execute(db, payload, request, router_key, req_id, dict(request.headers))
+        if native is not None:
+            if isinstance(native, dict) and native.get("object") == "response":
+                return native
+            if isinstance(native, tuple) and native[0] == "stream":
+                return StreamingResponse(
+                    native[1], media_type="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+            status_code, content = native
+            return JSONResponse(status_code=status_code, content=content)
+    except HTTPException as exc:
+        return JSONResponse(status_code=exc.status_code, content={"error": {"message": str(exc.detail), "type": "invalid_request_error", "request_id": req_id}})
+    except RouterException as exc:
+        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(request_id=req_id))
+    except (ValueError, KeyError) as exc:
+        return JSONResponse(status_code=400, content={"error": {"message": str(exc), "type": "invalid_request_error", "request_id": req_id}})
     try:
         chat_request = payload.to_chat_request()
     except (ValueError, KeyError) as exc:
@@ -1312,6 +1625,14 @@ async def responses_api(
         return _responses_payload(result, req_id)
     except ValueError as exc:
         return JSONResponse(status_code=502, content={"error": {"message": str(exc), "type": "upstream_error", "request_id": req_id}})
+
+async def _chain_first(first, rest):
+    yield first
+    from contextlib import aclosing
+    async with aclosing(rest):
+        async for item in rest:
+            yield item
+
 
 async def _anthropic_event_stream(source: AsyncGenerator[str, None], model: str, message_id: str):
     from contextlib import aclosing
@@ -1376,6 +1697,27 @@ async def _anthropic_event_stream(source: AsyncGenerator[str, None], model: str,
             yield event("message_stop")
         except (ValueError, TypeError, RouterException, HTTPException):
             yield event("error", error={"type": "api_error", "message": "Upstream stream failed or ended before completion"})
+
+
+@router.post("/messages/count_tokens")
+async def anthropic_count_tokens(
+    request: Request,
+    router_key: Optional[RouterApiKey] = Depends(get_inference_key_dep),
+):
+    """Local tokenizer estimate only; never dispatches a generation or bills a model."""
+    from app.compression.tokenizer import count_messages_tokens
+    try:
+        payload = await request.json()
+        if not isinstance(payload, dict):
+            raise ValueError("invalid body")
+        chat = _anthropic_chat_request(payload)
+    except (ValueError, TypeError, KeyError):
+        return JSONResponse(status_code=400, content={"type": "error", "error": {
+            "type": "invalid_request_error", "message": "Invalid Messages request"}})
+    tokens = count_messages_tokens(chat.messages)
+    if chat.tools:
+        tokens += count_messages_tokens([{"role": "user", "content": json.dumps(chat.tools, ensure_ascii=False)}])
+    return {"input_tokens": int(tokens), "estimated": True}
 
 
 @router.post("/messages")

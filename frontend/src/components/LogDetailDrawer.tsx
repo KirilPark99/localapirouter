@@ -399,6 +399,34 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                       <StatusBadge status={dispatch.status || "UNKNOWN"} size="sm" />
                       <span className="font-mono text-sky-300">{telemetryValue(dispatch.latency_ms)} ms</span>
                     </div>
+                    {dispatch.attempt_id && (
+                      <div className="space-y-2 bg-slate-950/50 rounded-lg p-2 border border-slate-800/60">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 text-[11px] font-mono">
+                          <span><span className="text-slate-500">{tr("Attempt")}:</span> {dispatch.attempt_id}</span>
+                          <span><span className="text-slate-500">{tr("Upstream HTTP")}:</span> {telemetryValue(dispatch.upstream_status)}</span>
+                          <span><span className="text-slate-500">{tr("Router decision")}:</span> {telemetryValue(dispatch.router_status)}</span>
+                          <span><span className="text-slate-500">{tr("Client status")}:</span> {telemetryValue(dispatch.client_http_status)}</span>
+                          <span><span className="text-slate-500">TTFT:</span> {telemetryValue(dispatch.ttft_ms)} ms</span>
+                          <span><span className="text-slate-500">{tr("First delta")}:</span> {telemetryValue(dispatch.first_delta_kind)}</span>
+                          <span><span className="text-slate-500">{tr("Stream outcome")}:</span> {telemetryValue(dispatch.stream_outcome)}</span>
+                          <span><span className="text-slate-500">{tr("Replay safe")}:</span> {dispatch.replay_safe == null ? "—" : String(dispatch.replay_safe)}</span>
+                          <span className="col-span-2"><span className="text-slate-500">{tr("Reason")}:</span> {telemetryValue(dispatch.reason)}{dispatch.scope ? ` (${dispatch.scope})` : ""}</span>
+                          <span className="col-span-2"><span className="text-slate-500">{tr("Retry after")}:</span> {dispatch.retry_after != null ? `${dispatch.retry_after} s` : "—"}</span>
+                        </div>
+                        {dispatch.timings && (
+                          <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono text-slate-400 border-t border-white/[0.05] pt-1.5">
+                            <span><span className="text-slate-500">{tr("Admission")}:</span> {telemetryValue(dispatch.timings.admission_ms)} ms</span>
+                            <span><span className="text-slate-500">{tr("Send")}:</span> {telemetryValue(dispatch.timings.send_started_ms)} ms</span>
+                            <span><span className="text-slate-500">{tr("First byte")}:</span> {telemetryValue(dispatch.timings.first_chunk_ms)} ms</span>
+                            <span><span className="text-slate-500">{tr("Content")}:</span> {telemetryValue(dispatch.timings.content_ms)} ms</span>
+                            <span><span className="text-slate-500">{tr("Terminal event")}:</span> {telemetryValue(dispatch.timings.terminal_ms)} ms</span>
+                            <span><span className="text-slate-500">{tr("Finished")}:</span> {telemetryValue(dispatch.timings.finished_ms)} ms</span>
+                            {dispatch.response_type && <span className="text-purple-300">type: {dispatch.response_type}</span>}
+                            {dispatch.timeout_stage && <span className="text-amber-300">timeout: {dispatch.timeout_stage}</span>}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
                       {usageLabels.map(([name, label]) => (
                         <div key={name}><span className="text-[10px] text-slate-400 block">{label}</span><span className="font-mono">{telemetryValue(dispatch.usage?.[name])}</span></div>

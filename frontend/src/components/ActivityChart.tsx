@@ -396,7 +396,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
               {statsSummary.avgValue === null ? "—" : formatNum(statsSummary.avgValue)} {metricConfig.unit}
             </div>
             <div className="text-[9px] text-slate-400">
-              {statsSummary.activePoints} active intervals
+              {statsSummary.activePoints} {tr("active intervals")}
             </div>
           </div>
           <div className="p-1.5 rounded-md bg-slate-900 text-slate-400 border border-slate-800">
@@ -732,7 +732,7 @@ export const ActivityChart: React.FC<ActivityChartProps> = ({
         </div>
 
         <span className="text-[10px] text-slate-500 font-mono">
-          Period: {period.toUpperCase()} • Step: {granularity === "hour" ? tr("1 hour") : tr("1 day")}
+          {tr("Period")}: {period.toUpperCase()} • {tr("Step")}: {granularity === "hour" ? tr("1 hour") : tr("1 day")}
         </span>
       </div>
     </div>

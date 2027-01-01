@@ -5,6 +5,8 @@ from app.core.database import get_db
 from app.api.deps import get_current_admin
 from app.services.routing_service import RoutingService
 from app.schemas.entities import RoutingProfileCreate, RoutingProfileUpdate, RoutingProfileRead
+from app.services.route_preview_service import RoutePreviewService
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/routes", tags=["Admin Routing Profiles"])
 
@@ -14,6 +16,31 @@ async def list_profiles(
     db: AsyncSession = Depends(get_db),
 ):
     return await RoutingService.list_profiles(db)
+
+class RoutePreviewRequest(BaseModel):
+    model: str
+    endpoint: str = "/chat/completions"
+    stream: bool = False
+    router_key_id: int | None = None
+    tools: bool = False
+    vision: bool = False
+    reasoning: bool = False
+
+
+@router.post("/preview")
+async def preview_route(
+    payload: RoutePreviewRequest,
+    username: str = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await RoutePreviewService.preview(db, payload.model, payload.endpoint,
+                                                 payload.stream, payload.router_key_id,
+                                                 tools=payload.tools, vision=payload.vision,
+                                                 reasoning=payload.reasoning)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
 
 @router.get("/{profile_id}", response_model=RoutingProfileRead)
 async def get_profile(

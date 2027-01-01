@@ -62,11 +62,20 @@ class HttpClientManager:
             pattern: self._transport(url, force_fresh) if url else None
             for pattern, url in get_environment_proxies().items()
         }
+        async def _on_request(request):
+            from app.services.log_service import LogService
+            LogService.observe_http_request()
+
+        async def _on_response(response):
+            from app.services.log_service import LogService
+            LogService.observe_http_response(response)
+
         return httpx.AsyncClient(
             transport=self._transport(proxy_url.strip() if proxy_url else None, force_fresh),
             mounts=mounts,
             timeout=httpx.Timeout(timeout, connect=15.0, write=15.0),
             follow_redirects=True,
+            event_hooks={"request": [_on_request], "response": [_on_response]},
         )
 
     async def close_client(self, proxy_url: str | None = None, timeout: float = 60.0) -> None:

@@ -103,6 +103,37 @@ def tool_options(request: ChatCompletionRequest) -> dict[str, Any]:
     return options
 
 
+async def responses_events(lines: AsyncIterator[str]) -> AsyncGenerator[dict[str, Any], None]:
+    """Parse upstream Responses SSE preserving order, IDs, completed/incomplete/failed and usage."""
+    finished = False
+    async with aclosing(lines):
+        async for line in lines:
+            if not line.startswith("data:"):
+                continue
+            raw = line[5:].strip()
+            if not raw or raw == "[DONE]":
+                continue
+            try:
+                event = json.loads(raw)
+            except json.JSONDecodeError:
+                invalid("Invalid upstream Responses SSE JSON")
+            if not isinstance(event, dict):
+                invalid("Invalid upstream Responses event")
+            kind = event.get("type")
+            if kind in ("response.completed", "response.incomplete"):
+                response = event.get("response")
+                if not isinstance(response, dict) or not isinstance(response.get("id"), str):
+                    invalid("Upstream Responses terminal event has no response ID")
+                finished = True
+            elif kind in ("error", "response.failed"):
+                finished = True
+            yield event
+            if finished and kind in ("response.completed", "response.incomplete", "response.failed", "error"):
+                break
+    if not finished:
+        raise normalize_upstream_error(status_code=502, response_body="Responses stream ended before terminal event")
+
+
 async def responses_to_chat(lines: AsyncIterator[str], model: str,
                             chunk_id: str, created: int) -> AsyncGenerator[str, None]:
     calls: dict[int, dict] = {}

@@ -4,6 +4,8 @@ identical context/history to the same candidate/credential, maximizing upstream
 KV-cache reuse (Anthropic Prompt Caching, OpenAI Automatic Prefix Caching, DeepSeek Context Caching).
 """
 import hashlib
+from time import monotonic
+from threading import Lock
 import json
 from typing import Any, Dict, List, Optional, Tuple, Union
 from app.schemas.chat import ChatMessage, ChatCompletionRequest
@@ -157,6 +159,52 @@ def resolve_prompt_cache_key(request: Any) -> Optional[str]:
         if key:
             return key
     return None
+
+
+class SessionAffinity:
+    """Soft profile affinity for explicit cache keys; no conversation state stored."""
+    def __init__(self):
+        self._bindings = {}
+        self._lock = Lock()
+        self.ttl_seconds = 1800
+        self.max_entries = 4096
+
+    def resolve(self, *, router_key_id: int | None, provider_id: int, model_id: str,
+                protocol: str, session_key: str, candidates):
+        now = monotonic()
+        with self._lock:
+            for key, (expiry, _) in list(self._bindings.items()):
+                if expiry <= now:
+                    self._bindings.pop(key, None)
+            if not session_key:
+                return candidates
+            key = (router_key_id, provider_id, model_id, protocol, hashlib.sha256(session_key.encode()).hexdigest())
+            credential_id = self._bindings.get(key, (None, None))[1]
+            allowed_ids = {getattr(cred, 'id', None) for cred in candidates}
+            if credential_id in allowed_ids and len(candidates) > 1:
+                from app.core.circuit_breaker import circuit_breaker
+                # Keep bound profile only while it is still available for this model.
+                if credential_id is not None and circuit_breaker.is_available(credential_id, str(model_id))[0]:
+                    bound = [c for c in candidates if getattr(c, 'id', None) == credential_id]
+                    rest = [c for c in candidates if getattr(c, 'id', None) != credential_id]
+                    return bound + rest
+            if credential_id is not None:
+                self._bindings.pop(key, None)
+            return candidates
+
+    def bind(self, *, router_key_id: int | None, provider_id: int, model_id: str,
+             protocol: str, session_key: str, credential_id: int | None):
+        if not session_key or credential_id is None:
+            return
+        with self._lock:
+            key = (router_key_id, provider_id, model_id, protocol, hashlib.sha256(session_key.encode()).hexdigest())
+            self._bindings[key] = (monotonic() + self.ttl_seconds, credential_id)
+            if len(self._bindings) > self.max_entries:
+                oldest = min(self._bindings, key=lambda k: self._bindings[k][0])
+                self._bindings.pop(oldest, None)
+
+
+session_affinity = SessionAffinity()
 
 
 def apply_prompt_cache_affinity(

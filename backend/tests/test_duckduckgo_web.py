@@ -127,12 +127,14 @@ def test_live_catalog_filters_paid_models_and_sets_honest_capabilities():
 
 
 @pytest.mark.asyncio
-async def test_resolve_model_self_heals_retired_ids_and_unknowns(monkeypatch):
+async def test_resolve_model_aliases_but_rejects_unknowns(monkeypatch):
     adapter = ddg.DuckDuckGoWebAdapter()
     ids = {"gpt-5.4-mini", "gpt-6-luna"}
     monkeypatch.setattr(adapter, "_fetch_live_catalog_sync", lambda ctx: ([], ids))
     assert await adapter._resolve_model("gpt-5.6-luna", ModuleExecutionContext()) == "gpt-6-luna"
-    assert await adapter._resolve_model("missing-model", ModuleExecutionContext()) == "gpt-5.4-mini"
+    with pytest.raises(RouterException) as caught:
+        await adapter._resolve_model("missing-model", ModuleExecutionContext())
+    assert caught.value.category == ErrorCategory.MODEL_NOT_FOUND
     assert ddg.normalize_model("duckduckgo-web/claude-haiku-4-5") == "claude-haiku-5-5"
     assert ddg.normalize_model(None) == "gpt-5.4-mini"
 
@@ -267,13 +269,16 @@ async def test_stream_without_done_keeps_content(monkeypatch):
         headers={"Content-Type": "text/event-stream"},
     )
     adapter = _install_adapter(monkeypatch, _Opener([response]))
-    result = await _consume(adapter, _request())
-    assert result.choices[0].finish_reason == "stop"
-    assert result.choices[0].message.content == "partial"
+    chunks = []
+    with pytest.raises(RouterException) as caught:
+        async for chunk in adapter.stream_chat(_request(), ModuleExecutionContext()):
+            chunks.append(chunk)
+    assert len(chunks) == 1 and 'partial' in chunks[0]
+    assert not caught.value.replay_safe and caught.value.reason == 'STREAM_TRUNCATED'
 
 
 @pytest.mark.asyncio
-async def test_tool_stream_without_done_keeps_tool_call(monkeypatch):
+async def test_tool_stream_without_done_blocks_execution(monkeypatch):
     monkeypatch.setattr(ddg.secrets, "token_hex", lambda n: "nonce-1")
     tool = '<tool>{"name":"lookup","arguments":{"q":"x"},"_nonce":"nonce-1"}</tool>'
     response = _Response(
@@ -285,11 +290,10 @@ async def test_tool_stream_without_done_keeps_tool_call(monkeypatch):
         "type": "function",
         "function": {"name": "lookup", "description": "Lookup", "parameters": {"type": "object"}},
     }])
-    result = await _consume(adapter, request)
-    message = result.choices[0].message
-    assert result.choices[0].finish_reason == "tool_calls"
-    calls = message.tool_calls or []
-    assert calls and calls[0].function.name == "lookup"
+    with pytest.raises(RouterException) as caught:
+        async for chunk in adapter.stream_chat(request, ModuleExecutionContext()):
+            pytest.fail('Unconfirmed tool call escaped')
+    assert not caught.value.replay_safe
 
 
 @pytest.mark.asyncio
@@ -297,7 +301,7 @@ async def test_tool_stream_without_done_keeps_tool_call(monkeypatch):
     ("response", "expected_status"),
     [
         (_Response([], headers={"Content-Type": "text/html; charset=utf-8"},
-                   body=b"<html>challenge</html>"), 429),
+                   body=b"<html>challenge</html>"), 502),
         (_Response([], headers={"Content-Type": "application/json"},
                    body=b'{"type":"ERR_BN_LIMIT"}'), 429),
         (_Response([], headers={"Content-Type": "application/json"},
@@ -309,13 +313,17 @@ async def test_non_sse_response_is_classified(monkeypatch, response, expected_st
     with pytest.raises(RouterException) as caught:
         await _consume(adapter, _request())
     assert caught.value.status_code == expected_status
+    assert caught.value.upstream_status == 200
+    if expected_status == 403:
+        assert caught.value.reason == 'MODEL_RESTRICTED'
+        assert caught.value.category != ErrorCategory.AUTH_ERROR
     if expected_status == 429:
         assert caught.value.category == ErrorCategory.RATE_LIMIT
         assert caught.value.retry_after == ddg.SOFT_BLOCK_RETRY_AFTER
 
 
 @pytest.mark.asyncio
-async def test_empty_sse_stream_is_soft_block(monkeypatch):
+async def test_empty_sse_stream_is_not_a_rate_limit(monkeypatch):
     response = _Response(
         [b"event: ping\n"],
         headers={"Content-Type": "text/event-stream"},
@@ -323,9 +331,33 @@ async def test_empty_sse_stream_is_soft_block(monkeypatch):
     adapter = _install_adapter(monkeypatch, _Opener([response]))
     with pytest.raises(RouterException) as caught:
         await _consume(adapter, _request())
-    assert caught.value.category == ErrorCategory.RATE_LIMIT
-    assert caught.value.status_code == 429
-    assert caught.value.retry_after == ddg.SOFT_BLOCK_RETRY_AFTER
+    assert caught.value.status_code == 502
+    assert caught.value.upstream_status == 200 and not caught.value.replay_safe
+    assert caught.value.retry_after is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('message', ['<tool>{', '<tool>{"name":"lookup","arguments":{}}</tool>', ''])
+async def test_unconfirmed_action_never_finishes(monkeypatch, message):
+    opener = _Opener([_Response([('data: ' + json.dumps({'message': message})).encode(), b'data: [DONE]'])])
+    request = _request(tools=[{'type': 'function', 'function': {'name': 'lookup'}}])
+    with pytest.raises(RouterException) as caught:
+        await _consume(_install_adapter(monkeypatch, opener), request)
+    assert opener.calls == 1 and not caught.value.replay_safe
+
+
+def test_retry_after_and_typed_rejection():
+    from datetime import datetime, timezone
+    from app.core.errors import parse_retry_after, normalize_upstream_error
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    assert parse_retry_after('Thu, 01 Jan 2026 00:02:00 GMT', now) == 120
+    assert parse_retry_after('Wed, 31 Dec 2025 23:59:59 GMT', now) == 0
+    assert parse_retry_after('0.5') == .5
+    for value in (None, 'nan', '1e999', '-3', '', '9' * 500):
+        assert parse_retry_after(value) is None
+    err = normalize_upstream_error(403, {'error': {'code':'model_not_allowed'}})
+    assert err.reason == 'MODEL_RESTRICTED' and err.scope == 'model'
+    assert normalize_upstream_error(exception=OSError()).upstream_status is None
 
 
 @pytest.mark.asyncio

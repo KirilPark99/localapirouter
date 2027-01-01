@@ -2003,6 +2003,15 @@ export const CredentialsPage: React.FC = () => {
                                             {c.last_error}
                                           </span>
                                         )}
+                                        <span className="text-[10px] text-slate-500">
+                                          {tr("Authorization")}: {c.authorization ? tr(c.authorization) : "—"} · {tr("Service")}: {c.service_availability ? tr(c.service_availability) : "—"} · {tr("Generation")}: {c.generation_availability ? tr(c.generation_availability) : "—"}<br />
+                                          {tr("Last generation")}: {c.last_generation_at ? new Date(c.last_generation_at).toLocaleString() : tr("unknown")}
+                                          {c.cooldown_until ? ` · ${tr("limited until")} ${new Date(c.cooldown_until).toLocaleString()}` : ""}
+                                          {c.reason ? ` · ${tr("Reason")}: ${c.reason}` : ""}
+                                          {c.scope ? ` · ${tr("Scope")}: ${c.scope}` : ""}
+                                          {c.cooldown_remaining_seconds ? ` · ${tr("Temporarily limited ({count}s)", { count: c.cooldown_remaining_seconds })}` : ""}
+                                          {c.model_cooldowns && Object.keys(c.model_cooldowns).length > 0 ? ` · ${tr("Model cooldowns ({count})", { count: Object.keys(c.model_cooldowns).length })}` : ""}
+                                        </span>
                                       </div>
                                     </td>
 

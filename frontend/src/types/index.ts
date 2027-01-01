@@ -116,6 +116,13 @@ export interface Credential {
   status: "HEALTHY" | "DEGRADED" | "RATE_LIMITED" | "COOLDOWN" | "INVALID" | "DISABLED" | "UNKNOWN";
   last_checked_at?: string;
   last_success_at?: string;
+  last_generation_at?: string | null;
+  authorization?: string | null;
+  service_availability?: string | null;
+  generation_availability?: string | null;
+  cooldown_remaining_seconds?: number;
+  reason?: string | null;
+  scope?: string | null;
   last_error?: string;
   consecutive_failures: number;
   cooldown_until?: string;
@@ -156,6 +163,8 @@ export interface SubscriptionLimit {
   unit?: string | null;
   reset_at?: string | null;
   window_seconds?: number | null;
+  source?: string | null;
+  observed_at?: string | null;
 }
 
 export interface SubscriptionLimits {
@@ -164,6 +173,7 @@ export interface SubscriptionLimits {
   limits: SubscriptionLimit[];
   message?: string | null;
   checked_at?: string | null;
+  source?: string | null;
   reset_credits_available?: number | null;
 }
 
@@ -272,7 +282,7 @@ export interface RoutingProfile {
   name: string;
   slug: string;
   description?: string;
-  strategy: "priority" | "cache-optimized" | "round_robin" | "least_latency";
+  strategy: "priority" | "cache-optimized" | "round_robin" | "least_latency" | "adaptive";
   retry_count: number;
   timeout_seconds: number;
   fallback_conditions: string[];

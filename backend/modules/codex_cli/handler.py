@@ -13,7 +13,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
 import httpx
 from app.modules.base import BaseModuleAdapter, ModuleExecutionContext, SubscriptionLimit, SubscriptionLimits, SubscriptionResetResult, collect_chat_completion
-from app.modules.responses import messages_to_input, tool_options, responses_to_chat
+from app.modules.responses import messages_to_input, tool_options, responses_to_chat, responses_events
 from app.routing.cache_affinity import PrefixAnalyzer
 from app.schemas.chat import (
     ChatCompletionRequest,
@@ -21,7 +21,8 @@ from app.schemas.chat import (
     ChatMessage,
 )
 from app.adapters.base import DiscoveredModelData
-from app.core.errors import normalize_upstream_error
+from app.core.circuit_breaker import circuit_breaker
+from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error, parse_retry_after
 
 logger = logging.getLogger("app.modules.codex_cli")
 
@@ -29,6 +30,8 @@ CODEX_TOKEN_URL = "https://auth.openai.com/oauth/token"
 CODEX_RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses"
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
 CODEX_RESET_CREDITS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
+CODEX_MODELS_URL = "https://chatgpt.com/backend-api/codex/models"
+DEFAULT_LIMIT_DELAY_SECONDS = 60
 CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 CODEX_CLIENT_VERSION = "0.160.0"
 CODEX_USER_AGENT = f"codex-cli/{CODEX_CLIENT_VERSION} (linux; x86_64)"
@@ -79,10 +82,18 @@ class CodexCliAdapter(BaseModuleAdapter):
         self._token_cache: Dict[str, Dict[str, Any]] = {}
         self._refresh_locks: Dict[str, asyncio.Lock] = {}
         self._reset_locks: Dict[str, asyncio.Lock] = {}
+        self._subscription_snapshots: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        self._snapshot_saved_at: Dict[str, float] = {}
+        self._model_caches: Dict[str, Dict[str, Any]] = {}
+        self._catalog_locks: Dict[str, asyncio.Lock] = {}
+        self._catalog_inflight: Dict[str, asyncio.Future] = {}
+        self._profile_epochs: Dict[str, int] = {}
 
     async def close_profile(self, credential_id):
         # Keep the lock: a concurrent refresh must not acquire a replacement lock.
-        self._token_cache.pop(str(credential_id), None)
+        key = str(credential_id)
+        self._profile_epochs[key] = self._profile_epochs.get(key, 0) + 1
+        self._token_cache.pop(key, None)
 
     def _find_local_auth_file(self) -> Optional[Path]:
         for p in LOCAL_AUTH_PATHS:
@@ -143,8 +154,52 @@ class CodexCliAdapter(BaseModuleAdapter):
 
         return {}
 
+    @staticmethod
+    def _refresh_rejection(resp) -> RouterException:
+        code = ""
+        try:
+            payload = resp.json()
+            if isinstance(payload, dict):
+                code = str(payload.get("error") or payload.get("error_description") or "")
+        except Exception:
+            pass
+        if resp.status_code in (400, 401, 403) and code in (
+                "invalid_grant", "invalid_token", "unauthorized_client", "invalid_request", "expired_token"):
+            return normalize_upstream_error(status_code=401, response_body="CLI token refresh rejected")
+        status = resp.status_code if resp.status_code == 429 else (502 if resp.status_code < 500 else resp.status_code)
+        return normalize_upstream_error(status_code=status, response_body="CLI token refresh temporarily failed")
+
+    async def _recover_refresh_race(self, ctx: ModuleExecutionContext, raw: Dict[str, Any], reader, epoch: int):
+        """Adopt a concurrent refresh winner; an explicit admin edit keeps raising."""
+        key = str(ctx.extra_config.get("credential_id")) if ctx.extra_config.get("credential_id") is not None else ""
+        if not reader or (key and self._profile_epochs.get(key, 0) != epoch):
+            return None
+        current = await reader()
+        if not isinstance(current, dict):
+            return None
+        access = _clean_str(current.get("access_token"))
+        original = _clean_str(raw.get("access_token"))
+        if not access or access == original:
+            return None
+        key = str(ctx.extra_config.get("credential_id") or
+                  hashlib.sha256((current.get("refresh_token") or access).encode()).hexdigest())
+        fields = {name: current[name] for name in ("access_token", "refresh_token", "id_token")
+                  if isinstance(current.get(name), str) and current.get(name)}
+        identity = _clean_str(current.get("account_id"))
+        self._token_cache[key] = {**fields, "account_id": identity, "source_token": original,
+                                  "expires_at": time.time() + 3600}
+        ctx.credentials.update(fields)
+        return access, identity
+
     async def _get_valid_access_token(self, ctx: ModuleExecutionContext) -> Tuple[str, str]:
         raw = self._resolve_raw_tokens(ctx)
+        reader = ctx.extra_config.get("read_credentials")
+        if reader:
+            current = await reader()
+            if isinstance(current, dict):
+                raw = {**raw, **{name: current[name] for name in
+                                 ("access_token", "refresh_token", "id_token", "account_id")
+                                 if current.get(name)}}
         refresh = _clean_str(raw.get("refresh_token"))
         access = _clean_str(raw.get("access_token"))
         identity = _clean_str(raw.get("account_id"))
@@ -156,6 +211,7 @@ class CodexCliAdapter(BaseModuleAdapter):
         key = str(ctx.extra_config.get("credential_id") or
                   hashlib.sha256((refresh or access).encode()).hexdigest())
         async with self._refresh_locks.setdefault(key, asyncio.Lock()):
+            epoch = self._profile_epochs.get(key, 0)
             cached = self._token_cache.get(key) or {}
             if cached and (refresh or access) not in (cached.get("source_token"), cached.get("refresh_token"), cached.get("access_token")):
                 self._token_cache.pop(key, None)
@@ -178,9 +234,11 @@ class CodexCliAdapter(BaseModuleAdapter):
                     headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=15.0,
                 )
                 if resp.status_code != 200:
-                    # Never return a known-stale access token after refresh rejection.
-                    raise normalize_upstream_error(status_code=401 if resp.status_code == 400 else resp.status_code,
-                                                   response_body="CLI token refresh rejected")
+                    error = self._refresh_rejection(resp)
+                    recovered = await self._recover_refresh_race(ctx, raw, reader, epoch)
+                    if recovered is not None:
+                        return recovered
+                    raise error
                 data = resp.json()
                 access = data.get("access_token")
                 if not isinstance(access, str) or not access:
@@ -191,18 +249,23 @@ class CodexCliAdapter(BaseModuleAdapter):
                 fields = {"access_token": access, "refresh_token": rotated}
                 if data.get("id_token"):
                     fields["id_token"] = data["id_token"]
-                self._token_cache[key] = {**fields, "account_id": identity,
-                                          "source_token": raw.get("refresh_token") or raw.get("access_token"),
-                                          "expires_at": time.time() + float(data.get("expires_in", 3600))}
-                cached = self._token_cache[key]
+                entry = {**fields, "account_id": identity,
+                         "source_token": raw.get("refresh_token") or raw.get("access_token"),
+                         "expires_at": time.time() + float(data.get("expires_in", 3600))}
+                if persist:
+                    try:
+                        await persist(fields)
+                    except Exception:
+                        self._token_cache.pop(key, None)
+                        recovered = await self._recover_refresh_race(ctx, raw, reader, epoch)
+                        if recovered is not None:
+                            return recovered
+                        raise
+                self._token_cache[key] = entry
                 if not ctx.extra_config.get("credential_id"):
                     alias = hashlib.sha256(rotated.encode()).hexdigest()
-                    self._token_cache[alias] = cached
+                    self._token_cache[alias] = entry
                     self._refresh_locks[alias] = self._refresh_locks[key]
-                if persist:
-                    cached["pending_persistence"] = fields
-                    await persist(fields)
-                    cached.pop("pending_persistence", None)
                 ctx.credentials.update(fields)
                 return access, identity
 
@@ -219,8 +282,161 @@ class CodexCliAdapter(BaseModuleAdapter):
             headers["ChatGPT-Account-Id"] = account_id
         return headers
 
-    async def get_subscription_limits(self, ctx: ModuleExecutionContext) -> SubscriptionLimits:
+    @staticmethod
+    def _parse_quota_headers(headers) -> Dict[str, Dict[str, float]]:
+        parsed: Dict[str, Dict[str, float]] = {}
+        for kind in ("primary", "secondary"):
+            entry: Dict[str, float] = {}
+            try:
+                used = float(headers.get(f"x-codex-{kind}-used-percent"))
+                if 0 <= used <= 100:
+                    entry["used_percent"] = used
+            except (TypeError, ValueError):
+                pass
+            try:
+                minutes = float(headers.get(f"x-codex-{kind}-window-minutes"))
+                if 0 < minutes <= 525600:
+                    entry["window_seconds"] = int(minutes * 60)
+            except (TypeError, ValueError):
+                pass
+            try:
+                reset = float(headers.get(f"x-codex-{kind}-reset-after-seconds"))
+                if 0 <= reset <= 3155760000:
+                    entry["reset_after"] = reset
+            except (TypeError, ValueError):
+                pass
+            if entry:
+                parsed[kind] = entry
+        return parsed
+
+    def _capture_quota_headers(self, ctx: ModuleExecutionContext, headers) -> Optional[float]:
+        """Merge passive quota headers; return the longest confirmed exhausted-window delay."""
+        credential_id = ctx.extra_config.get("credential_id")
+        parsed = self._parse_quota_headers(headers)
+        if not parsed or credential_id is None:
+            return None
+        key = str(credential_id)
+        snapshot = self._subscription_snapshots.setdefault(key, {})
+        now = time.time()
+        for kind, fields in parsed.items():
+            row = snapshot.setdefault(kind, {})
+            row.update(fields)
+            row["observed_at"] = now
+        exhausted = []
+        for kind in ("primary", "secondary"):
+            row = snapshot.get(kind) or {}
+            if row.get("used_percent", 0) >= 100:
+                delay = row.get("reset_after")
+                exhausted.append(delay if isinstance(delay, (int, float)) and delay > 0 else DEFAULT_LIMIT_DELAY_SECONDS)
+        if not exhausted:
+            return None
+        delay = max(exhausted)
+        try:
+            cred_number = int(credential_id)
+        except (TypeError, ValueError):
+            cred_number = None
+        if cred_number is not None:
+            try:
+                circuit_breaker.record_failure(cred_number, ErrorCategory.RATE_LIMIT, delay,
+                                               "Codex quota window exhausted", quota_scope="credential")
+            except Exception:
+                logger.warning("Could not record Codex passive quota state")
+        return delay
+
+    async def _maybe_persist_snapshot(self, credential_id) -> None:
+        if credential_id is None:
+            return
+        key = str(credential_id)
+        now = time.time()
+        if now - self._snapshot_saved_at.get(key, 0) < 30:
+            return
+        self._snapshot_saved_at[key] = now
+        await self._persist_quota_snapshot(credential_id, self._subscription_snapshots.get(key, {}))
+
+    @staticmethod
+    async def _persist_quota_snapshot(credential_id, snapshot: Dict[str, Any]) -> None:
+        try:
+            from sqlalchemy import select, update
+            from app.core.database import AsyncSessionLocal
+            from app.models.entities import ProviderCredential
+            clean = {k: {kk: vv for kk, vv in v.items() if isinstance(vv, (int, float, str, type(None)))}
+                     for k, v in (snapshot or {}).items() if isinstance(v, dict)}
+            async with AsyncSessionLocal() as db:
+                meta = await db.scalar(select(ProviderCredential.metadata_json).where(ProviderCredential.id == int(credential_id)))
+                meta = dict(meta) if isinstance(meta, dict) else {}
+                meta["codex_quota_snapshot"] = clean
+                await db.execute(update(ProviderCredential).where(ProviderCredential.id == int(credential_id)).values(
+                    metadata_json=meta, updated_at=ProviderCredential.updated_at))
+                await db.commit()
+        except Exception:
+            logger.debug("Could not persist Codex passive quota snapshot", exc_info=True)
+
+    async def get_subscription_limits(self, ctx: ModuleExecutionContext, refresh: bool = False) -> SubscriptionLimits:
+        refresh = refresh or bool(ctx.extra_config.get("refresh_limits"))
+        credential_id = ctx.extra_config.get("credential_id")
+        snapshot = self._subscription_snapshots.get(str(credential_id)) if credential_id is not None else None
+        if not snapshot and credential_id is not None:
+            saved = (ctx.extra_config.get("credential_metadata") or {}).get("codex_quota_snapshot")
+            if isinstance(saved, dict) and saved:
+                snapshot = self._subscription_snapshots.setdefault(str(credential_id), saved)
+        if snapshot and not refresh:
+            now = time.time()
+            snap_source = "usage_endpoint" if any((r or {}).get("source") == "usage_endpoint" for r in snapshot.values() if isinstance(r, dict)) else "passive_headers"
+            # Drop windows whose reset time already passed — a reset limit is no longer "100% used".
+            live_snapshot = {}
+            for k, r in snapshot.items():
+                r = dict(r) if isinstance(r, dict) else {}
+                ra = r.get("reset_after")
+                obs_at = r.get("observed_at", now)
+                if isinstance(ra, (int, float)) and ra >= 0:
+                    rem = obs_at + ra - now
+                    if rem < 0:
+                        continue
+                    r["reset_after"] = rem
+                    r["observed_at"] = now
+                live_snapshot[k] = r
+            snapshot = live_snapshot
+            limits: List[SubscriptionLimit] = []
+            newest_obs = 0
+            for kind in ("primary", "secondary"):
+                row = snapshot.get(kind) or {}
+                used = row.get("used_percent")
+                if used is None:
+                    continue
+                obs = row.get("observed_at", now)
+                newest_obs = max(newest_obs, obs)
+                item: Dict[str, Any] = {"name": f"Codex {kind}", "used_percent": used,
+                                        "remaining_percent": max(0.0, 100.0 - used),
+                                        "source": snap_source,
+                                        "observed_at": datetime.fromtimestamp(now, timezone.utc).isoformat()}
+                if row.get("window_seconds") is not None:
+                    item["window_seconds"] = row["window_seconds"]
+                if row.get("reset_after") is not None:
+                    item["reset_at"] = datetime.fromtimestamp(
+                        obs + row["reset_after"], timezone.utc).isoformat()
+                limits.append(SubscriptionLimit.model_validate(item))
+            if limits:
+                checked_iso = datetime.fromtimestamp(newest_obs or now, timezone.utc).isoformat()
+                plan_saved = next((r.get("plan") for r in snapshot.values() if isinstance(r, dict) and r.get("plan")), None)
+                rc_saved = next((r.get("reset_credits") for r in snapshot.values() if isinstance(r, dict) and isinstance(r.get("reset_credits"), int)), None)
+                return SubscriptionLimits(status="ok", limits=limits, checked_at=checked_iso, source=snap_source, plan=plan_saved, reset_credits_available=rc_saved)
         checked_at = datetime.now(timezone.utc).isoformat()
+        if ctx.extra_config.get("passive_only"):
+            # Also surface an active circuit-breaker quota cooldown when no header snapshot exists yet.
+            cb_status = circuit_breaker.get_status(int(credential_id)) if credential_id is not None else {}
+            remaining = cb_status.get("cooldown_remaining_seconds") or 0
+            if remaining and (cb_status.get("status") == "RATE_LIMITED"):
+                return SubscriptionLimits(
+                    status="ok", source="passive_headers", checked_at=checked_at,
+                    limits=[SubscriptionLimit.model_validate({
+                        "name": "Codex", "used_percent": 100.0, "remaining_percent": 0.0,
+                        "reset_at": cb_status["cooldown_until"].isoformat() if cb_status.get("cooldown_until") else None,
+                        "source": "passive_headers",
+                    })],
+                    message="Quota exhausted (from HTTP 429); press Refresh to read full usage windows",
+                )
+            return SubscriptionLimits(status="unavailable", limits=[], source="passive_headers", checked_at=checked_at,
+                                      message="Limits not loaded automatically — press Refresh to query Codex usage")
         try:
             access_token, account_id = await self._get_valid_access_token(ctx)
             headers = self._build_headers(access_token, account_id)
@@ -288,9 +504,27 @@ class CodexCliAdapter(BaseModuleAdapter):
                 if not isinstance(balance, str):
                     raise ValueError("Invalid credit balance")
                 limits.append(SubscriptionLimit(name="Credits", remaining=float(balance), unit="credits"))
-            return SubscriptionLimits(status="ok" if limits or reset_count is not None else "unavailable", plan=plan, limits=limits,
-                                      reset_credits_available=reset_count, checked_at=checked_at,
-                                      message=None if limits else "Codex did not report numeric quotas")
+            out = SubscriptionLimits(status="ok" if limits or reset_count is not None else "unavailable", plan=plan, limits=limits,
+                                     reset_credits_available=reset_count, checked_at=checked_at, source="usage_endpoint",
+                                     message=None if limits else "Codex did not report numeric quotas")
+            # Persist explicit Refresh result so subsequent list loads show it with its real observed_at.
+            if credential_id is not None:
+                saved_snap: Dict[str, Any] = {}
+                for item in limits:
+                    if not item.name.startswith("Codex "):
+                        continue
+                    k = "primary" if item.name.endswith("primary") else "secondary"
+                    ra = None
+                    if item.reset_at:
+                        ra = max(0.0, datetime.fromisoformat(item.reset_at).timestamp() - time.time())
+                    saved_snap[k] = {"used_percent": item.used_percent, "window_seconds": item.window_seconds,
+                                     "reset_after": ra, "observed_at": time.time(), "source": "usage_endpoint",
+                                     "plan": plan, "reset_credits": reset_count}
+                if saved_snap:
+                    self._subscription_snapshots[str(credential_id)] = saved_snap
+                    self._snapshot_saved_at[str(credential_id)] = time.time()
+                    await self._persist_quota_snapshot(credential_id, saved_snap)
+            return out
         except Exception:
             return SubscriptionLimits(status="unavailable", checked_at=checked_at,
                                       message="Codex usage response was malformed")
@@ -313,64 +547,233 @@ class CodexCliAdapter(BaseModuleAdapter):
                 raise normalize_upstream_error(status_code=resp.status_code, response_body="Codex reset request rejected")
             return SubscriptionResetResult.model_validate(resp.json(), strict=True)
 
+    async def _record_quota_429_snapshot(self, ctx: ModuleExecutionContext, error: RouterException) -> None:
+        credential_id = ctx.extra_config.get("credential_id")
+        delay = error.retry_after
+        if credential_id is None or not delay:
+            return
+        raw = getattr(error, "raw_error", None)
+        data: Dict[str, Any] = {}
+        try:
+            parsed = json.loads(raw) if isinstance(raw, str) else raw
+            inner = parsed.get("error", parsed) if isinstance(parsed, dict) else {}
+            if isinstance(inner, dict):
+                data = inner
+        except (ValueError, TypeError):
+            pass
+        window_min = data.get("limit_window_minutes")
+        window_seconds = int(window_min * 60) if isinstance(window_min, (int, float)) and window_min > 0 else None
+        kind = "secondary" if (window_seconds and window_seconds > 21600) else "primary"
+        snapshot = self._subscription_snapshots.setdefault(str(credential_id), {})
+        snapshot[kind] = {
+            "used_percent": 100.0,
+            "reset_after": float(delay),
+            **({"window_seconds": window_seconds} if window_seconds else {}),
+            "observed_at": time.time(),
+        }
+        await self._persist_quota_snapshot(credential_id, snapshot)
+
     async def validate_credentials(
         self,
         ctx: ModuleExecutionContext,
     ) -> Tuple[bool, str, int]:
+        """Check authorization via the model catalog endpoint (no quota-burning generation request)."""
+        raw = self._resolve_raw_tokens(ctx)
+        if not (raw.get("access_token") or raw.get("refresh_token")):
+            return False, "Missing CLI credentials (access_token or refresh_token required)", 0
+        access_token, account_id = await self._get_valid_access_token(ctx)
+        if not access_token:
+            return False, "Failed to resolve valid OpenAI Codex access token", 0
+        headers = self._build_headers(access_token, account_id)
+        headers["Accept"] = "application/json"
         try:
-            access_token, account_id = await self._get_valid_access_token(ctx)
-            if not access_token:
-                return False, "Failed to resolve valid OpenAI Codex access token", 0
-
-            # Test by issuing a minimal dry request or ping to responses endpoint
-            headers = self._build_headers(access_token, account_id)
-            body = {
-                "model": "gpt-6.1-sol",
-                "input": [{"role": "user", "content": [{"type": "input_text", "text": "ping"}]}],
-                "stream": True,
-                "store": False,
-            }
-
             async with self.create_http_client(ctx) as client:
-                async with client.stream(
-                    "POST",
-                    CODEX_RESPONSES_URL,
-                    headers=headers,
-                    json=body,
-                    timeout=15.0,
-                ) as resp:
-                    if resp.status_code in (401, 403):
-                        err_text = await resp.aread()
-                        return False, f"Codex auth rejected (HTTP {resp.status_code}): {err_text.decode('utf-8', errors='ignore')[:200]}", 0
-                    if resp.status_code == 200:
-                        models = await self.list_models(ctx)
-                        return (
-                            True,
-                            f"OpenAI Codex CLI authorized (Account ID: {account_id or 'default'})",
-                            len(models),
-                        )
-                    err_text = await resp.aread()
-                    return False, f"Codex Responses API returned HTTP {resp.status_code}: {err_text.decode('utf-8', errors='ignore')[:200]}", 0
-
+                resp = await client.get(CODEX_MODELS_URL, headers=headers,
+                                        params={"client_version": CODEX_CLIENT_VERSION}, timeout=15.0)
         except Exception as e:
-            return False, f"Codex validation error: {str(e)}", 0
+            error = normalize_upstream_error(exception=e)
+            raise error
+        self._capture_quota_headers(ctx, resp.headers)
+        await self._maybe_persist_snapshot(ctx.extra_config.get("credential_id"))
+        if resp.status_code == 200:
+            try:
+                models = self._parse_codex_models(resp.json(), "live")
+            except ValueError:
+                models = []
+            return (
+                True,
+                f"OpenAI Codex CLI authorized (Account ID: {account_id or 'default'})",
+                len(models) or len(self._manifest_models()),
+            )
+        body = resp.text
+        header_delay = parse_retry_after(resp.headers.get("Retry-After"))
+        error = normalize_upstream_error(resp.status_code, body, retry_after=header_delay)
+        if error.category == ErrorCategory.RATE_LIMIT:
+            error.quota_scope = "credential"
+            await self._record_quota_429_snapshot(ctx, error)
+        raise error
 
-    async def list_models(
-        self,
-        ctx: ModuleExecutionContext,
-    ) -> List[DiscoveredModelData]:
-        # One catalog for manifest seeding and handler discovery.
+    @staticmethod
+    def _manifest_models(source: str = "manifest") -> List[DiscoveredModelData]:
         catalog = json.loads(Path(__file__).with_name("manifest.json").read_text(encoding="utf-8"))["default_models"]
         return [
             DiscoveredModelData(
                 provider_model_id=model["id"],
                 display_name=model["name"],
-                capabilities=model["capabilities"],
+                capabilities={**(model.get("capabilities") or {}), "catalog_source": source},
                 context_length=model.get("context_length"),
                 max_output_tokens=model.get("max_output_tokens"),
             )
             for model in catalog
         ]
+
+    @staticmethod
+    def _parse_codex_models(payload: Any, source: str) -> List[DiscoveredModelData]:
+        items = payload.get("models") if isinstance(payload, dict) else None
+        if not isinstance(items, list):
+            return []
+        models = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            slug = item.get("slug")
+            if not isinstance(slug, str) or not slug.strip():
+                continue
+            if item.get("supported_in_api") is False:
+                continue
+            capabilities: Dict[str, Any] = {"chat": True, "streaming": True, "catalog_source": source}
+            modalities = item.get("input_modalities")
+            if isinstance(modalities, list):
+                capabilities["vision"] = "image" in modalities
+            if isinstance(item.get("supports_tools"), bool):
+                capabilities["tools"] = item["supports_tools"]
+            efforts = item.get("supported_reasoning_levels")
+            if isinstance(efforts, list):
+                names = [entry.get("effort") for entry in efforts
+                         if isinstance(entry, dict) and isinstance(entry.get("effort"), str)]
+                if names:
+                    capabilities["reasoning_efforts"] = names
+                    capabilities["reasoning"] = True
+            tiers = item.get("service_tiers")
+            if isinstance(tiers, list) and all(isinstance(tier, str) for tier in tiers):
+                capabilities["service_tiers"] = tiers
+            if isinstance(item.get("visibility"), str):
+                capabilities["visibility"] = item["visibility"]
+            context = item.get("context_window")
+            output = item.get("max_output_tokens")
+            models.append(DiscoveredModelData(
+                provider_model_id=slug,
+                display_name=item.get("display_name") if isinstance(item.get("display_name"), str) else slug,
+                capabilities=capabilities,
+                context_length=context if isinstance(context, int) and context > 0 else None,
+                max_output_tokens=output if isinstance(output, int) and output > 0 else None,
+            ))
+        return models
+
+    @staticmethod
+    def _cached_models(entry: Dict[str, Any], source: str) -> List[DiscoveredModelData]:
+        return [
+            DiscoveredModelData(
+                provider_model_id=item["provider_model_id"],
+                display_name=item.get("display_name") or item["provider_model_id"],
+                capabilities={**(item.get("capabilities") or {}), "catalog_source": source},
+                context_length=item.get("context_length"),
+                max_output_tokens=item.get("max_output_tokens"),
+            )
+            for item in entry.get("models") or []
+        ]
+
+    async def _fetch_codex_models(self, ctx: ModuleExecutionContext, key: str) -> List[DiscoveredModelData]:
+        async with self._catalog_locks.setdefault(key, asyncio.Lock()):
+            entry = self._model_caches.get(key)
+            access_token, account_id = await self._get_valid_access_token(ctx)
+            headers = self._build_headers(access_token, account_id)
+            headers["Accept"] = "application/json"
+            if entry and entry.get("etag"):
+                headers["If-None-Match"] = entry["etag"]
+            try:
+                async with self.create_http_client(ctx) as client:
+                    resp = await client.get(CODEX_MODELS_URL, headers=headers,
+                                            params={"client_version": CODEX_CLIENT_VERSION})
+                if resp.status_code == 304 and entry:
+                    return self._cached_models(entry, entry.get("source", "live"))
+                if resp.status_code == 200:
+                    payload = resp.json()
+                    models = self._parse_codex_models(payload, "live")
+                    if models:
+                        etag = resp.headers.get("etag")
+                        self._model_caches[key] = {
+                            "models": [model.model_dump() for model in models],
+                            "etag": etag,
+                            "source": "live",
+                        }
+                        return models
+            except RouterException:
+                raise
+            except Exception:
+                logger.warning("Codex model catalog fetch failed")
+            if entry:
+                return self._cached_models(entry, "cached")
+            return self._manifest_models("manifest")
+
+    async def list_models(
+        self,
+        ctx: ModuleExecutionContext,
+    ) -> List[DiscoveredModelData]:
+        credential_id = ctx.extra_config.get("credential_id")
+        raw = self._resolve_raw_tokens(ctx)
+        if credential_id is None or not (raw.get("access_token") or raw.get("refresh_token")):
+            return self._manifest_models("manifest")
+        key = str(credential_id)
+        inflight = self._catalog_inflight.get(key)
+        if inflight is not None:
+            return list(await asyncio.shield(inflight))
+        future = asyncio.get_running_loop().create_future()
+        self._catalog_inflight[key] = future
+        try:
+            models = await self._fetch_codex_models(ctx, key)
+        except BaseException as exc:
+            if not future.done():
+                future.set_exception(exc)
+                future.exception()  # Mark retrieved; waiters still receive it.
+            raise
+        else:
+            if not future.done():
+                future.set_result(models)
+            return models
+        finally:
+            self._catalog_inflight.pop(key, None)
+
+    async def responses_native(self, payload: Dict[str, Any], ctx: ModuleExecutionContext):
+        """Forward a Responses request directly to Codex without converting through Chat."""
+        model = str(payload.get("model") or ctx.model_id or "gpt-6.1-sol").removeprefix("codex_cli/")
+        access_token, account_id = await self._get_valid_access_token(ctx)
+        headers = self._build_headers(access_token, account_id)
+        cache_key = _clean_str(payload.get("prompt_cache_key"))
+        if cache_key:
+            session_id = hashlib.sha256(f"{ctx.extra_config.get('credential_id')}:{account_id}:{cache_key}".encode()).hexdigest()
+            headers["session-id"] = session_id
+            payload = {**payload, "prompt_cache_key": session_id}
+        payload = {**payload, "model": model, "stream": True, "store": False}
+        async with self.create_http_client(ctx) as client:
+            async with client.stream("POST", CODEX_RESPONSES_URL, headers=headers, json=payload,
+                                     timeout=ctx.timeout or 120.0) as resp:
+                if resp.status_code != 200:
+                    err_body = await resp.aread()
+                    exhausted = self._capture_quota_headers(ctx, resp.headers)
+                    header_delay = parse_retry_after(resp.headers.get("Retry-After"))
+                    delays = [value for value in (header_delay, exhausted) if isinstance(value, (int, float)) and value >= 0]
+                    error = normalize_upstream_error(
+                        retry_after=max(delays) if delays else None,
+                        status_code=resp.status_code,
+                        response_body=err_body.decode("utf-8", errors="replace"))
+                    if error.category == ErrorCategory.RATE_LIMIT and error.quota_scope not in ("model", "project"):
+                        error.quota_scope = "credential"
+                    raise error
+                self._capture_quota_headers(ctx, resp.headers)
+                await self._maybe_persist_snapshot(ctx.extra_config.get("credential_id"))
+                async for event in responses_events(resp.aiter_lines()):
+                    yield event
 
     def _cache_session_id(
         self, request: ChatCompletionRequest, ctx: ModuleExecutionContext, model: str, account_id: str,
@@ -434,16 +837,20 @@ class CodexCliAdapter(BaseModuleAdapter):
             ) as resp:
                 if resp.status_code != 200:
                     err_body = await resp.aread()
-                    try:
-                        retry_after = float(resp.headers["Retry-After"])
-                    except (KeyError, ValueError):
-                        retry_after = None
-                    raise normalize_upstream_error(
-                        retry_after=retry_after,
+                    exhausted = self._capture_quota_headers(ctx, resp.headers)
+                    header_delay = parse_retry_after(resp.headers.get("Retry-After"))
+                    delays = [value for value in (header_delay, exhausted)
+                              if isinstance(value, (int, float)) and value >= 0]
+                    error = normalize_upstream_error(
+                        retry_after=max(delays) if delays else None,
                         status_code=resp.status_code,
                         response_body=err_body.decode("utf-8", errors="replace"),
                     )
+                    if error.category == ErrorCategory.RATE_LIMIT and error.quota_scope not in ("model", "project"):
+                        error.quota_scope = "credential"
+                    raise error
 
+                self._capture_quota_headers(ctx, resp.headers)
                 chunk_id = f"chatcmpl-codex-{uuid.uuid4().hex[:12]}"
                 created = int(time.time())
 

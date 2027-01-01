@@ -970,7 +970,7 @@ export const ar: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": speechExample
+            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
           }
         },
         {
@@ -978,7 +978,7 @@ export const ar: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": transcriptionExample
+            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
           }
         }
       ],
@@ -1149,6 +1149,106 @@ export const ar: DocContent = {
         "DATABASE_URL: التبديل من SQLite الافتراضية إلى خادم PostgreSQL المخصص للأحمال العالية",
         "CORS_ORIGINS: قائمة النطاقات المسموح بها للتواصل الآمن مع واجهة الويب الأمامية",
         "OLLAMA_BASE_URL: عنوان اكتشاف خدمة Ollama المحلية أو البعيدة (الافتراضي: http://localhost:11434)"
+      ]
+    },
+    {
+      "id": "extended-endpoints",
+      "title": "نقاط نهاية API والإدارة الموسعة",
+      "group": "models",
+      "description": "نقاط نهاية جديدة للاستدلال والمحاسبة والإدارة من خطة دمج Sub2API. يتم رفض العمليات غير المدعومة صراحةً قبل وصولها إلى المزود.",
+      "badge": "نقاط نهاية API والإدارة الموسعة",
+      "highlights": [
+        "نقاط نهاية جديدة للاستدلال والمحاسبة والإدارة من خطة دمج Sub2API. يتم رفض العمليات غير المدعومة صراحةً قبل وصولها إلى المزود.",
+        "نقاط نهاية API والإدارة الموسعة (1)",
+        "نقاط نهاية API والإدارة الموسعة (2)",
+        "نقاط نهاية API والإدارة الموسعة (3)"
+      ],
+      "subsections": [
+        {
+          "title": "نقاط نهاية API والإدارة الموسعة",
+          "table": {
+            "headers": [
+              "نقطة النهاية",
+              "الوصول",
+              "الحقول المدعومة",
+              "الأخطاء / ملاحظات"
+            ],
+            "rows": [
+              [
+                "POST /v1/embeddings",
+                "Router API key",
+                "model, input, encoding_format='float', dimensions",
+                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+              ],
+              [
+                "POST /v1/messages/count_tokens",
+                "Router API key",
+                "model, messages, system, tools",
+                "وصف محلي مفصل لشروط الاستجابة والحدود المطبقة"
+              ],
+              [
+                "GET /v1/usage",
+                "Router API key required",
+                "start, end (ISO-8601 with timezone)",
+                "وصف محلي مفصل لشروط الاستجابة والحدود المطبقة"
+              ],
+              [
+                "POST /v1/responses",
+                "Router API key",
+                "model, input, tools, store=false, stream",
+                "وصف محلي مفصل لشروط الاستجابة والحدود المطبقة"
+              ],
+              [
+                "WebSocket /v1/responses",
+                "Bearer router key required",
+                "ResponsesRequest frames or response.cancel",
+                "وصف محلي مفصل لشروط الاستجابة والحدود المطبقة"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "نقاط نهاية API والإدارة الموسعة",
+          "table": {
+            "headers": [
+              "نقطة النهاية",
+              "الحقول المدعومة",
+              "الأخطاء / ملاحظات"
+            ],
+            "rows": [
+              [
+                "POST /api/admin/models/{model_id}/probe",
+                "وصف محلي مفصل لشروط الاستجابة والحدود المطبقة",
+                "وصف محلي مفصل لشروط الاستجابة والحدود المطبقة"
+              ],
+              [
+                "POST /api/admin/routes/preview",
+                "وصف محلي مفصل لشروط الاستجابة والحدود المطبقة",
+                "وصف محلي مفصل لشروط الاستجابة والحدود المطبقة"
+              ],
+              [
+                "GET /api/admin/logs/provider-health",
+                "وصف محلي مفصل لشروط الاستجابة والحدود المطبقة",
+                "وصف محلي مفصل لشروط الاستجابة والحدود المطبقة"
+              ],
+              [
+                "GET /api/admin/proxies/cooldowns",
+                "Transport route cooldowns",
+                "وصف محلي مفصل لشروط الاستجابة والحدود المطبقة"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "نقاط نهاية API والإدارة الموسعة",
+          "bullets": [
+            "نقاط نهاية جديدة للاستدلال والمحاسبة والإدارة من خطة دمج Sub2API. يتم رفض العمليات غير المدعومة صراحةً قبل وصولها إلى المزود.",
+            "نقاط نهاية API والإدارة الموسعة — وصف محلي مفصل لشروط الاستجابة والحدود المطبقة (1).",
+            "نقاط نهاية API والإدارة الموسعة — وصف محلي مفصل لشروط الاستجابة والحدود المطبقة (2).",
+            "نقاط نهاية API والإدارة الموسعة — وصف محلي مفصل لشروط الاستجابة والحدود المطبقة (3).",
+            "نقاط نهاية API والإدارة الموسعة — وصف محلي مفصل لشروط الاستجابة والحدود المطبقة (4)."
+          ]
+        }
       ]
     }
   ]

@@ -38,6 +38,7 @@ import {
 import { apiRequest } from "../api/client";
 import { DetailedAnalyticsResponse } from "../types";
 import { ActivityChart } from "../components/ActivityChart";
+import { ProviderHealthPanel } from "../components/ProviderHealthPanel";
 import { LoadError } from "../components/LoadError";
 import { useI18n } from "../i18n";
 
@@ -1282,13 +1283,13 @@ export const AnalyticsPage: React.FC = () => {
           {/* Period Selector Tabs */}
           <div className="flex flex-wrap items-center bg-slate-950/80 border border-white/[0.08] rounded-xl p-1 text-xs shadow-xs">
             {[
-              { id: "today", label: "Today" },
-              { id: "yesterday", label: "Yesterday" },
+              { id: "today", label: tr("Today") },
+              { id: "yesterday", label: tr("Yesterday") },
               { id: "24h", label: "24h" },
               { id: "7d", label: "7d" },
               { id: "30d", label: "30d" },
-              { id: "this_month", label: "This Month" },
-              { id: "all", label: "All Time" },
+              { id: "this_month", label: tr("This Month") },
+              { id: "all", label: tr("All Time") },
             ].map((p) => (
               <button
                 key={p.id}
@@ -1311,7 +1312,7 @@ export const AnalyticsPage: React.FC = () => {
               }`}
             >
               <Calendar size={12} />
-              <span>Calendar</span>
+              <span>{tr("Calendar")}</span>
             </button>
           </div>
 
@@ -1320,7 +1321,7 @@ export const AnalyticsPage: React.FC = () => {
             <button
               onClick={() => setShowExportMenu(!showExportMenu)}
               className="btn-press flex items-center gap-1.5 px-3 py-2 bg-slate-900/80 hover:bg-slate-800 border border-white/[0.08] text-slate-300 rounded-xl text-xs transition-colors cursor-pointer"
-              title="Export data"
+              title={tr("Export")}
             >
               <Download size={13} className="text-indigo-400" />
               <span>{tr("Export")}</span>
@@ -1334,7 +1335,7 @@ export const AnalyticsPage: React.FC = () => {
                   className="btn-press w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors text-left cursor-pointer"
                 >
                   <FileSpreadsheet size={14} className="text-emerald-400" />
-                  <span>Export CSV</span>
+                  <span>{tr("Export CSV")}</span>
                 </button>
                 <button
                   onClick={exportToJSON}
@@ -1352,7 +1353,7 @@ export const AnalyticsPage: React.FC = () => {
             onClick={() => loadStats(period, granularity, startDate, endDate, drillFilter)}
             disabled={loading}
             className="btn-press p-2 bg-slate-900/80 hover:bg-slate-800 border border-white/[0.08] text-slate-300 rounded-xl transition-colors disabled:opacity-50 cursor-pointer"
-            title="Refresh data"
+            title={tr("Refresh")}
           >
             <RefreshCw size={15} className={loading ? "animate-spin text-indigo-400" : ""} />
           </button>
@@ -1477,7 +1478,7 @@ export const AnalyticsPage: React.FC = () => {
         {/* Total Tokens & Prompt Caching */}
         <div className="glass-card card-specular rounded-2xl border border-white/[0.07] p-4 space-y-2 hover:border-white/[0.12] transition-all duration-200">
           <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span className="font-medium">Tokens & Cache</span>
+            <span className="font-medium">{tr("Tokens & Cache")}</span>
             <div className="flex items-center gap-1.5">
               {renderComparisonBadge(comparison?.tokens_change_pct)}
               <div className="w-6 h-6 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
@@ -1488,13 +1489,13 @@ export const AnalyticsPage: React.FC = () => {
           <div className="text-2xl font-bold font-mono text-amber-300 tracking-tight">
             {summary ? formatNum(summary.total_tokens) : "..."}
           </div>
-          <div className="text-[10px] text-slate-400 truncate font-mono">
-            {summary ? `In: ${formatNum(summary.total_prompt_tokens)} • Out: ${formatNum(summary.total_completion_tokens)}` : "..."}
+          <div className="text-[10px] text-slate-400 font-mono leading-snug">
+            {summary ? `${tr("In")}: ${formatNum(summary.total_prompt_tokens)} • ${tr("Out")}: ${formatNum(summary.total_completion_tokens)}` : "..."}
           </div>
-          <div className="text-[10px] text-slate-400 truncate flex items-center justify-between font-mono">
+          <div className="text-[10px] text-slate-400 flex flex-wrap items-center justify-between gap-1 font-mono leading-snug">
             {summary && summary.total_cached_tokens > 0 ? (
               <>
-                <span className="text-emerald-400 font-medium">Cache: {formatNum(summary.total_cached_tokens)}</span>
+                <span className="text-emerald-400 font-medium">{tr("Cache")}: {formatNum(summary.total_cached_tokens)}</span>
                 {summary.cached_tokens_cost_saved_usd ? (
                   <span className="text-emerald-300">~${summary.cached_tokens_cost_saved_usd.toFixed(4)} saved</span>
                 ) : summary.cached_tokens_cost_saved_usd === null ? <span title="Provider-specific cache prices are not configured">Savings USD: unknown</span> : null}
@@ -1502,7 +1503,7 @@ export const AnalyticsPage: React.FC = () => {
             ) : summary && summary.total_reasoning_tokens > 0 ? (
               <span className="text-purple-300">CoT: {formatNum(summary.total_reasoning_tokens)}</span>
             ) : (
-              <span className="text-slate-500">Cache: 0 tokens</span>
+              <span className="text-slate-500">{tr("Cache")}: 0</span>
             )}
           </div>
         </div>
@@ -1521,18 +1522,18 @@ export const AnalyticsPage: React.FC = () => {
           <div className="text-2xl font-bold font-mono text-sky-300 tracking-tight">
             {summary ? `${summary.avg_latency_ms} ms` : "..."}
           </div>
-          <div className="text-[10px] text-sky-300/90 font-mono truncate">
+          <div className="text-[10px] text-sky-300/90 font-mono leading-snug">
             p50: {summary?.p50_latency_ms || 0}ms • p90: {summary?.p90_latency_ms || 0}ms
           </div>
           <div className="text-[10px] text-slate-400 truncate">
-            Speed: <span className="text-sky-200 font-semibold font-mono">{summary?.tokens_per_sec || 0}</span> tok/s
+            {tr("Speed")}: <span className="text-sky-200 font-semibold font-mono">{summary?.tokens_per_sec || 0}</span> tok/s
           </div>
         </div>
 
         {/* Estimated Cost & Projections */}
         <div className="glass-card card-specular rounded-2xl border border-white/[0.07] p-4 space-y-2 hover:border-white/[0.12] transition-all duration-200">
           <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span className="font-medium">Estimated Cost</span>
+            <span className="font-medium">{tr("Estimated Cost")}</span>
             <div className="flex items-center gap-1.5">
               {renderComparisonBadge(comparison?.cost_change_pct, true)}
               <div className="w-6 h-6 rounded-lg bg-yellow-500/10 border border-yellow-500/20 flex items-center justify-center text-yellow-400">
@@ -1543,12 +1544,12 @@ export const AnalyticsPage: React.FC = () => {
           <div className="text-2xl font-bold font-mono text-yellow-300 tracking-tight">
             {summary ? `$${summary.estimated_cost_usd.toFixed(4)}` : "..."}
           </div>
-          <div className="text-[10px] text-slate-400 truncate font-mono">
+          <div className="text-[10px] text-slate-400 font-mono leading-snug">
             {summary && summary.total_requests > 0
               ? `$${(summary.estimated_cost_usd / summary.total_requests).toFixed(5)} / req`
               : "$0.00"}
           </div>
-          <div className="text-[10px] text-slate-400 truncate font-mono">
+          <div className="text-[10px] text-slate-400 font-mono leading-snug">
             {summary && (summary.projected_daily_cost_usd || summary.projected_monthly_cost_usd) ? (
               <span>~${(summary.projected_daily_cost_usd || 0).toFixed(2)}/day • ~${(summary.projected_monthly_cost_usd || 0).toFixed(2)}/mo</span>
             ) : (
@@ -1560,7 +1561,7 @@ export const AnalyticsPage: React.FC = () => {
         {/* Fallbacks Recovered & SLA Boost */}
         <div className="glass-card card-specular rounded-2xl border border-white/[0.07] p-4 space-y-2 hover:border-white/[0.12] transition-all duration-200">
           <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span className="font-medium">Fallback</span>
+            <span className="font-medium">{tr("Fallback")}</span>
             <div className="w-6 h-6 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
               <GitFork size={13} />
             </div>
@@ -1580,7 +1581,7 @@ export const AnalyticsPage: React.FC = () => {
                 +{funnel.reliability_gain_pct}% SLA Boost
               </span>
             ) : (
-              <span className="text-slate-500">Resilience SLA</span>
+              <span className="text-slate-500">{tr("Resilience SLA")}</span>
             )}
           </div>
         </div>
@@ -1597,6 +1598,8 @@ export const AnalyticsPage: React.FC = () => {
         />
       )}
 
+      <ProviderHealthPanel />
+
       {/* Analytics Widgets Grid: 1. Status Codes & Error Insights | 2. Fallback Reliability Funnel */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Widget 1: Status Codes & Error Insights */}
@@ -1604,10 +1607,10 @@ export const AnalyticsPage: React.FC = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <AlertTriangle size={16} className="text-amber-400" />
-              <h3 className="text-sm font-semibold text-slate-200">HTTP Status Codes & Errors</h3>
+              <h3 className="text-sm font-semibold text-slate-200">{tr("HTTP Status Codes & Errors")}</h3>
             </div>
             <span className="text-[11px] text-slate-400 font-mono">
-              Total: {formatNum(summary?.total_requests || 0)}
+              {tr("Total")}: {formatNum(summary?.total_requests || 0)}
             </span>
           </div>
 
@@ -1666,7 +1669,7 @@ export const AnalyticsPage: React.FC = () => {
                 );
               })
             ) : (
-              <span className="text-xs text-slate-500">No status code data for this period</span>
+              <span className="text-xs text-slate-500">{tr("No status code data for this period")}</span>
             )}
           </div>
 
@@ -1674,12 +1677,12 @@ export const AnalyticsPage: React.FC = () => {
           <div className="pt-2 border-t border-slate-800/80">
             <div className="text-xs font-semibold text-slate-300 mb-2 flex items-center justify-between">
               <span>Top Failure Causes:</span>
-              <span className="text-[10px] text-slate-500">Count</span>
+              <span className="text-[10px] text-slate-500">{tr("Count")}</span>
             </div>
             {!data?.top_errors || data.top_errors.length === 0 ? (
               <div className="text-xs text-emerald-400/90 flex items-center gap-1.5 py-1.5">
                 <CheckCircle2 size={14} className="shrink-0" />
-                <span>All requests completed without errors</span>
+                <span>{tr("All requests completed without errors")}</span>
               </div>
             ) : (
               <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
@@ -1743,7 +1746,7 @@ export const AnalyticsPage: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[10px] text-slate-400">Reliability Gain</div>
+              <div className="text-[10px] text-slate-400">{tr("Reliability Gain")}</div>
               <div className="text-base font-bold font-mono text-purple-300">
                 {funnel && funnel.reliability_gain_pct > 0 ? `+${funnel.reliability_gain_pct}%` : "0%"}
               </div>

@@ -18,7 +18,8 @@ export function loadSubscriptionLimits(id: number, moduleId: string, refresh = f
   // ponytail: refresh on list entry/hover, no background polling; add it if live counters are needed.
   const entry: { time: number; data?: SubscriptionLimits; pending?: Promise<SubscriptionLimits> } = { time: 0 };
   cache.set(key, entry);
-  entry.pending = apiRequest<SubscriptionLimits>(`/api/admin/credentials/${id}/subscription-limits`, { signal: AbortSignal.timeout(35000) })
+  const query = refresh ? "?refresh=true" : "";
+  entry.pending = apiRequest<SubscriptionLimits>(`/api/admin/credentials/${id}/subscription-limits${query}`, { signal: AbortSignal.timeout(35000) })
     .catch((error: Error): SubscriptionLimits => ({ status: "unavailable", limits: [], message: error.message }))
     .then(data => { entry.data = data; entry.time = Date.now(); entry.pending = undefined; return data; });
   return entry.pending;
@@ -55,7 +56,7 @@ export const SubscriptionLimitsBadge: React.FC<{ credentialId: number; moduleId?
     title: "Лимиты подписки", week: "Неделя", month: "Месяц", included: "Кредиты подписки", prepaid: "Купленные кредиты", onDemand: "Дополнительный лимит", unknown: "Неизвестно",
     remaining: "Осталось", used: "Использовано", limit: "Лимит", reset: "Сброс", window: "Окно",
     loading: "Загрузка…", unavailable: "Недоступно", unsupported: "Не поддерживается", refresh: "Обновить",
-    plan: "Подписка", checked: "Проверено", seconds: "сек.", hours: "ч", close: "Закрыть",
+    plan: "Подписка", checked: "Проверено", limitsNotLoaded: "Лимиты не загружены", pressRefresh: "Нажмите «Обновить» для запроса лимитов у провайдера", snapshotSaved: "Снимок лимитов сохранён", observed: "Данные актуальны на", seconds: "сек.", hours: "ч", close: "Закрыть",
     note: "Лимиты провайдера, не квоты роутера. Отсутствующие периоды не рассчитываются.",
     resets: "Сбросы", actions: "Действия ключа", applyReset: "Использовать сброс лимитов", retryReset: "Повторить предыдущую попытку", resetting: "Сброс…",
     confirmReset: "Использовать один сохранённый сброс для этого аккаунта Codex? Он восстановит доступные окна 5 часов и недели и изменит дату недельного сброса. Локальные квоты роутера не изменятся.",
@@ -67,7 +68,7 @@ export const SubscriptionLimitsBadge: React.FC<{ credentialId: number; moduleId?
     title: "Subscription limits", week: "Week", month: "Month", included: "Subscription credits", prepaid: "Purchased credits", onDemand: "On-demand", unknown: "Unknown",
     remaining: "Remaining", used: "Used", limit: "Limit", reset: "Reset", window: "Window",
     loading: "Loading…", unavailable: "Unavailable", unsupported: "Unsupported", refresh: "Refresh",
-    plan: "Plan", checked: "Checked", seconds: "sec.", hours: "h", close: "Close",
+    plan: "Plan", checked: "Checked", limitsNotLoaded: "Limits not loaded", pressRefresh: "Press Refresh to query provider limits", snapshotSaved: "Limit snapshot saved", observed: "Observed", seconds: "sec.", hours: "h", close: "Close",
     note: "Provider limits, not router quotas. Missing periods are not calculated.",
     resets: "Resets", actions: "Credential actions", applyReset: "Use a banked limit reset", retryReset: "Retry the previous attempt", resetting: "Resetting…",
     confirmReset: "Use one banked reset for this Codex account? It refreshes eligible 5-hour and weekly windows and changes the weekly reset date. Local router quotas are unchanged.",
@@ -181,7 +182,7 @@ ${previous ? s.confirmRetry : s.confirmReset}`)) return;
     return period ? s[period] : limit.window_seconds && limit.window_seconds % 3600 === 0
       ? `${limit.window_seconds / 3600} ${s.hours}` : limit.name;
   };
-  const status = data?.status === "unsupported" ? s.unsupported : data?.status === "unavailable" ? s.unavailable : loading && !data ? s.loading : "";
+  const status = data?.status === "unsupported" ? s.unsupported : data?.status === "unavailable" ? s.limitsNotLoaded : loading && !data ? s.loading : "";
   // Keep the popup in the active dialog's interactive subtree and inherit its zoom.
   const portalHost = rect ? trigger.current?.closest<HTMLDialogElement>("dialog[open]") || document.body : null;
   let scale = 1;
@@ -204,11 +205,11 @@ ${previous ? s.confirmRetry : s.confirmReset}`)) return;
         }
       }}
       className="inline-flex flex-wrap gap-x-2 gap-y-1 mt-1 text-left text-[11px] text-indigo-200 border border-indigo-500/20 bg-indigo-500/5 rounded-lg px-2 py-1 focus-visible:outline-2 focus-visible:outline-indigo-400">
-      <span className="text-slate-400">{s.remaining}:</span>
+      {limits.length > 0 && <span className="text-slate-400">{s.remaining}:</span>}
       {limits.slice(0, moduleId === "grok_builder_cli" ? 3 : 2).map((limit, index) => <span key={index}>{label(limit)}: <strong>{subscriptionRemaining(limit, s)}</strong></span>)}
-      {!limits.length && !status && <span>{s.unknown}</span>}
-      {moduleId === "codex_cli" && <span>{s.resets}: <strong>{data?.reset_credits_available ?? s.unknown}</strong></span>}
-      {status && <span role="status" className="text-slate-400">{status}</span>}
+      {!limits.length && !status && <><span className="text-slate-400">{s.remaining}:</span><span>{s.unknown}</span></>}
+      {moduleId === "codex_cli" && data?.reset_credits_available != null && <span>{s.resets}: <strong>{data.reset_credits_available}</strong></span>}
+      {status && <span role="status" className={data?.status === "unavailable" ? "text-slate-500" : "text-amber-300/90"}>{status}</span>}
     </button>
     {rect && createPortal(<div ref={popup} id={popupId} role="dialog" aria-label={`${s.title} — ${name || credentialId}`}
       onMouseEnter={keep} onMouseLeave={hide} onFocus={keep} onBlur={event => {
@@ -222,10 +223,10 @@ ${previous ? s.confirmRetry : s.confirmReset}`)) return;
       </div>
       <p className="text-slate-400 text-[11px]">{s.note}</p>
       <div className="flex items-center justify-between gap-2">
-        <span>{s.plan}: <strong>{data?.plan ?? s.unknown}</strong></span>
-        <button type="button" disabled={loading || resetting} onClick={() => void load(true)} className="px-2 py-1 rounded border border-indigo-500/30 text-indigo-300 disabled:opacity-50">{loading ? s.loading : s.refresh}</button>
+        {data?.plan && <span>{s.plan}: <strong>{data.plan}</strong></span>}
+        <button type="button" disabled={loading || resetting} onClick={() => void load(true)} className="px-2 py-1 rounded border border-indigo-500/30 text-indigo-300 disabled:opacity-50 ml-auto">{loading ? s.loading : s.refresh}</button>
       </div>
-      {moduleId === "codex_cli" && <div className="flex items-center justify-between gap-2">
+      {moduleId === "codex_cli" && (data?.reset_credits_available != null || pendingReset) && <div className="flex items-center justify-between gap-2">
         <span>{s.resets}: <strong>{data?.reset_credits_available ?? s.unknown}</strong></span>
         <details className="relative">
           <summary aria-label={s.actions} className="cursor-pointer px-2 py-1 rounded border border-indigo-500/30">⋯</summary>
@@ -237,8 +238,12 @@ ${previous ? s.confirmRetry : s.confirmReset}`)) return;
         </details>
       </div>}
       {resetMessage && <p role="status" className="text-amber-200">{resetMessage}</p>}
-      {status && <p role="status" className="text-amber-300">{status}</p>}
-      {data?.message && <p className="text-slate-400">{data.message}</p>}
+      {status && <p role="status" className={data?.status === "unavailable" ? "text-slate-400" : "text-amber-300"}>{status}</p>}
+      {data?.message && <p className="text-slate-400">
+        {data.status === "unavailable" && data.source === "passive_headers"
+          ? (limits.length === 0 ? s.pressRefresh : s.snapshotSaved)
+          : data.message}
+      </p>}
       {limits.map((limit, index) => <div key={index} className="border border-white/10 rounded-lg p-2 space-y-1">
         <strong>{label(limit)}</strong>{limit.model && limit.model !== limit.name && <p className="text-slate-400">{limit.model}</p>}
         <p className="text-emerald-300">{s.remaining}: <strong>{subscriptionRemaining(limit, s)}</strong></p>
@@ -247,7 +252,11 @@ ${previous ? s.confirmRetry : s.confirmReset}`)) return;
         {limit.window_seconds != null && <p>{s.window}: {limit.window_seconds.toLocaleString()} {s.seconds}</p>}
         <p>{s.reset}: {time(limit.reset_at)}</p>
       </div>)}
-      <p className="text-slate-400 text-[11px]">{s.checked}: {time(data?.checked_at)}</p>
+      <p className="text-slate-400 text-[11px]">
+        {s.checked}: {time(data?.checked_at)}
+        {data?.source && <span className="ml-2">· {data.source === "passive_headers" ? "passive" : "usage API"}</span>}
+        {data?.limits?.[0]?.observed_at && <span className="ml-2">· {s.observed ?? "Observed"}: {time(data.limits[0].observed_at)}</span>}
+      </p>
     </div>, portalHost!)}
   </>;
 };

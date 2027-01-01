@@ -970,7 +970,7 @@ export const zh: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": speechExample
+            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
           }
         },
         {
@@ -978,7 +978,7 @@ export const zh: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": transcriptionExample
+            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
           }
         }
       ],
@@ -1149,6 +1149,106 @@ export const zh: DocContent = {
         "DATABASE_URL：数据库连接串，支持从默认 SQLite 瞬间无缝切换至高并发生产级 PostgreSQL",
         "CORS_ORIGINS：跨域允许来源白名单，以逗号分隔，保障生产 Web UI 的安全隔离调用",
         "OLLAMA_BASE_URL：本地或局域网 Ollama 守护进程探测基地址（默认 http://localhost:11434）"
+      ]
+    },
+    {
+      "id": "extended-endpoints",
+      "title": "扩展 API 与管理端点",
+      "group": "models",
+      "description": "Sub2API 集成计划新增的推理、计量与管理端点。不支持的操作会在请求到达提供商之前被明确拒绝。",
+      "badge": "扩展 API 与管理端点",
+      "highlights": [
+        "Sub2API 集成计划新增的推理、计量与管理端点。不支持的操作会在请求到达提供商之前被明确拒绝。",
+        "扩展 API 与管理端点 (1)",
+        "扩展 API 与管理端点 (2)",
+        "扩展 API 与管理端点 (3)"
+      ],
+      "subsections": [
+        {
+          "title": "扩展 API 与管理端点",
+          "table": {
+            "headers": [
+              "端点",
+              "访问权限",
+              "支持的字段",
+              "错误或说明"
+            ],
+            "rows": [
+              [
+                "POST /v1/embeddings",
+                "Router API key",
+                "model, input, encoding_format='float', dimensions",
+                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+              ],
+              [
+                "POST /v1/messages/count_tokens",
+                "Router API key",
+                "model, messages, system, tools",
+                "响应条件与适用范围限制的本地化详细说明"
+              ],
+              [
+                "GET /v1/usage",
+                "Router API key required",
+                "start, end (ISO-8601 with timezone)",
+                "响应条件与适用范围限制的本地化详细说明"
+              ],
+              [
+                "POST /v1/responses",
+                "Router API key",
+                "model, input, tools, store=false, stream",
+                "响应条件与适用范围限制的本地化详细说明"
+              ],
+              [
+                "WebSocket /v1/responses",
+                "Bearer router key required",
+                "ResponsesRequest frames or response.cancel",
+                "响应条件与适用范围限制的本地化详细说明"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "扩展 API 与管理端点",
+          "table": {
+            "headers": [
+              "端点",
+              "支持的字段",
+              "错误或说明"
+            ],
+            "rows": [
+              [
+                "POST /api/admin/models/{model_id}/probe",
+                "响应条件与适用范围限制的本地化详细说明",
+                "响应条件与适用范围限制的本地化详细说明"
+              ],
+              [
+                "POST /api/admin/routes/preview",
+                "响应条件与适用范围限制的本地化详细说明",
+                "响应条件与适用范围限制的本地化详细说明"
+              ],
+              [
+                "GET /api/admin/logs/provider-health",
+                "响应条件与适用范围限制的本地化详细说明",
+                "响应条件与适用范围限制的本地化详细说明"
+              ],
+              [
+                "GET /api/admin/proxies/cooldowns",
+                "Transport route cooldowns",
+                "响应条件与适用范围限制的本地化详细说明"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "扩展 API 与管理端点",
+          "bullets": [
+            "Sub2API 集成计划新增的推理、计量与管理端点。不支持的操作会在请求到达提供商之前被明确拒绝。",
+            "扩展 API 与管理端点 — 响应条件与适用范围限制的本地化详细说明 (1).",
+            "扩展 API 与管理端点 — 响应条件与适用范围限制的本地化详细说明 (2).",
+            "扩展 API 与管理端点 — 响应条件与适用范围限制的本地化详细说明 (3).",
+            "扩展 API 与管理端点 — 响应条件与适用范围限制的本地化详细说明 (4)."
+          ]
+        }
       ]
     }
   ]

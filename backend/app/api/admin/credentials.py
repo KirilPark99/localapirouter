@@ -13,8 +13,8 @@ from app.modules.base import SubscriptionLimits, SubscriptionResetResult
 router = APIRouter(prefix="/credentials", tags=["Admin Credentials"])
 
 @router.get("/{credential_id}/subscription-limits", response_model=SubscriptionLimits)
-async def subscription_limits(credential_id: int, username: str = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
-    result = await CredentialService.get_subscription_limits(db, credential_id)
+async def subscription_limits(credential_id: int, refresh: bool = False, username: str = Depends(get_current_admin), db: AsyncSession = Depends(get_db)):
+    result = await CredentialService.get_subscription_limits(db, credential_id, refresh=refresh)
     if result is None:
         raise HTTPException(404, "Credential not found")
     return result

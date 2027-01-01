@@ -15,7 +15,7 @@ from app.schemas.chat import (
     openrouter_reasoning_details,
 )
 from app.core.http_client import http_client_manager
-from app.core.errors import RouterException
+from app.core.errors import RouterException, parse_retry_after
 
 def _extract_reasoning_and_content(content: Any) -> Tuple[Optional[str], Any]:
     if not isinstance(content, str):
@@ -147,12 +147,7 @@ class GenericOpenAIAdapter(BaseProviderAdapter):
             raise self.normalize_error(exception=e)
 
         if resp.status_code != 200:
-            retry_after = None
-            if "Retry-After" in resp.headers:
-                try:
-                    retry_after = float(resp.headers["Retry-After"])
-                except Exception:
-                    pass
+            retry_after = parse_retry_after(resp.headers.get('Retry-After'))
             raise self.normalize_error(status_code=resp.status_code, response_body=resp.text, retry_after=retry_after)
 
         data = resp.json()
@@ -269,10 +264,7 @@ class GenericOpenAIAdapter(BaseProviderAdapter):
             error.replay_safe = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
             raise error from exc
         if response.status_code != 200:
-            try:
-                retry_after = float(response.headers['Retry-After'])
-            except (KeyError, ValueError):
-                retry_after = None
+            retry_after = parse_retry_after(response.headers.get('Retry-After'))
             error = self.normalize_error(status_code=response.status_code, response_body=response.text, retry_after=retry_after)
             error.replay_safe = response.status_code in (401, 403, 404, 429)
             raise error
@@ -287,6 +279,33 @@ class GenericOpenAIAdapter(BaseProviderAdapter):
             raise RouterException('Upstream returned invalid transcription JSON', ErrorCategory.UPSTREAM_5XX,
                                   replay_safe=False) from exc
         return result
+
+    async def embeddings(self, *, base_url, api_key, model_id, payload, extra_headers, configuration,
+                         proxy_url=None, timeout=120):
+        from app.core.errors import ErrorCategory, RouterException
+        configuration = configuration or {}
+        auth_type = configuration.get("auth_type", "bearer")
+        headers = self._build_headers(api_key, auth_type, configuration.get("auth_header", "Authorization"), extra_headers or {})
+        headers["Content-Type"] = "application/json"
+        url = f"{base_url.rstrip('/')}/embeddings"
+        client = await http_client_manager.get_client(proxy_url=proxy_url, timeout=timeout)
+        body = {"model": model_id, "input": payload["input"]}
+        for key in ("encoding_format", "dimensions", "user"):
+            if payload.get(key) is not None:
+                body[key] = payload[key]
+        try:
+            response = await client.post(url, headers=headers, json=body)
+        except Exception as exc:
+            raise self.normalize_error(exception=exc) from exc
+        if response.status_code != 200:
+            from app.core.errors import parse_retry_after
+            raise self.normalize_error(status_code=response.status_code, response_body=response.text,
+                                       retry_after=parse_retry_after(response.headers.get("Retry-After")))
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise RouterException("Upstream embeddings response is not JSON", ErrorCategory.UPSTREAM_5XX,
+                                  status_code=502, reason="UNEXPECTED_RESPONSE") from exc
 
     async def validate_credentials(
         self,
@@ -452,19 +471,21 @@ class GenericOpenAIAdapter(BaseProviderAdapter):
         payload = self._prepare_payload(model_id, request, base_url)
         payload["stream"] = False
 
+        from app.services.log_service import LogService, _active_dispatch
         try:
+            if _active_dispatch.get() is not None:
+                LogService.mark_dispatch(_active_dispatch.get(), 'send_started')
             resp = await client.post(url, headers=headers, params=params, json=payload)
+            if _active_dispatch.get() is not None:
+                LogService.upstream_response(_active_dispatch.get(), resp.status_code, resp.headers)
         except Exception as e:
+            object.__setattr__(request, '_upstream_submission_started', True)
             raise self.normalize_error(exception=e)
 
         if resp.status_code != 200:
-            retry_after = None
-            if "Retry-After" in resp.headers:
-                try:
-                    retry_after = float(resp.headers["Retry-After"])
-                except Exception:
-                    pass
+            retry_after = parse_retry_after(resp.headers.get('Retry-After'))
             raise self.normalize_error(status_code=resp.status_code, response_body=resp.text, retry_after=retry_after)
+        object.__setattr__(request, '_upstream_submission_started', True)
 
         try:
             data = resp.json()
@@ -522,16 +543,24 @@ class GenericOpenAIAdapter(BaseProviderAdapter):
         payload["stream"] = True
 
         try:
+            from app.services.log_service import LogService, _active_dispatch
+            if _active_dispatch.get() is not None:
+                LogService.mark_dispatch(_active_dispatch.get(), 'send_started')
             async with client.stream("POST", url, headers=headers, params=params, json=payload) as resp:
+                if _active_dispatch.get() is not None:
+                    LogService.upstream_response(_active_dispatch.get(), resp.status_code, resp.headers)
                 if resp.status_code != 200:
                     err_body = await resp.aread()
-                    raise self.normalize_error(status_code=resp.status_code, response_body=err_body.decode("utf-8", errors="ignore"))
+                    raise self.normalize_error(status_code=resp.status_code, response_body=err_body.decode("utf-8", errors="ignore"), retry_after=parse_retry_after(resp.headers.get('Retry-After')))
+                object.__setattr__(request, '_upstream_submission_started', True)
 
                 from contextlib import aclosing
                 async with aclosing(iter_chat_sse(resp)) as source:
                     async for frame in source:
                         yield frame
+        except RouterException:
+            raise
         except Exception as e:
-            if isinstance(e, RouterException):
-                raise
+            # Transport failed mid-stream after connection started: acceptance is ambiguous.
+            object.__setattr__(request, '_upstream_submission_started', True)
             raise self.normalize_error(exception=e)

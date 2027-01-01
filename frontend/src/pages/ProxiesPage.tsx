@@ -41,6 +41,19 @@ export const ProxiesPage: React.FC = () => {
   const [copiedIp, setCopiedIp] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [proxyCooldowns, setProxyCooldowns] = useState<Array<{ proxy_id: number; credential_id?: number | null; scope?: string; reason?: string; cooldown_remaining_seconds: number | null }>>([]);
+  useEffect(() => {
+    let mounted = true;
+    const load = () => apiRequest<Array<{ proxy_id: number; credential_id?: number | null; scope?: string; reason?: string; cooldown_remaining_seconds: number | null }>>("/api/admin/proxies/cooldowns")
+      .then((rows) => { if (mounted) setProxyCooldowns(rows.filter(r => (r.cooldown_remaining_seconds || 0) > 0)); })
+      .catch(() => { if (mounted) setProxyCooldowns([]); });
+    void load();
+    const timer = setInterval(() => {
+      setProxyCooldowns((prev) => prev.map((r) => ({ ...r, cooldown_remaining_seconds: Math.max(0, (r.cooldown_remaining_seconds || 0) - 2) })).filter((r) => (r.cooldown_remaining_seconds || 0) > 0));
+    }, 2000);
+    const reload = setInterval(load, 30000);
+    return () => { mounted = false; clearInterval(timer); clearInterval(reload); };
+  }, []);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProxy, setEditingProxy] = useState<Proxy | null>(null);
@@ -373,6 +386,11 @@ export const ProxiesPage: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
+      {proxyCooldowns.length > 0 && (
+        <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200">
+          {tr("Temporary transport route cooldowns")}: {proxyCooldowns.map(c => `#${c.proxy_id}${c.credential_id ? ` (cred #${c.credential_id})` : ""} — ${c.scope === "route" ? tr("route scope") : tr("proxy scope")} · ${Math.ceil(c.cooldown_remaining_seconds || 0)}s`).join(", ")}
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

@@ -305,6 +305,7 @@ async def list_module_profiles(module_id: str, db: AsyncSession = Depends(get_db
             "fields": masked_fields,
             "source": source,
             "file_path": file_path,
+            **CredentialService.availability_summary(c.id, c.enabled),
             "last_checked_at": c.last_checked_at.isoformat() if c.last_checked_at else None,
             "last_success_at": c.last_success_at.isoformat() if c.last_success_at else None,
             "last_error": c.last_error,
@@ -757,12 +758,13 @@ async def save_browser_oauth(module_id: str, session_id: str, data: BrowserOAuth
                 raise HTTPException(404, "Profile does not belong to this module")
             result = await update_module_profile(module_id, data.profile_id, ModuleProfileUpdate(
                 **{**data.model_dump(exclude_unset=True, exclude={"profile_id", "fields"}), "fields": fields}), db)
-            cred.status = CredentialStatus.HEALTHY if cred.enabled else CredentialStatus.DISABLED
-            cred.consecutive_failures = 0
-            cred.last_error = None
-            cred.cooldown_until = None
+            circuit_breaker.clear_auth(cred.id)
+            props = circuit_breaker.get_status(cred.id)
+            cred.status = props["status"] if cred.enabled else CredentialStatus.DISABLED
+            if not props.get("last_error"):
+                cred.last_error = None
             await db.commit()
-            circuit_breaker.reset(cred.id)
+            await circuit_breaker.flush()
             result["status"] = cred.status
         else:
             result = await create_module_profile(module_id, ModuleProfileCreate(

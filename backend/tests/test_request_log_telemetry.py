@@ -94,6 +94,9 @@ async def test_api_dispatch_and_logs_preserve_usage_compression_and_effort(monke
                 assert details['compression']['token_count_is_estimate'] is True
                 dispatch = details['dispatches'][-1]
                 assert dispatch['status'] == 'SUCCESS' and dispatch['parameters']['reasoning_effort'] == effort
+                assert dispatch['attempt_id'] and dispatch['client_http_status'] == 200
+                assert dispatch['stream_outcome'] == 'complete'
+                assert (dispatch['ttft_ms'] is not None and dispatch['first_delta_kind'] == 'text') if stream else dispatch['ttft_ms'] is None
                 assert dispatch['parameters']['reasoning_source'] == 'defaults'
                 assert dispatch['usage']['input_tokens'] == 100 and dispatch['usage']['output_tokens'] == 12
                 assert dispatch['usage']['cached_tokens'] == cache_count
@@ -357,3 +360,26 @@ async def test_stream_terminal_waits_for_cleanup_and_journal(monkeypatch, mode, 
         if wire == 'chat/completions':
             assert text.count('data: [DONE]') == 1
             assert 'reasoning-ok' in text and '"prompt_tokens"' in text
+
+
+def test_dispatch_diagnostics_record_unknown_upstream_and_ttft():
+    from app.core.errors import ErrorCategory, RouterException
+    from app.schemas.chat import ChatCompletionRequest
+    provider = SimpleNamespace(name='p', id=7)
+    model = SimpleNamespace(provider_model_id='m', input_price_per_1m=None, output_price_per_1m=None)
+    request = ChatCompletionRequest(model='m', messages=[{'role': 'user', 'content': 'x'}], stream=True)
+    with request_log_context() as details:
+        dispatch = LogService.start_dispatch(provider, model, request, stream=True)
+        assert dispatch['attempt_id'] and dispatch['provider_id'] == 7
+        LogService.mark_dispatch(dispatch, 'send_started')
+        LogService.mark_dispatch(dispatch, 'first_chunk')
+        assert dispatch['ttft_ms'] is None  # bytes alone are not generation
+        LogService.mark_dispatch(dispatch, 'content', 'reasoning')
+        LogService.mark_dispatch(dispatch, 'content', 'text')
+        assert dispatch['first_delta_kind'] == 'reasoning' and dispatch['ttft_ms'] is not None
+        error = RouterException('local quota', ErrorCategory.RATE_LIMIT, status_code=429, retry_after=12)
+        LogService.finish_dispatch(dispatch, 'FAILED', 5, error)
+        assert dispatch['upstream_status'] is None  # no HTTP response was observed
+        assert dispatch['router_status'] == 'FAILED' and dispatch['client_http_status'] is None
+        assert dispatch['reason'] and dispatch['stream_outcome'] == 'truncated'
+        assert details['dispatches'][0] is dispatch

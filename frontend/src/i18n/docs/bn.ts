@@ -970,7 +970,7 @@ export const bn: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": speechExample
+            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
           }
         },
         {
@@ -978,7 +978,7 @@ export const bn: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": transcriptionExample
+            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
           }
         }
       ],
@@ -1149,6 +1149,106 @@ export const bn: DocContent = {
         "DATABASE_URL: ডিফল্ট SQLite থেকে উচ্চ-কনকারেন্সি PostgreSQL এ স্থানান্তর করুন",
         "CORS_ORIGINS: সুরক্ষিত ওয়েব অ্যাক্সেসের জন্য অনুমোদিত ডোমেনের কমা-বিভক্ত তালিকা",
         "OLLAMA_BASE_URL: লোকাল ওলামা ডেমন সনাক্তকরণের বেস URL (ডিফল্ট: http://localhost:11434)"
+      ]
+    },
+    {
+      "id": "extended-endpoints",
+      "title": "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট",
+      "group": "models",
+      "description": "Sub2API একীকরণ পরিকল্পা থেকে যুক্ত নতুন ইনফারেন্স, হিসাব ও প্রশাসনিক এন্ডপয়েন্ট। অসমর্থিত ক্রিয়াকলাপ প্রদানকারীর কাছে পৌঁছানোর আগেই স্পষ্টভাবে প্রত্যাখ্যাত হয়।",
+      "badge": "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট",
+      "highlights": [
+        "Sub2API একীকরণ পরিকল্পা থেকে যুক্ত নতুন ইনফারেন্স, হিসাব ও প্রশাসনিক এন্ডপয়েন্ট। অসমর্থিত ক্রিয়াকলাপ প্রদানকারীর কাছে পৌঁছানোর আগেই স্পষ্টভাবে প্রত্যাখ্যাত হয়।",
+        "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট (1)",
+        "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট (2)",
+        "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট (3)"
+      ],
+      "subsections": [
+        {
+          "title": "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট",
+          "table": {
+            "headers": [
+              "এন্ডপয়েন্ট",
+              "অ্যাক্সেস",
+              "সমর্থিত ক্ষেত্র",
+              "ত্রুটি / নোট"
+            ],
+            "rows": [
+              [
+                "POST /v1/embeddings",
+                "Router API key",
+                "model, input, encoding_format='float', dimensions",
+                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+              ],
+              [
+                "POST /v1/messages/count_tokens",
+                "Router API key",
+                "model, messages, system, tools",
+                "প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ"
+              ],
+              [
+                "GET /v1/usage",
+                "Router API key required",
+                "start, end (ISO-8601 with timezone)",
+                "প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ"
+              ],
+              [
+                "POST /v1/responses",
+                "Router API key",
+                "model, input, tools, store=false, stream",
+                "প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ"
+              ],
+              [
+                "WebSocket /v1/responses",
+                "Bearer router key required",
+                "ResponsesRequest frames or response.cancel",
+                "প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট",
+          "table": {
+            "headers": [
+              "এন্ডপয়েন্ট",
+              "সমর্থিত ক্ষেত্র",
+              "ত্রুটি / নোট"
+            ],
+            "rows": [
+              [
+                "POST /api/admin/models/{model_id}/probe",
+                "প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ",
+                "প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ"
+              ],
+              [
+                "POST /api/admin/routes/preview",
+                "প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ",
+                "প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ"
+              ],
+              [
+                "GET /api/admin/logs/provider-health",
+                "প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ",
+                "প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ"
+              ],
+              [
+                "GET /api/admin/proxies/cooldowns",
+                "Transport route cooldowns",
+                "প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট",
+          "bullets": [
+            "Sub2API একীকরণ পরিকল্পা থেকে যুক্ত নতুন ইনফারেন্স, হিসাব ও প্রশাসনিক এন্ডপয়েন্ট। অসমর্থিত ক্রিয়াকলাপ প্রদানকারীর কাছে পৌঁছানোর আগেই স্পষ্টভাবে প্রত্যাখ্যাত হয়।",
+            "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট — প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ (1).",
+            "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট — প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ (2).",
+            "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট — প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ (3).",
+            "বর্ধিত API ও অ্যাডমিন এন্ডপয়েন্ট — প্রতিক্রিয়ার শর্ত ও সীমাবদ্ধতার বিস্তারিত স্থানীয় বিবরণ (4)."
+          ]
+        }
       ]
     }
   ]

@@ -108,6 +108,15 @@ interface ModuleProfile {
   file_path?: string;
   last_checked_at?: string | null;
   last_success_at?: string | null;
+  last_generation_at?: string | null;
+  authorization?: string | null;
+  service_availability?: string | null;
+  generation_availability?: string | null;
+  cooldown_until?: string | null;
+  cooldown_remaining_seconds?: number;
+  model_cooldowns?: Record<string, number> | null;
+  reason?: string | null;
+  scope?: string | null;
   last_error?: string | null;
   consecutive_failures: number;
   notes?: string | null;
@@ -867,6 +876,7 @@ export const ModulesPage: React.FC = () => {
         modelsFound: res.models_count,
       });
 
+      window.dispatchEvent(new CustomEvent("myairouter:profile-tested", { detail: profileId }));
       await fetchProfiles(selectedModule.manifest.id);
     } catch (err: any) {
       setTestResult({
@@ -1180,7 +1190,7 @@ export const ModulesPage: React.FC = () => {
           isOpen={!isProfileModalOpen && !freebuffProfile && !!selectedModule}
           onClose={() => selectModule(null)}
           title={tr("Module profiles: {name}", { name: selectedModule.manifest.name })}
-          maxWidth="xl"
+          maxWidth="2xl"
         >
           <div className="space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
@@ -1243,10 +1253,10 @@ export const ModulesPage: React.FC = () => {
                       key={p.id}
                       className="bg-slate-950/70 border border-white/[0.08] hover:border-white/[0.12] rounded-xl p-4 transition-all"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-slate-100 text-sm">{p.name}</span>
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                        <div className="space-y-2 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-slate-100 text-sm break-words">{p.name}</span>
                             <StatusBadge status={p.status} />
                             {p.source === "file" ? (
                               <span
@@ -1254,7 +1264,7 @@ export const ModulesPage: React.FC = () => {
                                 title={tr("File: {path}", { path: `profiles/${p.file_path || ""}` })}
                               >
                                 <FolderCode size={10} />
-                                <span>{tr("File: {path}", { path: p.file_path || "" })}</span>
+                                <span>{p.file_path || tr("File")}</span>
                               </span>
                             ) : (
                               <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800/80 text-slate-400 border border-white/[0.06]">
@@ -1268,7 +1278,34 @@ export const ModulesPage: React.FC = () => {
                             )}
                           </div>
 
-                          <SubscriptionLimitsBadge credentialId={p.id} moduleId={p.module_id} name={p.name} />
+                          <div className="text-[11px] text-slate-400 space-y-1">
+                            <div className="flex flex-wrap gap-1.5">
+                              {[
+                                [tr("Authorization"), p.authorization],
+                                [tr("Service"), p.service_availability],
+                                [tr("Generation"), p.generation_availability],
+                              ].map(([label, val]) => {
+                                const tone = !val ? "border-white/10 text-slate-400 bg-white/[0.02]"
+                                  : val === "authorized" || val === "available" ? "border-emerald-500/20 text-emerald-300 bg-emerald-500/[0.06]"
+                                  : val === "invalid" ? "border-rose-500/25 text-rose-300 bg-rose-500/[0.06]"
+                                  : "border-amber-500/25 text-amber-300 bg-amber-500/[0.06]";
+                                return (
+                                  <span key={label} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] ${tone}`}>
+                                    <span className="text-slate-400">{label}:</span><span>{val ? tr(val) : "—"}</span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {tr("Last generation")}: <span className="text-slate-300">{p.last_generation_at ? new Date(p.last_generation_at).toLocaleString() : tr("unknown")}</span>
+                            </div>
+                            {p.cooldown_until && <span className="block text-amber-300">{tr("limited until")} {new Date(p.cooldown_until).toLocaleString()}{p.cooldown_remaining_seconds ? ` (${p.cooldown_remaining_seconds}s)` : ""}</span>}
+                            {(p.reason || p.scope) && <span className="block text-slate-400">{p.reason ? tr(p.reason) : ""}{p.scope ? ` · ${tr("Scope")}: ${p.scope}` : ""}</span>}
+                            {p.model_cooldowns && Object.keys(p.model_cooldowns).length > 0 && (
+                              <span className="block text-amber-200/80">{tr("Model cooldowns ({count})", { count: Object.keys(p.model_cooldowns).length })}</span>
+                            )}
+                          </div>
+                          <div className="block"><SubscriptionLimitsBadge credentialId={p.id} moduleId={p.module_id} name={p.name} /></div>
 
                           {/* Proxy info */}
                           <div className="flex items-center gap-2 text-xs text-slate-400 mt-1">
@@ -1301,8 +1338,8 @@ export const ModulesPage: React.FC = () => {
                             {p.consecutive_failures > 0 && (
                               <span className="text-rose-400">{tr("Consecutive failures: {count}", { count: p.consecutive_failures })}</span>
                             )}
-                            {p.last_success_at && (
-                              <span>{tr("Last success: {time}", { time: new Date(p.last_success_at).toLocaleTimeString(language) })}</span>
+                            {p.last_checked_at && (
+                              <span>{tr("Last checked")}: <span className="text-slate-400">{new Date(p.last_checked_at).toLocaleString(language)}</span></span>
                             )}
                           </div>
 
@@ -1320,7 +1357,7 @@ export const ModulesPage: React.FC = () => {
                         </div>
 
                         {/* Actions */}
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0 pt-0.5">
                           {selectedModule.manifest.id === "freebuff" && (
                             <button type="button" onClick={() => setFreebuffProfile(p)} disabled={selectedModule.status !== "ready"}
                               className="btn-press px-2.5 py-1.5 bg-indigo-600/20 text-indigo-300 rounded-lg text-xs border border-indigo-500/30 disabled:opacity-50">
@@ -1338,14 +1375,14 @@ export const ModulesPage: React.FC = () => {
                           </button>
                           <button
                             onClick={() => handleExportProfile(p.id)}
-                            className="btn-press p-1.5 bg-slate-800 hover:bg-slate-700 text-sky-400 rounded-lg text-xs border border-white/[0.06] transition-all"
+                            className="btn-press w-8 h-8 inline-flex items-center justify-center bg-slate-800 hover:bg-slate-700 text-sky-400 rounded-lg text-xs border border-white/[0.06] transition-all"
                             title={tr("Create profile JSON on server (plaintext secrets, not a backup)")}
                           >
                             <FolderCode size={13} />
                           </button>
                           <button
                             onClick={() => handleSyncModels(p.id)}
-                            className="btn-press p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs border border-white/[0.06] transition-all"
+                            className="btn-press w-8 h-8 inline-flex items-center justify-center bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs border border-white/[0.06] transition-all"
                             title={tr("Sync models from profile")}
                           >
                             <RotateCcw size={13} />
@@ -1364,14 +1401,14 @@ export const ModulesPage: React.FC = () => {
                           </button>
                           <button
                             onClick={() => openEditModal(p)}
-                            className="btn-press p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs border border-white/[0.06] transition-all"
+                            className="btn-press w-8 h-8 inline-flex items-center justify-center bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs border border-white/[0.06] transition-all"
                             title={tr("Edit profile")}
                           >
                             <Edit2 size={13} />
                           </button>
                           <button
                             onClick={() => handleDeleteProfile(p.id)}
-                            className="btn-press p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg text-xs border border-rose-500/20 transition-all"
+                            className="btn-press w-8 h-8 inline-flex items-center justify-center bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg text-xs border border-rose-500/20 transition-all"
                             title={tr("Delete profile")}
                           >
                             <Trash2 size={13} />

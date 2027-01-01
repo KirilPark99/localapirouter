@@ -13,7 +13,7 @@ from app.schemas.chat import (
     FunctionCall,
 )
 from app.core.http_client import http_client_manager
-from app.core.errors import RouterException
+from app.core.errors import RouterException, parse_retry_after
 
 class AnthropicAdapter(BaseProviderAdapter):
     def _build_headers(self, api_key: str, extra_headers: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
@@ -60,7 +60,7 @@ class AnthropicAdapter(BaseProviderAdapter):
                 except Exception as exc:
                     raise self.normalize_error(exception=exc)
                 if resp.status_code != 200:
-                    raise self.normalize_error(status_code=resp.status_code, response_body=resp.text)
+                    raise self.normalize_error(status_code=resp.status_code, response_body=resp.text, retry_after=parse_retry_after(resp.headers.get('Retry-After')))
                 data = resp.json()
                 if not isinstance(data, dict) or not isinstance(data.get("data", []), list):
                     raise self.normalize_error(exception=httpx.RemoteProtocolError("Invalid Anthropic models page"))
@@ -98,12 +98,7 @@ class AnthropicAdapter(BaseProviderAdapter):
 
         # Fallback catalog if models endpoint is unavailable or returns 404
         if resp.status_code != 200:
-            retry_after = None
-            if "Retry-After" in resp.headers:
-                try:
-                    retry_after = float(resp.headers["Retry-After"])
-                except Exception:
-                    pass
+            retry_after = parse_retry_after(resp.headers.get('Retry-After'))
             raise self.normalize_error(status_code=resp.status_code, response_body=resp.text, retry_after=retry_after)
 
         return []
@@ -316,12 +311,7 @@ class AnthropicAdapter(BaseProviderAdapter):
             raise self.normalize_error(exception=e)
 
         if resp.status_code != 200:
-            retry_after = None
-            if "Retry-After" in resp.headers:
-                try:
-                    retry_after = float(resp.headers["Retry-After"])
-                except Exception:
-                    pass
+            retry_after = parse_retry_after(resp.headers.get('Retry-After'))
             raise self.normalize_error(status_code=resp.status_code, response_body=resp.text, retry_after=retry_after)
 
         data = resp.json()
@@ -383,7 +373,7 @@ class AnthropicAdapter(BaseProviderAdapter):
             async with client.stream("POST", url, headers=self._build_headers(api_key, extra_headers), json=payload) as resp:
                 if resp.status_code != 200:
                     error = (await resp.aread()).decode("utf-8", errors="replace")
-                    raise self.normalize_error(status_code=resp.status_code, response_body=error)
+                    raise self.normalize_error(status_code=resp.status_code, response_body=error, retry_after=parse_retry_after(resp.headers.get('Retry-After')))
                 async for line in resp.aiter_lines():
                     if not line.startswith("data:"):
                         continue

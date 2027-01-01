@@ -9,7 +9,7 @@ from app.schemas.chat import (
     ChatCompletionResponse,
 )
 from app.core.http_client import http_client_manager
-from app.core.errors import RouterException
+from app.core.errors import RouterException, parse_retry_after
 
 class GoogleAIStudioAdapter(BaseProviderAdapter):
     def __init__(self):
@@ -52,12 +52,7 @@ class GoogleAIStudioAdapter(BaseProviderAdapter):
                     timeout=timeout,
                 )
             except Exception:
-                retry_after = None
-                if "Retry-After" in resp.headers:
-                    try:
-                        retry_after = float(resp.headers["Retry-After"])
-                    except Exception:
-                        pass
+                retry_after = parse_retry_after(resp.headers.get('Retry-After'))
                 raise self.normalize_error(status_code=resp.status_code, response_body=resp.text, retry_after=retry_after)
 
         data = resp.json()
@@ -73,7 +68,7 @@ class GoogleAIStudioAdapter(BaseProviderAdapter):
             except Exception as exc:
                 raise self.normalize_error(exception=exc)
             if resp.status_code != 200:
-                raise self.normalize_error(status_code=resp.status_code, response_body=resp.text)
+                raise self.normalize_error(status_code=resp.status_code, response_body=resp.text, retry_after=parse_retry_after(resp.headers.get('Retry-After')))
             data = resp.json()
             if not isinstance(data, dict) or not isinstance(data.get("models", []), list):
                 raise self.normalize_error(exception=httpx.RemoteProtocolError("Invalid Google models page"))

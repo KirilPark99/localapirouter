@@ -20,7 +20,7 @@ from app.schemas.chat import (
     ChatCompletionRequest,
     ChatMessage,
 )
-from app.core.errors import RouterException, ErrorCategory, normalize_upstream_error
+from app.core.errors import RouterException, ErrorCategory, normalize_upstream_error, parse_retry_after
 from app.routing.engine import RoutingEngine
 from app.core.circuit_breaker import circuit_breaker
 from app.core.crypto import decrypt_secret
@@ -473,7 +473,7 @@ class JevEngine:
             try:
                 if time.monotonic() >= deadline:
                     raise RoutingEngine._route_timeout(None)
-                dispatch = LogService.start_dispatch(provider, model_obj, telemetry_request, stream=False)
+                dispatch = LogService.start_dispatch(provider, model_obj, telemetry_request, stream=False, credential=cred)
                 async with asyncio.timeout(max(0, deadline - time.monotonic())):
                     dispatched = True
                     answers, usage = await cls._call_native_jev_upstream(provider, decrypt_secret(cred.encrypted_api_key),
@@ -484,13 +484,14 @@ class JevEngine:
                 actual = usage.get('input_tokens', 0) + usage.get('output_tokens', 0) if usage else None
                 reservation.finish(actual)
                 circuit_breaker.record_success(cred.id, model_obj.provider_model_id)
+                await circuit_breaker.flush()
                 return answers, usage
             except Exception as exc:
                 LogService.finish_dispatch(dispatch, 'FAILED', (time.perf_counter() - started) * 1000)
                 error = exc if isinstance(exc, RouterException) else normalize_upstream_error(exception=exc)
                 if not dispatched or attempt >= retry_count or not error.is_retryable or error.category == ErrorCategory.RATE_LIMIT:
                     if dispatched:
-                        RoutingEngine._record_dispatch_failure(cred, model_obj, error)
+                        await RoutingEngine._persist_dispatch_failure(cred, model_obj, error)
                     raise error
             finally:
                 reservation.finish()
@@ -499,7 +500,7 @@ class JevEngine:
                 if dispatch is not None and dispatch['status'] == 'RUNNING':
                     LogService.finish_dispatch(dispatch, 'CANCELLED', (time.perf_counter() - started) * 1000)
             if not await RoutingEngine._pause_retry(error, attempt, deadline):
-                RoutingEngine._record_dispatch_failure(cred, model_obj, error)
+                await RoutingEngine._persist_dispatch_failure(cred, model_obj, error)
                 raise error
 
     @classmethod
@@ -715,18 +716,7 @@ class JevEngine:
                 endpoint = alt_endpoint
 
         if resp.status_code != 200:
-            from email.utils import parsedate_to_datetime
-            from datetime import datetime, timezone
-            retry_after = None
-            raw_retry = resp.headers.get('Retry-After')
-            if raw_retry:
-                try:
-                    retry_after = float(raw_retry)
-                except ValueError:
-                    try:
-                        retry_after = max(0.0, (parsedate_to_datetime(raw_retry) - datetime.now(timezone.utc)).total_seconds())
-                    except (ValueError, TypeError):
-                        pass
+            retry_after = parse_retry_after(resp.headers.get('Retry-After'))
             raise normalize_upstream_error(resp.status_code, resp.text, retry_after=retry_after)
         try:
             data = resp.json()

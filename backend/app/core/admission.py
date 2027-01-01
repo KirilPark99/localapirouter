@@ -1,5 +1,6 @@
 """Process-local inference admission; discovered provider limits are metadata only."""
 from collections import deque
+from contextlib import contextmanager
 from threading import Lock
 from time import monotonic
 
@@ -29,11 +30,46 @@ class Admission:
     def __init__(self):
         self._lock = Lock()
         self._states = {}
+        self._waiters = {}
+
+    @contextmanager
+    def queue_slot(self, subject_id: int, *, namespace: str = "credential", max_waiters: int = 8):
+        """Count queued requests; refuse queueing beyond the bound."""
+        key = (namespace, subject_id)
+        with self._lock:
+            count = self._waiters.get(key, 0)
+            allowed = count < max(1, max_waiters)
+            if allowed:
+                self._waiters[key] = count + 1
+        try:
+            yield allowed
+        finally:
+            if allowed:
+                with self._lock:
+                    remaining = self._waiters.get(key, 1) - 1
+                    if remaining > 0:
+                        self._waiters[key] = remaining
+                    else:
+                        self._waiters.pop(key, None)
+
+    def waiters(self, subject_id: int, *, namespace: str = "credential") -> int:
+        with self._lock:
+            return self._waiters.get((namespace, subject_id), 0)
 
     @staticmethod
     def _deny(message, retry_after=60.0):
         raise RouterException(message, ErrorCategory.RATE_LIMIT, status_code=429,
                               retry_after=max(1.0, retry_after), raw_error={'local_admission': True})
+
+    def load(self, namespace: str, subject_id: int) -> tuple:
+        """Read-only current occupancy (active requests, last-minute events)."""
+        now = monotonic()
+        with self._lock:
+            state = self._states.get((namespace, subject_id))
+            if not state:
+                return (0, 0)
+            events = sum(1 for event in state['events'] if event[0] > now - 60)
+            return (state['active'], events)
 
     def reserve(self, namespace: str, subject_id: int, *, rpm=None, tpm=None,
                 concurrency=None, tokens: int = 0) -> Reservation:

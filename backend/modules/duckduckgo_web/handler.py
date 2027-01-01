@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional, Set, Tuple
 
 from app.adapters.base import DiscoveredModelData
-from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error
+from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error, parse_retry_after
 from app.modules.base import BaseModuleAdapter, ModuleExecutionContext, collect_chat_completion
 from app.modules.responses import invalid
 from app.schemas.chat import ChatCompletionRequest, ChatCompletionResponse, FunctionCall, ToolCall
@@ -265,11 +265,7 @@ def _error_info(body: str) -> Tuple[str, str]:
 
 
 def _retry_after(headers: Any) -> Optional[float]:
-    try:
-        value = headers.get("Retry-After")
-        return float(value) if value is not None else None
-    except (TypeError, ValueError, AttributeError):
-        return None
+    return parse_retry_after(headers.get('Retry-After')) if headers is not None else None
 
 
 def _cooldown_after(retry_after: Optional[float]) -> float:
@@ -279,12 +275,11 @@ def _cooldown_after(retry_after: Optional[float]) -> float:
 def _chat_error(status: int, body: str, retry_after: Optional[float] = None) -> RouterException:
     etype, override = _error_info(body)
     cooldown = _cooldown_after(retry_after)
-    if etype == "ERR_MODEL_RESTRICTED" or "ERR_MODEL_RESTRICTED" in body:
+    if etype == "ERR_MODEL_RESTRICTED" or body.strip() == "ERR_MODEL_RESTRICTED":
         return RouterException(
             "DuckDuckGo: выбранная модель требует DuckDuckGo Pro",
-            ErrorCategory.AUTH_ERROR,
-            status_code=403,
-            upstream_status=status,
+            ErrorCategory.MODEL_NOT_FOUND, reason="MODEL_RESTRICTED", scope="model",
+            status_code=403, upstream_status=status,
         )
     if etype == "ERR_BN_LIMIT":
         return RouterException(
@@ -298,14 +293,12 @@ def _chat_error(status: int, body: str, retry_after: Optional[float] = None) -> 
     if etype == "ERR_CHALLENGE":
         return RouterException(
             f"DuckDuckGo AI Chat: anti-bot challenge не принят (ERR_CHALLENGE{': ' + override if override else ''})",
-            ErrorCategory.UPSTREAM_5XX,
-            status_code=502,
-            upstream_status=status,
+            ErrorCategory.UPSTREAM_5XX, reason="CHALLENGE_REQUIRED", replay_safe=False,
+            status_code=502, upstream_status=status,
         )
     if status == 429:
         return RouterException(
-            "DuckDuckGo временно ограничил этот IP по частоте запросов (HTTP 429). "
-            "Привяжите прокси к профилю модуля или подождите минуту.",
+            "DuckDuckGo временно ограничил частоту запросов (HTTP 429).",
             ErrorCategory.RATE_LIMIT,
             status_code=429,
             upstream_status=status,
@@ -433,7 +426,7 @@ def _parse_tool_calls(text: str, tools: Dict[str, Any], nonce: str,
         if not name:
             continue
         supplied_nonce = obj.get("_nonce")
-        if supplied_nonce is not None and supplied_nonce != nonce:
+        if not nonce or supplied_nonce != nonce:
             continue
         args = obj.get("arguments", {})
         if isinstance(args, str):
@@ -674,8 +667,8 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
                 pass
             if exc.code == 429:
                 raise RouterException(
-                    "DuckDuckGo временно ограничил этот IP по частоте запросов (HTTP 429). "
-                    "Привяжите прокси к профилю модуля или подождите минуту.",
+                    "DuckDuckGo временно ограничил частоту запросов (HTTP 429).",
+                    upstream_status=429, stage="auth",
                     category=ErrorCategory.RATE_LIMIT,
                     status_code=429,
                     retry_after=_cooldown_after(retry_after),
@@ -892,8 +885,7 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
             aliased = MODEL_ALIASES.get(clean, clean)
             if aliased in ids:
                 return aliased
-            logger.info("DuckDuckGo model %s absent from live catalog; using %s", clean, DEFAULT_MODEL)
-            return DEFAULT_MODEL
+            raise RouterException("Model absent from DuckDuckGo catalog", ErrorCategory.MODEL_NOT_FOUND, stage="catalog")
         return clean
 
     async def chat_completions(self, request: ChatCompletionRequest, ctx: ModuleExecutionContext) -> ChatCompletionResponse:
@@ -966,6 +958,7 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
                         headers=self._request_headers(ctx, extra),
                         method="POST",
                     )
+                    object.__setattr__(request, '_upstream_submission_started', True)
                     return opener.open(request_obj, timeout=ctx.timeout or 60)
 
                 response = None
@@ -983,9 +976,9 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
                         except Exception:
                             pass
                         etype, _ = _error_info(body)
-                        retryable = attempt == 0 and (
-                            exc.code in (401, 403) or (exc.code == 418 and etype != "ERR_BN_LIMIT")
-                        )
+                        if exc.code in (401, 403, 418, 429):
+                            object.__setattr__(request, '_upstream_submission_started', False)
+                        retryable = attempt == 0 and exc.code in (401, 403, 418) and etype == 'ERR_CHALLENGE'
                         if retryable:
                             self._clear_pending(ctx)
                             auth_headers = self._acquire_auth_headers_sync(ctx, ctx.credentials.get("cookie"))
@@ -1007,7 +1000,7 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
                     response.close()
                     return
                 terminal = False
-                saw_event = False
+                saw_content = False
                 with response:
                     try:
                         content_type = str(response_headers.get("Content-Type") or "") if response_headers is not None else ""
@@ -1026,12 +1019,9 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
                         if status_code >= 400 or etype in ("ERR_MODEL_RESTRICTED", "ERR_BN_LIMIT", "ERR_CHALLENGE"):
                             raise _chat_error(status_code, body, retry_after)
                         raise RouterException(
-                            "DuckDuckGo AI Chat: anti-bot/rate-limit ответ вместо SSE. "
-                            "Повторите позже или смените прокси.",
-                            ErrorCategory.RATE_LIMIT,
-                            status_code=429,
-                            upstream_status=status_code,
-                            retry_after=_cooldown_after(retry_after),
+                            "DuckDuckGo returned a non-SSE response", ErrorCategory.UPSTREAM_5XX,
+                            upstream_status=status_code, reason='UNEXPECTED_RESPONSE',
+                            stage='response_validation', replay_safe=False,
                         )
                     for line_bytes in response:
                         if stop.is_set():
@@ -1046,9 +1036,11 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
                         try:
                             data = json.loads(raw)
                         except (ValueError, TypeError):
-                            continue
+                            data = None
                         if not isinstance(data, dict):
-                            continue
+                            raise RouterException('Invalid DuckDuckGo event', ErrorCategory.UPSTREAM_5XX,
+                                                  upstream_status=response.status, reason='UNEXPECTED_RESPONSE',
+                                                  stage='stream', replay_safe=False)
                         if data.get("error") or str(data.get("type") or "").startswith("ERR_"):
                             raw_data = json.dumps(data, ensure_ascii=False)
                             self._reset_session(ctx)
@@ -1060,22 +1052,23 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
                                     _retry_after(response_headers),
                                 )
                             raise normalize_upstream_error(response_body=data)
-                        saw_event = True
                         content = data.get("message") or data.get("content") or ""
                         if isinstance(content, str) and content:
+                            saw_content |= bool(content.strip())
                             deliver(content)
-                if not terminal and not saw_event and not stop.is_set():
+                if not stop.is_set() and not (terminal and saw_content):
                     self._reset_session(ctx)
                     raise RouterException(
-                        "DuckDuckGo AI Chat: пустой поток без SSE-событий (anti-bot/rate-limit). "
-                        "Повторите позже или смените прокси.",
-                        ErrorCategory.RATE_LIMIT,
-                        status_code=429,
-                        upstream_status=getattr(response, "status", 200),
-                        retry_after=_cooldown_after(_retry_after(response_headers)),
+                        'DuckDuckGo stream incomplete' if saw_content else 'Empty DuckDuckGo stream',
+                        ErrorCategory.UPSTREAM_5XX, upstream_status=getattr(response, 'status', None),
+                        reason='STREAM_TRUNCATED' if saw_content else 'UNEXPECTED_RESPONSE',
+                        stage='stream', replay_safe=False,
                     )
             except Exception as exc:
-                deliver(exc if isinstance(exc, RouterException) else normalize_upstream_error(exception=exc))
+                error = exc if isinstance(exc, RouterException) else normalize_upstream_error(exception=exc)
+                if getattr(request, '_upstream_submission_started', False):
+                    error.replay_safe = False
+                deliver(error)
             finally:
                 deliver(None)
 
@@ -1115,6 +1108,9 @@ class DuckDuckGoWebAdapter(BaseModuleAdapter):
                 parts.append(item)
             text = "".join(parts)
             content, calls = _parse_tool_calls(text, tools, nonce or "", request)
+            if re.search(r'<tool(?:_call)?(?:[>\s]|$)', content, re.I):
+                raise RouterException('Invalid or incomplete DuckDuckGo tool call', ErrorCategory.UPSTREAM_5XX,
+                                      reason='STREAM_TRUNCATED', stage='tool_validation', replay_safe=False)
             if calls:
                 if content:
                     yield chunk({"content": content})

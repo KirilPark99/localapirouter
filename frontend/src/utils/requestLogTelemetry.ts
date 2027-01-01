@@ -20,6 +20,25 @@ export interface LogUsage {
   source?: string;
 }
 interface Dispatch {
+  attempt_id?: string;
+  provider_id?: number | null;
+  credential_id?: number | null;
+  proxy_id?: number | null;
+  upstream_status?: number | null;
+  router_status?: string | null;
+  client_http_status?: number | null;
+  reason?: string | null;
+  scope?: string | null;
+  replay_safe?: boolean | null;
+  response_type?: string | null;
+  timeout_stage?: string | null;
+  upstream_request_id?: string | null;
+  retry_after?: number | null;
+  ttft_ms?: number | null;
+  first_delta_kind?: string | null;
+  stream_outcome?: string | null;
+  stream_events?: Record<string, boolean>;
+  timings?: Record<string, number>;
   provider?: string;
   model?: string;
   stream?: boolean;

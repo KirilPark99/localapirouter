@@ -11,7 +11,7 @@ from app.core.crypto import encrypt_secret, decrypt_secret, compute_fingerprint,
 from app.core.circuit_breaker import circuit_breaker, CredentialStatus
 from app.adapters.factory import get_adapter
 from app.services.proxy_service import ProxyService
-from app.core.errors import RouterException
+from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error
 
 class CredentialService:
     @classmethod
@@ -96,6 +96,40 @@ class CredentialService:
                 await cls.update_credential(db, current.id, CredentialUpdate(api_key=json.dumps(values)), invalidate_module=False)
                 original_secret = current.encrypted_api_key
 
+        async def read_credentials():
+            """Fresh persisted token view; raises when the profile was removed or disabled."""
+            import json
+            from app.core.database import AsyncSessionLocal
+            async with AsyncSessionLocal() as db:
+                current = await cls.get_credential(db, credential.id)
+                if current is None:
+                    raise ValueError("CLI credential was deleted during refresh")
+                if not current.enabled:
+                    raise ValueError("CLI credential is disabled")
+                raw = decrypt_secret(current.encrypted_api_key)
+                try:
+                    values = json.loads(raw)
+                except Exception as exc:
+                    raise ValueError("CLI credentials must use encrypted JSON storage") from exc
+                if not isinstance(values, dict):
+                    raise ValueError("CLI credentials must use encrypted JSON storage")
+                auth_json = values.get("auth_json")
+                if isinstance(auth_json, str) and auth_json:
+                    try:
+                        auth = json.loads(auth_json)
+                    except Exception:
+                        return values
+                    if isinstance(auth, dict):
+                        if isinstance(auth.get("tokens"), dict):
+                            values = {**values, **auth["tokens"]}
+                        else:
+                            for entry in auth.values():
+                                if isinstance(entry, dict) and ("key" in entry or "access_token" in entry):
+                                    values = {**values, **entry}
+                                    break
+                return values
+
+        configuration["read_credentials"] = read_credentials
         configuration["persist_credentials"] = persist_credentials
         return configuration
 
@@ -123,12 +157,34 @@ class CredentialService:
         return [cls._build_credential_read(c) for c in creds]
 
     @staticmethod
-    def _build_credential_read(c: ProviderCredential) -> CredentialRead:
-        cb_status = circuit_breaker.get_status(c.id)
-        status = cb_status["status"] if cb_status["status"] != CredentialStatus.UNKNOWN else c.status
-        if not c.enabled:
+    def availability_summary(credential_id: int, enabled: bool = True) -> dict:
+        """Shared status for both admin profile lists: auth, service, and generation."""
+        cb = circuit_breaker.get_status(credential_id)
+        if not enabled:
             status = CredentialStatus.DISABLED
-        cooldown_until = cb_status.get("cooldown_until") or c.cooldown_until
+            auth = service = generation = "disabled"
+        else:
+            status = cb["status"]
+            auth = "invalid" if status == CredentialStatus.INVALID else "authorized"
+            service = "cooldown" if status in (CredentialStatus.COOLDOWN, CredentialStatus.RATE_LIMITED) else "available"
+            generation = "available" if status in (CredentialStatus.HEALTHY, CredentialStatus.DEGRADED) else "limited"
+            if cb.get("model_cooldowns"):
+                generation = "model_limited" if generation == "available" else generation
+        return {"status": status, "authorization": auth, "service_availability": service,
+                "generation_availability": generation,
+                "cooldown_until": (at.isoformat() if (at := cb.get("cooldown_until")) else None),
+                "cooldown_remaining_seconds": cb.get("cooldown_remaining_seconds", 0),
+                "reason": cb.get("reason") or ("DISABLED" if not enabled else None),
+                "scope": cb.get("scope") or ("credential" if cb.get("cooldown_until") else None),
+                "model_cooldowns": cb.get("model_cooldowns"),
+                "last_generation_at": (at.isoformat() if (at := cb.get("last_generation_at")) else None)}
+
+    @staticmethod
+    def _build_credential_read(c: ProviderCredential) -> CredentialRead:
+        summary = CredentialService.availability_summary(c.id, c.enabled)
+        cb_status = circuit_breaker.get_status(c.id)
+        status = summary["status"]
+        cooldown_until = summary["cooldown_until"] or c.cooldown_until
         model_cooldowns = cb_status.get("model_cooldowns") or None
 
         return CredentialRead(
@@ -150,6 +206,13 @@ class CredentialService:
             consecutive_failures=c.consecutive_failures,
             cooldown_until=cooldown_until,
             model_cooldowns=model_cooldowns,
+            last_generation_at=cb_status.get("last_generation_at"),
+            authorization=summary["authorization"],
+            service_availability=summary["service_availability"],
+            generation_availability=summary["generation_availability"],
+            cooldown_remaining_seconds=summary["cooldown_remaining_seconds"],
+            reason=summary.get("reason"),
+            scope=summary.get("scope"),
             priority=c.priority,
             weight=c.weight,
             rpm_limit=c.rpm_limit,
@@ -298,7 +361,6 @@ class CredentialService:
             cred.proxy = proxy
         if data.enabled is not None:
             cred.enabled = data.enabled
-            circuit_breaker.reset(credential_id)
         if data.priority is not None:
             cred.priority = data.priority
         if data.weight is not None:
@@ -310,9 +372,12 @@ class CredentialService:
         if "max_concurrency" in data.model_fields_set:
             cred.max_concurrency = data.max_concurrency
 
+        if data.api_key is not None or data.enabled:
+            circuit_breaker.clear_auth(credential_id)
+        if data.api_key is not None or data.enabled is not None:
+            cred.status = circuit_breaker.get_status(credential_id)["status"] if cred.enabled else CredentialStatus.DISABLED
         await db.commit()
-        if data.api_key is not None:
-            circuit_breaker.reset(credential_id)
+        await circuit_breaker.flush()
         full_cred = await cls.get_credential(db, credential_id)
         assert full_cred is not None
         if invalidate_module and (data.api_key is not None or data.enabled is False or "proxy_id" in data.model_fields_set):
@@ -406,10 +471,11 @@ class CredentialService:
         circuit_breaker.reset(credential_id)
         await db.delete(cred)
         await db.commit()
+        await circuit_breaker.flush()
         return True
 
     @classmethod
-    async def get_subscription_limits(cls, db: AsyncSession, credential_id: int):
+    async def get_subscription_limits(cls, db: AsyncSession, credential_id: int, refresh: bool = False):
         import asyncio
         from app.modules.base import SubscriptionLimits
         cred = await cls.get_credential(db, credential_id)
@@ -425,6 +491,8 @@ class CredentialService:
                         configuration=cls.module_runtime_configuration(provider, cred),
                         proxy_url=ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None,
                         timeout=15.0,
+                        refresh=refresh,
+                        passive_only=not refresh,
                     ))
             except RouterException as exc:
                 # Provider auth failure must not expire the administrator's session.
@@ -434,7 +502,8 @@ class CredentialService:
             except Exception:
                 # Never forward upstream bodies, credentials or proxy URLs to the UI.
                 result = SubscriptionLimits(status="unavailable", message="Could not read subscription limits")
-        result.checked_at = datetime.now(timezone.utc).isoformat()
+        if not result.checked_at:
+            result.checked_at = datetime.now(timezone.utc).isoformat()
         return result
 
     @classmethod
@@ -499,12 +568,16 @@ class CredentialService:
             latency_ms = round((time.perf_counter() - t0) * 1000, 2)
 
             if success:
-                cred.status = CredentialStatus.HEALTHY
+                # A profile check proves authorization, not generation capacity.
+                circuit_breaker.clear_auth(credential_id)
                 cred.last_success_at = now
-                cred.last_error = None
-                cred.consecutive_failures = 0
-                circuit_breaker.reset(credential_id)
+                cb = circuit_breaker.get_status(credential_id)
+                cred.status = cb["status"]
+                cred.cooldown_until = cb["cooldown_until"]
+                cred.last_error = cb.get("last_error") if cb.get("cooldown_until") else None
+                cred.consecutive_failures = 0 if cb["status"] in (CredentialStatus.HEALTHY, CredentialStatus.DEGRADED) else cred.consecutive_failures
                 await db.commit()
+                await circuit_breaker.flush()
                 return CredentialTestResult(
                     success=True,
                     latency_ms=latency_ms,
@@ -512,26 +585,41 @@ class CredentialService:
                     models_found=models_count,
                 )
             else:
-                cred.status = CredentialStatus.INVALID
+                # A tuple False must go through the breaker too, otherwise the DB shows INVALID while
+                # availability_summary reads HEALTHY from memory. Non-auth failures never mark INVALID.
+                normalized = normalize_upstream_error(exception=None, response_body=msg)
+                lowered = msg.lower()
+                is_rate_limit = "429" in msg or normalized.category == ErrorCategory.RATE_LIMIT
+                category = ErrorCategory.RATE_LIMIT if is_rate_limit else ErrorCategory.AUTH_ERROR
+                delay = normalized.retry_after if is_rate_limit else None
+                quota_scope = "credential" if is_rate_limit else None
+                circuit_breaker.record_failure(credential_id, category, delay, msg, quota_scope=quota_scope)
+                cb = circuit_breaker.get_status(credential_id)
+                cred.status = cb["status"]
+                cred.cooldown_until = cb["cooldown_until"]
+                cred.consecutive_failures = cb["consecutive_failures"]
                 cred.last_error = msg
-                cred.consecutive_failures += 1
                 await db.commit()
+                await circuit_breaker.flush()
                 return CredentialTestResult(
                     success=False,
                     latency_ms=latency_ms,
                     message=msg,
                     models_found=0,
+                    error_category=category.value,
                 )
         except RouterException as re:
             latency_ms = round((time.perf_counter() - t0) * 1000, 2)
             cred.last_error = re.message
-            cred.consecutive_failures += 1
             quota = {key: getattr(re, key) for key in ('quota_scope', 'quota_project', 'quota_limits')
                      if getattr(re, key, None) is not None}
             circuit_breaker.record_failure(credential_id, re.category, re.retry_after, re.message, **quota)
             cb = circuit_breaker.get_status(credential_id)
             cred.status = cb["status"]
+            cred.cooldown_until = cb["cooldown_until"]
+            cred.consecutive_failures = cb["consecutive_failures"]
             await db.commit()
+            await circuit_breaker.flush()
             return CredentialTestResult(
                 success=False,
                 latency_ms=latency_ms,
@@ -541,15 +629,19 @@ class CredentialService:
             )
         except Exception as e:
             latency_ms = round((time.perf_counter() - t0) * 1000, 2)
-            cred.status = CredentialStatus.DEGRADED
+            circuit_breaker.record_failure(credential_id, ErrorCategory.NETWORK_ERROR, error_message=str(e))
+            cb = circuit_breaker.get_status(credential_id)
+            cred.status = cb["status"]
             cred.last_error = str(e)
-            cred.consecutive_failures += 1
+            cred.consecutive_failures = cb["consecutive_failures"]
             await db.commit()
+            await circuit_breaker.flush()
             return CredentialTestResult(
                 success=False,
                 latency_ms=latency_ms,
                 message=str(e),
                 models_found=0,
+                error_category=ErrorCategory.NETWORK_ERROR.value,
             )
 
     @classmethod
@@ -557,11 +649,12 @@ class CredentialService:
         circuit_breaker.reset(credential_id)
         cred = await cls.get_credential(db, credential_id)
         if cred:
-            cred.status = CredentialStatus.HEALTHY
+            cred.status = CredentialStatus.DISABLED if not cred.enabled else CredentialStatus.HEALTHY
             cred.consecutive_failures = 0
             cred.last_error = None
             cred.cooldown_until = None
             await db.commit()
+        await circuit_breaker.flush()
 
     @classmethod
     async def set_model_preferences(cls, db: AsyncSession, credential_id: int, model_ids: List[int]):

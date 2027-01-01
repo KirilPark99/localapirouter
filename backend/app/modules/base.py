@@ -82,6 +82,8 @@ class SubscriptionLimit(BaseModel):
     unit: Optional[str] = None
     reset_at: Optional[str] = None
     window_seconds: Optional[int] = Field(default=None, ge=0)
+    source: Optional[str] = None
+    observed_at: Optional[str] = None
 
 
 class SubscriptionLimits(BaseModel):
@@ -90,6 +92,7 @@ class SubscriptionLimits(BaseModel):
     limits: List[SubscriptionLimit] = Field(default_factory=list)
     message: Optional[str] = None
     checked_at: Optional[str] = None
+    source: Optional[str] = None
     reset_credits_available: Optional[int] = Field(default=None, ge=0, strict=True)
 
 
@@ -180,6 +183,17 @@ class BaseModuleAdapter(ABC):
         if ctx.proxy_url:
             client_kwargs["proxy"] = ctx.proxy_url
 
+        async def _on_request(request):
+            from app.services.log_service import LogService
+            LogService.observe_http_request()
+
+        async def _on_response(response):
+            from app.services.log_service import LogService
+            LogService.observe_http_response(response)
+
+        hooks = client_kwargs.setdefault("event_hooks", {})
+        hooks.setdefault("request", []).append(_on_request)
+        hooks.setdefault("response", []).append(_on_response)
         return httpx.AsyncClient(**client_kwargs)
 
 

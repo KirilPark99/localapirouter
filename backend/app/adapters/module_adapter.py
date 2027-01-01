@@ -89,8 +89,12 @@ class CustomModuleAdapter(BaseProviderAdapter):
         configuration: Dict[str, Any],
         proxy_url: Optional[str] = None,
         timeout: float = 30.0,
+        refresh: bool = False,
+        passive_only: bool = False,
     ):
         adapter, ctx = self._resolve_context(api_key, configuration, proxy_url, timeout)
+        ctx.extra_config["refresh_limits"] = bool(refresh)
+        ctx.extra_config["passive_only"] = bool(passive_only)
         return await adapter.get_subscription_limits(ctx)
 
     async def reset_subscription_limits(self, api_key: str, configuration: Dict[str, Any],
@@ -141,6 +145,24 @@ class CustomModuleAdapter(BaseProviderAdapter):
         async with aclosing(adapter.stream_chat(request, ctx)) as source:
             async for chunk in source:
                 yield chunk
+
+    async def responses_native(
+        self,
+        *,
+        api_key: str,
+        model_id: str,
+        payload: Dict[str, Any],
+        extra_headers: Dict[str, Any],
+        configuration: Dict[str, Any],
+        proxy_url: Optional[str] = None,
+        timeout: float = 60.0,
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        adapter, ctx = self._resolve_context(api_key, configuration, proxy_url, timeout, model_id, extra_headers)
+        if not hasattr(adapter, "responses_native"):
+            raise RouterException("This provider does not support native Responses", ErrorCategory.INVALID_REQUEST, status_code=400)
+        async with aclosing(adapter.responses_native(payload, ctx)) as source:
+            async for event in source:
+                yield event
 
     def normalize_error(
         self,

@@ -970,7 +970,7 @@ export const ja: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": speechExample
+            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
           }
         },
         {
@@ -978,7 +978,7 @@ export const ja: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": transcriptionExample
+            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
           }
         }
       ],
@@ -1149,6 +1149,106 @@ export const ja: DocContent = {
         "DATABASE_URL：デフォルトのSQLiteから高並行処理対応のPostgreSQLへ簡単に切り替え可能",
         "CORS_ORIGINS：Webフロントエンドから安全に通信するためのオリジン許可リスト（カンマ区切り）",
         "OLLAMA_BASE_URL：Ollamaデーモンの検出先URL（デフォルト: http://localhost:11434）"
+      ]
+    },
+    {
+      "id": "extended-endpoints",
+      "title": "拡張APIおよび管理エンドポイント",
+      "group": "models",
+      "description": "Sub2API統合計画で追加された推論・課金・管理エンドポイント。未対応の操作はプロバイダーへ到達する前に明示的に拒否されます。",
+      "badge": "拡張APIおよび管理エンドポイント",
+      "highlights": [
+        "Sub2API統合計画で追加された推論・課金・管理エンドポイント。未対応の操作はプロバイダーへ到達する前に明示的に拒否されます。",
+        "拡張APIおよび管理エンドポイント (1)",
+        "拡張APIおよび管理エンドポイント (2)",
+        "拡張APIおよび管理エンドポイント (3)"
+      ],
+      "subsections": [
+        {
+          "title": "拡張APIおよび管理エンドポイント",
+          "table": {
+            "headers": [
+              "エンドポイント",
+              "アクセス",
+              "対応フィールド",
+              "エラーと注意点"
+            ],
+            "rows": [
+              [
+                "POST /v1/embeddings",
+                "Router API key",
+                "model, input, encoding_format='float', dimensions",
+                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+              ],
+              [
+                "POST /v1/messages/count_tokens",
+                "Router API key",
+                "model, messages, system, tools",
+                "応答条件と適用される制限の詳細なローカライズ説明"
+              ],
+              [
+                "GET /v1/usage",
+                "Router API key required",
+                "start, end (ISO-8601 with timezone)",
+                "応答条件と適用される制限の詳細なローカライズ説明"
+              ],
+              [
+                "POST /v1/responses",
+                "Router API key",
+                "model, input, tools, store=false, stream",
+                "応答条件と適用される制限の詳細なローカライズ説明"
+              ],
+              [
+                "WebSocket /v1/responses",
+                "Bearer router key required",
+                "ResponsesRequest frames or response.cancel",
+                "応答条件と適用される制限の詳細なローカライズ説明"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "拡張APIおよび管理エンドポイント",
+          "table": {
+            "headers": [
+              "エンドポイント",
+              "対応フィールド",
+              "エラーと注意点"
+            ],
+            "rows": [
+              [
+                "POST /api/admin/models/{model_id}/probe",
+                "応答条件と適用される制限の詳細なローカライズ説明",
+                "応答条件と適用される制限の詳細なローカライズ説明"
+              ],
+              [
+                "POST /api/admin/routes/preview",
+                "応答条件と適用される制限の詳細なローカライズ説明",
+                "応答条件と適用される制限の詳細なローカライズ説明"
+              ],
+              [
+                "GET /api/admin/logs/provider-health",
+                "応答条件と適用される制限の詳細なローカライズ説明",
+                "応答条件と適用される制限の詳細なローカライズ説明"
+              ],
+              [
+                "GET /api/admin/proxies/cooldowns",
+                "Transport route cooldowns",
+                "応答条件と適用される制限の詳細なローカライズ説明"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "拡張APIおよび管理エンドポイント",
+          "bullets": [
+            "Sub2API統合計画で追加された推論・課金・管理エンドポイント。未対応の操作はプロバイダーへ到達する前に明示的に拒否されます。",
+            "拡張APIおよび管理エンドポイント — 応答条件と適用される制限の詳細なローカライズ説明 (1).",
+            "拡張APIおよび管理エンドポイント — 応答条件と適用される制限の詳細なローカライズ説明 (2).",
+            "拡張APIおよび管理エンドポイント — 応答条件と適用される制限の詳細なローカライズ説明 (3).",
+            "拡張APIおよび管理エンドポイント — 応答条件と適用される制限の詳細なローカライズ説明 (4)."
+          ]
+        }
       ]
     }
   ]

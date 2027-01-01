@@ -14,7 +14,7 @@ from typing import NoReturn
 
 import httpx
 from app.adapters.base import DiscoveredModelData
-from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error
+from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error, parse_retry_after
 from app.modules.base import BaseModuleAdapter, collect_chat_completion
 from app.modules.responses import invalid
 
@@ -411,7 +411,9 @@ def check_status(response, body=b""):
         raise RouterException("Claude Web browser challenge; supplied session could not pass it",
                               ErrorCategory.UPSTREAM_5XX, status_code=502, upstream_status=403)
     value = response.headers.get("retry-after", "")
-    retry = float(value) if re.fullmatch(r"\d{1,5}", value) and int(value) <= 86400 else None
+    retry = parse_retry_after(value)
+    if retry is not None and retry > 86400:
+        retry = None
     raise normalize_upstream_error(status_code=status if 400 <= status <= 599 else 502,
         response_body=f"Claude Web API error ({status})", retry_after=retry)
 

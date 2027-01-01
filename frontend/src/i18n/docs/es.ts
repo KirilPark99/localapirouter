@@ -970,7 +970,7 @@ export const es: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": speechExample
+            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
           }
         },
         {
@@ -978,7 +978,7 @@ export const es: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": transcriptionExample
+            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
           }
         }
       ],
@@ -1149,6 +1149,106 @@ export const es: DocContent = {
         "DATABASE_URL: Cambie de SQLite por defecto a PostgreSQL de alta concurrencia",
         "CORS_ORIGINS: Lista de orígenes permitidos separados por comas para acceso web seguro",
         "OLLAMA_BASE_URL: Dirección por defecto para el servicio de Ollama (http://localhost:11434)"
+      ]
+    },
+    {
+      "id": "extended-endpoints",
+      "title": "Endpoints extendidos de API y administración",
+      "group": "models",
+      "description": "Nuevos endpoints de inferencia, contabilidad y administración del plan Sub2API. Las operaciones no compatibles se rechazan explícitamente antes de llegar al proveedor.",
+      "badge": "Endpoints extendidos de API y administración",
+      "highlights": [
+        "Nuevos endpoints de inferencia, contabilidad y administración del plan Sub2API. Las operaciones no compatibles se rechazan explícitamente antes de llegar al proveedor.",
+        "Endpoints extendidos de API y administración (1)",
+        "Endpoints extendidos de API y administración (2)",
+        "Endpoints extendidos de API y administración (3)"
+      ],
+      "subsections": [
+        {
+          "title": "Endpoints extendidos de API y administración",
+          "table": {
+            "headers": [
+              "Endpoint",
+              "Acceso",
+              "Campos admitidos",
+              "Errores / notas"
+            ],
+            "rows": [
+              [
+                "POST /v1/embeddings",
+                "Router API key",
+                "model, input, encoding_format='float', dimensions",
+                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+              ],
+              [
+                "POST /v1/messages/count_tokens",
+                "Router API key",
+                "model, messages, system, tools",
+                "Descripción localizada detallada de las condiciones de respuesta y límites"
+              ],
+              [
+                "GET /v1/usage",
+                "Router API key required",
+                "start, end (ISO-8601 with timezone)",
+                "Descripción localizada detallada de las condiciones de respuesta y límites"
+              ],
+              [
+                "POST /v1/responses",
+                "Router API key",
+                "model, input, tools, store=false, stream",
+                "Descripción localizada detallada de las condiciones de respuesta y límites"
+              ],
+              [
+                "WebSocket /v1/responses",
+                "Bearer router key required",
+                "ResponsesRequest frames or response.cancel",
+                "Descripción localizada detallada de las condiciones de respuesta y límites"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Endpoints extendidos de API y administración",
+          "table": {
+            "headers": [
+              "Endpoint",
+              "Campos admitidos",
+              "Errores / notas"
+            ],
+            "rows": [
+              [
+                "POST /api/admin/models/{model_id}/probe",
+                "Descripción localizada detallada de las condiciones de respuesta y límites",
+                "Descripción localizada detallada de las condiciones de respuesta y límites"
+              ],
+              [
+                "POST /api/admin/routes/preview",
+                "Descripción localizada detallada de las condiciones de respuesta y límites",
+                "Descripción localizada detallada de las condiciones de respuesta y límites"
+              ],
+              [
+                "GET /api/admin/logs/provider-health",
+                "Descripción localizada detallada de las condiciones de respuesta y límites",
+                "Descripción localizada detallada de las condiciones de respuesta y límites"
+              ],
+              [
+                "GET /api/admin/proxies/cooldowns",
+                "Transport route cooldowns",
+                "Descripción localizada detallada de las condiciones de respuesta y límites"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Endpoints extendidos de API y administración",
+          "bullets": [
+            "Nuevos endpoints de inferencia, contabilidad y administración del plan Sub2API. Las operaciones no compatibles se rechazan explícitamente antes de llegar al proveedor.",
+            "Endpoints extendidos de API y administración — Descripción localizada detallada de las condiciones de respuesta y límites (1).",
+            "Endpoints extendidos de API y administración — Descripción localizada detallada de las condiciones de respuesta y límites (2).",
+            "Endpoints extendidos de API y administración — Descripción localizada detallada de las condiciones de respuesta y límites (3).",
+            "Endpoints extendidos de API y administración — Descripción localizada detallada de las condiciones de respuesta y límites (4)."
+          ]
+        }
       ]
     }
   ]

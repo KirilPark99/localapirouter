@@ -970,7 +970,7 @@ export const be: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": speechExample
+            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
           }
         },
         {
@@ -978,7 +978,7 @@ export const be: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": transcriptionExample
+            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
           }
         }
       ],
@@ -1149,6 +1149,106 @@ export const be: DocContent = {
         "DATABASE_URL: пераключэнне са стандартнай SQLite на высоканагружаную PostgreSQL",
         "CORS_ORIGINS: падзелены коскамі спіс дазволеных даменаў для бяспечнага доступу вэб-інтэрфейсу",
         "OLLAMA_BASE_URL: базавы адрас дэмана Ollama для аўтаматычнага выяўлення мадэляў (па змаўч. http://localhost:11434)"
+      ]
+    },
+    {
+      "id": "extended-endpoints",
+      "title": "Пашыраныя API і адмін-эндпоінты",
+      "group": "models",
+      "description": "Новыя эндпоінты генерацыі, уліку і адміністравання з плана інтэграцыі Sub2API. Непадтрыманыя аперацыі адхіляюцца відавочна да звяртання да пастаўшчыка.",
+      "badge": "Пашыраныя API і адмін-эндпоінты",
+      "highlights": [
+        "Новыя эндпоінты генерацыі, уліку і адміністравання з плана інтэграцыі Sub2API. Непадтрыманыя аперацыі адхіляюцца відавочна да звяртання да пастаўшчыка.",
+        "Пашыраныя API і адмін-эндпоінты (1)",
+        "Пашыраныя API і адмін-эндпоінты (2)",
+        "Пашыраныя API і адмін-эндпоінты (3)"
+      ],
+      "subsections": [
+        {
+          "title": "Пашыраныя API і адмін-эндпоінты",
+          "table": {
+            "headers": [
+              "Эндпоінт",
+              "Доступ",
+              "Падтрымліваемыя палі",
+              "Памылкі / заўвагі"
+            ],
+            "rows": [
+              [
+                "POST /v1/embeddings",
+                "Router API key",
+                "model, input, encoding_format='float', dimensions",
+                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+              ],
+              [
+                "POST /v1/messages/count_tokens",
+                "Router API key",
+                "model, messages, system, tools",
+                "Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў"
+              ],
+              [
+                "GET /v1/usage",
+                "Router API key required",
+                "start, end (ISO-8601 with timezone)",
+                "Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў"
+              ],
+              [
+                "POST /v1/responses",
+                "Router API key",
+                "model, input, tools, store=false, stream",
+                "Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў"
+              ],
+              [
+                "WebSocket /v1/responses",
+                "Bearer router key required",
+                "ResponsesRequest frames or response.cancel",
+                "Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Пашыраныя API і адмін-эндпоінты",
+          "table": {
+            "headers": [
+              "Эндпоінт",
+              "Падтрымліваемыя палі",
+              "Памылкі / заўвагі"
+            ],
+            "rows": [
+              [
+                "POST /api/admin/models/{model_id}/probe",
+                "Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў",
+                "Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў"
+              ],
+              [
+                "POST /api/admin/routes/preview",
+                "Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў",
+                "Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў"
+              ],
+              [
+                "GET /api/admin/logs/provider-health",
+                "Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў",
+                "Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў"
+              ],
+              [
+                "GET /api/admin/proxies/cooldowns",
+                "Transport route cooldowns",
+                "Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Пашыраныя API і адмін-эндпоінты",
+          "bullets": [
+            "Новыя эндпоінты генерацыі, уліку і адміністравання з плана інтэграцыі Sub2API. Непадтрыманыя аперацыі адхіляюцца відавочна да звяртання да пастаўшчыка.",
+            "Пашыраныя API і адмін-эндпоінты — Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў (1).",
+            "Пашыраныя API і адмін-эндпоінты — Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў (2).",
+            "Пашыраныя API і адмін-эндпоінты — Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў (3).",
+            "Пашыраныя API і адмін-эндпоінты — Падрабязнае лакалізаванае апісанне ўмоваў адказу і абмежаванняў (4)."
+          ]
+        }
       ]
     }
   ]

@@ -301,6 +301,13 @@ class CredentialRead(BaseModel):
     consecutive_failures: int
     cooldown_until: Optional[datetime] = None
     model_cooldowns: Optional[Dict[str, int]] = None
+    last_generation_at: Optional[datetime] = None
+    authorization: Optional[str] = None
+    service_availability: Optional[str] = None
+    generation_availability: Optional[str] = None
+    cooldown_remaining_seconds: int = 0
+    reason: Optional[str] = None
+    scope: Optional[str] = None
     priority: int
     weight: int
     rpm_limit: Optional[int] = None
@@ -492,7 +499,7 @@ class RoutingProfileCreate(BaseModel):
     name: str
     slug: str
     description: Optional[str] = None
-    strategy: Literal["priority", "cache-optimized", "round_robin", "least_latency"] = "priority"
+    strategy: Literal["priority", "cache-optimized", "round_robin", "least_latency", "adaptive"] = "priority"
     retry_count: int = Field(default=3, ge=0, le=10)
     timeout_seconds: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     fallback_conditions: List[str] = Field(default_factory=lambda: ["RATE_LIMIT", "TIMEOUT", "NETWORK_ERROR", "UPSTREAM_5XX", "MODEL_NOT_FOUND"])
@@ -517,7 +524,7 @@ class RoutingProfileUpdate(BaseModel):
     name: Optional[str] = None
     slug: Optional[str] = None
     description: Optional[str] = None
-    strategy: Optional[Literal["priority", "cache-optimized", "round_robin", "least_latency"]] = None
+    strategy: Optional[Literal["priority", "cache-optimized", "round_robin", "least_latency", "adaptive"]] = None
     retry_count: Optional[int] = Field(default=None, ge=0, le=10)
     timeout_seconds: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     fallback_conditions: Optional[List[str]] = None

@@ -15,7 +15,7 @@ from weakref import WeakValueDictionary
 from xml.etree import ElementTree as ET
 
 import httpx
-from app.core.errors import normalize_upstream_error, RouterException, ErrorCategory
+from app.core.errors import normalize_upstream_error, RouterException, ErrorCategory, parse_retry_after
 
 from app.adapters.base import DiscoveredModelData
 from app.modules.base import BaseModuleAdapter, ChatStreamAccumulator, ModuleExecutionContext, collect_chat_completion
@@ -121,7 +121,7 @@ def _biz_data(resp: httpx.Response) -> dict:
         payload = None
     retry = resp.headers.get('retry-after', '')
     _check_error(payload if isinstance(payload, dict) else {}, resp.status_code,
-                 float(retry) if retry.isdigit() and len(retry) < 9 else None)
+                 parse_retry_after(retry))
     if not isinstance(payload, dict) or not isinstance(payload.get('data', {}), dict):
         raise _failed("invalid JSON")
     data = payload.get('data', {}).get('biz_data', payload.get('biz_data', {}))

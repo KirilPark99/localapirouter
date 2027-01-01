@@ -6,6 +6,7 @@ from app.api.deps import get_current_admin
 from app.services.model_discovery_service import DuplicateModelError, ModelDiscoveryService
 from app.services.model_ratings_service import ModelRatingsService
 from app.services.model_limits_service import ModelLimitsService
+from app.services.model_probe_service import ModelProbeService
 from app.schemas.entities import DiscoveredModelRead, DiscoveredModelUpdate, ManualModelCreate, ModelLimitsRead
 from app.core.errors import RouterException
 
@@ -156,6 +157,34 @@ async def delete_model(
     if not success:
         raise HTTPException(status_code=404, detail="Model not found")
     return {"message": "Model deleted"}
+
+@router.post("/{model_id}/probe")
+async def probe_model_capabilities(
+    model_id: int,
+    payload: dict,
+    username: str = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    checks = payload.get("checks") or []
+    credential_id = payload.get("credential_id")
+    if not isinstance(credential_id, int) or not isinstance(checks, list) or not all(isinstance(c, str) for c in checks):
+        raise HTTPException(400, "credential_id and checks are required")
+    try:
+        return await ModelProbeService.probe(db, model_id, credential_id, checks)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except RouterException as exc:
+        raise HTTPException(exc.status_code or 502, exc.message)
+
+
+@router.get("/{model_id}/probe")
+async def get_model_probe_matrix(
+    model_id: int,
+    username: str = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return await ModelProbeService.get_matrix(db, model_id)
+
 
 @router.get("/{model_id}/limits", response_model=ModelLimitsRead)
 async def get_model_limits(

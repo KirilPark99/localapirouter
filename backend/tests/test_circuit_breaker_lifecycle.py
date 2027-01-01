@@ -1,97 +1,70 @@
-import pytest
-import uuid
-import time
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
-from app.main import app
+import pytest
+from app.core import circuit_breaker as breaker
+from app.core.crypto import encrypt_secret
 from app.core.database import AsyncSessionLocal
-from app.models.entities import Provider, ProviderCredential
-from app.core.circuit_breaker import circuit_breaker
 from app.core.errors import ErrorCategory
-from app.services.credential_service import CredentialService
-from app.services.auth_service import AuthService
+from app.models.entities import Provider, ProviderCredential
+from app.services import credential_service as service
+from app.schemas.entities import CredentialUpdate
 
 
 @pytest.mark.asyncio
-async def test_circuit_breaker_full_lifecycle():
-    """
-    Verifies:
-    1) Key starts as HEALTHY and available;
-    2) Successive failures transition key to COOLDOWN / RATE_LIMITED;
-    3) Key in cooldown is marked not available;
-    4) Manual reset via admin endpoint resets status back to HEALTHY.
-    """
-    run_id = uuid.uuid4().hex[:8]
+async def test_probe_rotation_and_restart(monkeypatch):
+    class Clock(datetime):
+        current = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    monkeypatch.setattr(breaker, 'datetime', Clock)
+    cb = breaker.CircuitBreaker()
+    monkeypatch.setattr(service, 'circuit_breaker', cb)
+    adapter = AsyncMock()
+    adapter.validate_credentials.return_value = (True, 'ok', 1)
+    monkeypatch.setattr(service, 'get_adapter', lambda _: adapter)
+    api = service.CredentialService
     async with AsyncSessionLocal() as db:
-        p = Provider(
-            name="CB Provider", slug=f"cb-{run_id}", adapter_type="openai",
-            base_url="https://api.openai.com/v1", models_endpoint="/models",
-            chat_endpoint="/chat/completions", enabled=True,
-            auth_type="bearer", auth_header="Authorization",
-        )
+        p = Provider(name='test', slug=uuid4().hex, adapter_type='custom_module',
+                     base_url='https://fixture.invalid', configuration={'module_id': 'kimi_web'})
         db.add(p)
+        await db.flush()
+        profiles = [ProviderCredential(provider_id=p.id, name=name, encrypted_api_key=encrypt_secret('{}'),
+                                      key_fingerprint=uuid4().hex, masked_key='test') for name in 'abc']
+        db.add_all(profiles)
         await db.commit()
-        await db.refresh(p)
-
-        c = await CredentialService.create_credential(db, data=type("Obj", (), {
-            "provider_id": p.id, "name": "CB Key", "api_key": f"sk-cb-{run_id}",
-            "proxy_id": None, "priority": 1, "weight": 1, "rpm_limit": None,
-            "tpm_limit": None, "max_concurrency": None,
-        })())
-        cred_id = c.id
-
-    # 1. Initially Available
-    circuit_breaker.reset(cred_id)
-    avail, reason = circuit_breaker.is_available(cred_id)
-    assert avail is True
-    st = circuit_breaker.get_status(cred_id)
-    assert st["status"] == "HEALTHY"
-    assert st["consecutive_failures"] == 0
-
-    # 2. Record multiple failures to trigger circuit breaking
-    for _ in range(5):
-        circuit_breaker.record_failure(
-            cred_id,
-            category=ErrorCategory.RATE_LIMIT,
-            retry_after=60,
-            error_message="Too Many Requests",
-        )
-
-    st_failed = circuit_breaker.get_status(cred_id)
-    assert st_failed["consecutive_failures"] >= 5
-    assert st_failed["status"] in ("RATE_LIMITED", "COOLDOWN", "DEGRADED")
-    # Not available while in active cooldown
-    avail_failed, _ = circuit_breaker.is_available(cred_id)
-    assert avail_failed is False
-
-    # 3. A late success cannot erase cooldown; an admitted success after expiry recovers.
-    from datetime import datetime, timezone, timedelta
-    circuit_breaker.record_success(cred_id)
-    assert not circuit_breaker.is_available(cred_id)[0]
-    circuit_breaker._cooldown_until[cred_id] = datetime.now(timezone.utc) - timedelta(seconds=1)
-    circuit_breaker.record_success(cred_id)
-    st_recovered = circuit_breaker.get_status(cred_id)
-    assert st_recovered["status"] == "HEALTHY"
-    assert st_recovered["consecutive_failures"] == 0
-    avail_rec, _ = circuit_breaker.is_available(cred_id)
-    assert avail_rec is True
-
-    # 4. Trigger failure again and test manual reset via Admin API
-    for _ in range(5):
-        circuit_breaker.record_failure(cred_id, category=ErrorCategory.UPSTREAM_5XX, retry_after=120)
-    avail_5xx, _ = circuit_breaker.is_available(cred_id)
-    assert avail_5xx is False
-
-    token = AuthService.create_access_token("admin")
-    headers = {"Authorization": f"Bearer {token}"}
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        reset_res = await client.post(f"/api/admin/credentials/{cred_id}/reset-circuit-breaker", headers=headers)
-        assert reset_res.status_code == 200
-        assert "Circuit breaker reset to HEALTHY" in reset_res.json()["message"]
-
-    # Verify circuit breaker is now healthy and available again
-    avail_final, _ = circuit_breaker.is_available(cred_id)
-    assert avail_final is True
-    assert circuit_breaker.get_status(cred_id)["status"] == "HEALTHY"
+        a, b, c = (item.id for item in profiles)
+        await cb.restore(db)
+        cb.record_failure(b, ErrorCategory.RATE_LIMIT, 1, quota_project='projects/123')
+        cb.record_failure(a, ErrorCategory.RATE_LIMIT, 300, 'private', 'A', quota_project='projects/123',
+                          quota_limits=[{'scope':'project','retry_after':60}, {'scope':'model','retry_after':300}])
+        await cb.flush()
+        Clock.current += timedelta(seconds=45)
+        cb.record_failure(a, ErrorCategory.RATE_LIMIT, 5, model_id='A')
+        cb.record_failure(a, ErrorCategory.AUTH_ERROR)
+        await cb.flush()
+        assert (await api.test_credential(db, a)).success
+        assert cb.availability_error(a, 'B').retry_after == 15
+        assert cb.availability_error(b, 'A').retry_after == 15
+        assert cb.is_available(c, 'A')[0]
+        await api.update_credential(db, a, CredentialUpdate(api_key='{"access_token":"new"}'))
+        Clock.current += timedelta(seconds=30)
+        fresh = breaker.CircuitBreaker()
+        await fresh.restore(db)
+        assert fresh.availability_error(a, 'A').retry_after == 225
+        assert fresh.is_available(a, 'B')[0] and fresh.is_available(b, 'A')[0]
+        assert fresh.get_status(a)['last_generation_at'] is None
+        Clock.current += timedelta(seconds=225)
+        assert fresh.is_available(a, 'A')[0]
+        fresh.record_success(a, 'A')
+        fresh.record_failure(a, ErrorCategory.RATE_LIMIT, 123, quota_scope='credential')
+        await fresh.flush()
+        monkeypatch.setattr(service, 'circuit_breaker', fresh)
+        await api.reset_circuit_breaker(db, a)
+        await cb.restore(db)
+        assert cb.is_available(a, 'B')[0]
+        assert cb.get_status(a)['last_generation_at'] == Clock.current

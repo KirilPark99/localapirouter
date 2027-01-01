@@ -25,6 +25,9 @@ wheels/
 # Databases & local state
 *.db
 *.db-*
+*.db.*.bak-*
+*.db.migrate.lock
+*.db[?]*
 *.sqlite
 *.sqlite3
 *.sqlite-*

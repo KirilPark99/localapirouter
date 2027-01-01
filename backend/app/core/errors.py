@@ -1,3 +1,4 @@
+from email.utils import parsedate_to_datetime
 from enum import Enum
 from typing import Any, Optional
 from datetime import datetime, timedelta, timezone
@@ -77,6 +78,9 @@ class RouterException(Exception):
         quota_scope: str | None = None,
         quota_project: str | None = None,
         quota_limits: list[dict[str, Any]] | None = None,
+        reason: str | None = None,
+        stage: str = 'upstream',
+        scope: str | None = None,
     ):
         super().__init__(message)
         self.message = message
@@ -90,6 +94,16 @@ class RouterException(Exception):
         self.quota_scope = quota_scope
         self.quota_project = quota_project
         self.quota_limits = quota_limits
+        self.stage = stage
+        self.scope = scope or quota_scope or {
+            ErrorCategory.AUTH_ERROR: 'credential', ErrorCategory.MODEL_NOT_FOUND: 'model',
+            ErrorCategory.NETWORK_ERROR: 'transport', ErrorCategory.TIMEOUT: 'transport',
+        }.get(category, 'request')
+        self.reason = reason or {
+            ErrorCategory.AUTH_ERROR: 'AUTH_INVALID',
+            ErrorCategory.RATE_LIMIT: {'credential': 'ACCOUNT_RATE_LIMIT', 'model': 'MODEL_RATE_LIMIT',
+                                       'project': 'PROJECT_RATE_LIMIT'}.get(quota_scope, 'RATE_LIMIT'),
+        }.get(category, category.value)
 
     @property
     def is_retryable(self) -> bool:
@@ -125,6 +139,24 @@ def _positive_delay(value: Any) -> float | None:
         except (OverflowError, ValueError):
             pass
     return None
+
+
+def parse_retry_after(value: Any, now: datetime | None = None) -> float | None:
+    """Seconds or HTTP date; zero means expired, None means invalid/absent."""
+    if not isinstance(value, str) or len(value) > 128:
+        return None
+    value = value.strip()
+    try:
+        if re.fullmatch(r'[0-9]+(?:\.[0-9]+)?', value):
+            seconds = float(value)
+        else:
+            at = parsedate_to_datetime(value)
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            seconds = max(0.0, (at - (now or datetime.now(timezone.utc))).total_seconds())
+        return seconds if seconds <= 2**31 - 1 else None
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def _retry_delay(value: Any) -> float | None:
@@ -213,6 +245,18 @@ def _quota_details(error: dict, message: str, retry_after: Any) -> tuple[str | N
     supplied_delay = _positive_delay(retry_after)
     if supplied_delay is not None:
         delays.append(supplied_delay)
+    # OpenAI/Codex 429 bodies carry resets_in_seconds / resets_at (epoch) and limit_window_minutes.
+    if str(error.get("type") or error.get("code") or "").lower() == "usage_limit_reached":
+        if not scope:
+            scope = "credential"
+        body_delay = _positive_delay(error.get("resets_in_seconds"))
+        if body_delay is not None:
+            delays.append(body_delay)
+        resets_at = _positive_delay(error.get("resets_at"))
+        if resets_at is not None:
+            until_reset = resets_at - datetime.now(timezone.utc).timestamp()
+            if until_reset > 0:
+                delays.append(until_reset)
     base_delay = max(delays, default=None)
     # Gemini RPD resets at midnight Pacific, not 24h from the failure.
     # https://ai.google.dev/gemini-api/docs/rate-limits
@@ -259,6 +303,10 @@ def normalize_upstream_error(
 ) -> RouterException:
     """Normalize any upstream HTTP status code, response body, or Python exception into RouterException."""
     if exception is not None:
+        if isinstance(exception, httpx.ProxyError):
+            # Proxy handshake/connect failed before target request bytes were sent: replay on another exit is safe.
+            return RouterException('Upstream proxy connection failed', ErrorCategory.NETWORK_ERROR,
+                                   reason='PROXY_ERROR', stage='connect', scope='transport', replay_safe=True)
         if isinstance(exception, (httpx.TimeoutException, TimeoutError)):
             return RouterException(
                 message=f"Upstream request timed out: {type(exception).__name__}",
@@ -422,10 +470,27 @@ def normalize_upstream_error(
             if not err_msg:
                 err_msg = f"Upstream service error ({status_code})"
     else:
-        status_code = 500
         if not err_msg:
             err_msg = "An unexpected error occurred contacting upstream"
 
+    code = str(error_details.get('code') or error_details.get('type') or '').lower()
+    reason = scope = None
+    if code in ('model_not_allowed', 'model_access_denied', 'model_restricted', 'err_model_restricted'):
+        category, reason, scope = ErrorCategory.MODEL_NOT_FOUND, 'MODEL_RESTRICTED', 'model'
+    elif code in ('unsupported_tool', 'tools_not_supported', 'tool_unsupported'):
+        category, reason = ErrorCategory.INVALID_REQUEST, 'TOOL_UNSUPPORTED'
+    elif code in ('invalid_token', 'invalid_api_key', 'token_expired', 'expired_token'):
+        category = ErrorCategory.AUTH_ERROR
+        reason = 'AUTH_EXPIRED' if 'expired' in code else 'AUTH_INVALID'
+    elif code in ('insufficient_quota', 'quota_exhausted', 'rate_limit_exceeded', 'usage_limit_reached'):
+        category = ErrorCategory.RATE_LIMIT
+        if code != 'rate_limit_exceeded':
+            reason = 'QUOTA_EXHAUSTED'
+    elif code in ('overloaded_error', 'server_overloaded'):
+        category, reason, scope = ErrorCategory.UPSTREAM_5XX, 'PROVIDER_OVERLOADED', 'provider'
+    elif status_code == 403 and category == ErrorCategory.AUTH_ERROR:
+        # A permission error does not establish that the whole credential is invalid.
+        reason, scope = 'ACCESS_DENIED', 'request'
     quota_scope = quota_project = quota_limits = None
     if category == ErrorCategory.RATE_LIMIT:
         quota_scope, quota_project, retry_after, quota_limits = _quota_details(error_details, err_msg, retry_after)
@@ -434,6 +499,7 @@ def normalize_upstream_error(
         message=err_msg or f"Upstream error {status_code}",
         category=category,
         upstream_status=status_code,
+        reason=reason, scope=scope,
         retry_after=retry_after,
         raw_error=response_body,
         quota_scope=quota_scope,

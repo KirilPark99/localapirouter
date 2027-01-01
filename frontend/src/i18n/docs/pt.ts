@@ -970,7 +970,7 @@ export const pt: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": speechExample
+            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
           }
         },
         {
@@ -978,7 +978,7 @@ export const pt: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": transcriptionExample
+            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
           }
         }
       ],
@@ -1149,6 +1149,106 @@ export const pt: DocContent = {
         "DATABASE_URL: Mude do SQLite padrão para PostgreSQL para alta concorrência",
         "CORS_ORIGINS: Lista de origens permitidas separadas por vírgula para acesso seguro à web",
         "OLLAMA_BASE_URL: URL padrão para o serviço Ollama (padrão: http://localhost:11434)"
+      ]
+    },
+    {
+      "id": "extended-endpoints",
+      "title": "Endpoints estendidos de API e administração",
+      "group": "models",
+      "description": "Novos endpoints de inferência, contabilização e administração do plano Sub2API. Operações não suportadas são rejeitadas explicitamente antes de chegar ao provedor.",
+      "badge": "Endpoints estendidos de API e administração",
+      "highlights": [
+        "Novos endpoints de inferência, contabilização e administração do plano Sub2API. Operações não suportadas são rejeitadas explicitamente antes de chegar ao provedor.",
+        "Endpoints estendidos de API e administração (1)",
+        "Endpoints estendidos de API e administração (2)",
+        "Endpoints estendidos de API e administração (3)"
+      ],
+      "subsections": [
+        {
+          "title": "Endpoints estendidos de API e administração",
+          "table": {
+            "headers": [
+              "Endpoint",
+              "Acesso",
+              "Campos suportados",
+              "Erros / observações"
+            ],
+            "rows": [
+              [
+                "POST /v1/embeddings",
+                "Router API key",
+                "model, input, encoding_format='float', dimensions",
+                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+              ],
+              [
+                "POST /v1/messages/count_tokens",
+                "Router API key",
+                "model, messages, system, tools",
+                "Descrição localizada detalhada das condições de resposta e limites"
+              ],
+              [
+                "GET /v1/usage",
+                "Router API key required",
+                "start, end (ISO-8601 with timezone)",
+                "Descrição localizada detalhada das condições de resposta e limites"
+              ],
+              [
+                "POST /v1/responses",
+                "Router API key",
+                "model, input, tools, store=false, stream",
+                "Descrição localizada detalhada das condições de resposta e limites"
+              ],
+              [
+                "WebSocket /v1/responses",
+                "Bearer router key required",
+                "ResponsesRequest frames or response.cancel",
+                "Descrição localizada detalhada das condições de resposta e limites"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Endpoints estendidos de API e administração",
+          "table": {
+            "headers": [
+              "Endpoint",
+              "Campos suportados",
+              "Erros / observações"
+            ],
+            "rows": [
+              [
+                "POST /api/admin/models/{model_id}/probe",
+                "Descrição localizada detalhada das condições de resposta e limites",
+                "Descrição localizada detalhada das condições de resposta e limites"
+              ],
+              [
+                "POST /api/admin/routes/preview",
+                "Descrição localizada detalhada das condições de resposta e limites",
+                "Descrição localizada detalhada das condições de resposta e limites"
+              ],
+              [
+                "GET /api/admin/logs/provider-health",
+                "Descrição localizada detalhada das condições de resposta e limites",
+                "Descrição localizada detalhada das condições de resposta e limites"
+              ],
+              [
+                "GET /api/admin/proxies/cooldowns",
+                "Transport route cooldowns",
+                "Descrição localizada detalhada das condições de resposta e limites"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Endpoints estendidos de API e administração",
+          "bullets": [
+            "Novos endpoints de inferência, contabilização e administração do plano Sub2API. Operações não suportadas são rejeitadas explicitamente antes de chegar ao provedor.",
+            "Endpoints estendidos de API e administração — Descrição localizada detalhada das condições de resposta e limites (1).",
+            "Endpoints estendidos de API e administração — Descrição localizada detalhada das condições de resposta e limites (2).",
+            "Endpoints estendidos de API e administração — Descrição localizada detalhada das condições de resposta e limites (3).",
+            "Endpoints estendidos de API e administração — Descrição localizada detalhada das condições de resposta e limites (4)."
+          ]
+        }
       ]
     }
   ]

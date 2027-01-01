@@ -68,6 +68,8 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
   const [providerFilter, setProviderFilter] = useState<string>("");
   const [modelFilter, setModelFilter] = useState<string>("");
   const [keyFilter, setKeyFilter] = useState<string>("");
+  const [credentialFilter, setCredentialFilter] = useState<string>("");
+  const [hoursFilter, setHoursFilter] = useState<string>("");
 
   // Search & Pagination
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -122,6 +124,10 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
 
   // Compute actual date parameters based on selected period
   const getDateRangeParams = useCallback(() => {
+    if (hoursFilter) {
+      const now = new Date();
+      return { start: new Date(now.getTime() - Number(hoursFilter) * 3600 * 1000).toISOString(), end: now.toISOString() };
+    }
     if (period === "custom") {
       return { start: startDate, end: endDate };
     }
@@ -148,7 +154,30 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
       return { start: d.toISOString(), end: "" };
     }
     return { start: "", end: "" };
-  }, [period, startDate, endDate]);
+  }, [period, startDate, endDate, hoursFilter]);
+
+  useEffect(() => {
+    const applyExternal = (raw: string | null) => {
+      if (!raw) return;
+      const p = new URLSearchParams(raw);
+      setProviderFilter(p.get("provider_id") || "");
+      setCredentialFilter(p.get("credential_id") || "");
+      setModelFilter(p.get("model") || "");
+      setStatusFilter(p.get("status") || "");
+      setStatusCodeFilter(p.get("status_code") || "");
+      setSearchInput(p.get("search") || "");
+      setSearchQuery(p.get("search") || "");
+      setHoursFilter(p.get("hours") || "");
+      const proto = p.get("is_stream");
+      setQuickPreset(proto === "true" ? "stream" : "");
+      setPage(1);
+      setPeriod("24h");
+    };
+    applyExternal(window.sessionStorage.getItem("myairouter_logs_filter"));
+    const onFilter = (e: Event) => applyExternal((e as CustomEvent<string>).detail);
+    window.addEventListener("myairouter:logs-filter", onFilter);
+    return () => window.removeEventListener("myairouter:logs-filter", onFilter);
+  }, []);
 
   const buildQueryString = useCallback(
     (includePagination = true) => {
@@ -166,6 +195,8 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
       if (providerFilter) qs += `&provider_id=${encodeURIComponent(providerFilter)}`;
       if (modelFilter.trim()) qs += `&model=${encodeURIComponent(modelFilter.trim())}`;
       if (keyFilter) qs += `&router_key_id=${encodeURIComponent(keyFilter)}`;
+      if (credentialFilter) qs += `&credential_id=${encodeURIComponent(credentialFilter)}`;
+
 
       if (quickPreset === "errors") qs += `&has_error=true`;
       if (quickPreset === "fallback") qs += `&has_fallback=true`;
@@ -188,6 +219,8 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
       providerFilter,
       modelFilter,
       keyFilter,
+      credentialFilter,
+      hoursFilter,
       quickPreset,
       searchQuery,
       sortBy,
@@ -368,6 +401,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
     setShowExportMenu(false);
   };
 
+  const hasExternalFilter = Boolean(credentialFilter || hoursFilter);
   if (loadError) return <LoadError message={loadError} onRetry={() => loadLogs()} loading={loading} />;
 
   return (
@@ -562,6 +596,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
               <button
                 key={p.id}
                 onClick={() => {
+                  setHoursFilter("");
                   setPeriod(p.id as any);
                   setShowCustomRange(false);
                   setPage(1);
@@ -590,6 +625,16 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
               <span>{tr("Calendar")}</span>
             </button>
           </div>
+      {hasExternalFilter && (
+        <div className="flex flex-wrap items-center gap-2 text-xs mt-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-200">
+            {tr("Active filters from Analytics")}
+            {credentialFilter && <span className="font-mono text-[11px]">· #{credentialFilter}</span>}
+            <button type="button" onClick={() => { setCredentialFilter(""); setHoursFilter(""); setProviderFilter(""); setModelFilter(""); setStatusCodeFilter(""); window.sessionStorage.removeItem("myairouter_logs_filter"); }}
+              className="ml-1 text-indigo-100 hover:text-white cursor-pointer" aria-label={tr("Reset")}>×</button>
+          </span>
+        </div>
+      )}
         </div>
 
         {/* Custom Calendar Accordion */}

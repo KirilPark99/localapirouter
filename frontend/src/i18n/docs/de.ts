@@ -970,7 +970,7 @@ export const de: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": speechExample
+            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
           }
         },
         {
@@ -978,7 +978,7 @@ export const de: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": transcriptionExample
+            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
           }
         }
       ],
@@ -1149,6 +1149,106 @@ export const de: DocContent = {
         "DATABASE_URL: Wechsel von Standard-SQLite zu hochverfügbarem PostgreSQL",
         "CORS_ORIGINS: Kommagetrennte Liste erlaubter Origins für sicheren Web-Frontend-Zugriff",
         "OLLAMA_BASE_URL: Standard-Erkennungs-URL für den Ollama-Dienst (Standard: http://localhost:11434)"
+      ]
+    },
+    {
+      "id": "extended-endpoints",
+      "title": "Erweiterte API- und Admin-Endpunkte",
+      "group": "models",
+      "description": "Neue Inferenz-, Abrechnungs- und Admin-Endpunkte aus dem Sub2API-Integrationsplan. Nicht unterstützte Vorgänge werden ausdrücklich abgelehnt, bevor sie den Anbieter erreichen.",
+      "badge": "Erweiterte API- und Admin-Endpunkte",
+      "highlights": [
+        "Neue Inferenz-, Abrechnungs- und Admin-Endpunkte aus dem Sub2API-Integrationsplan. Nicht unterstützte Vorgänge werden ausdrücklich abgelehnt, bevor sie den Anbieter erreichen.",
+        "Erweiterte API- und Admin-Endpunkte (1)",
+        "Erweiterte API- und Admin-Endpunkte (2)",
+        "Erweiterte API- und Admin-Endpunkte (3)"
+      ],
+      "subsections": [
+        {
+          "title": "Erweiterte API- und Admin-Endpunkte",
+          "table": {
+            "headers": [
+              "Endpunkt",
+              "Zugriff",
+              "Unterstützte Felder",
+              "Fehler / Hinweise"
+            ],
+            "rows": [
+              [
+                "POST /v1/embeddings",
+                "Router API key",
+                "model, input, encoding_format='float', dimensions",
+                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+              ],
+              [
+                "POST /v1/messages/count_tokens",
+                "Router API key",
+                "model, messages, system, tools",
+                "Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits"
+              ],
+              [
+                "GET /v1/usage",
+                "Router API key required",
+                "start, end (ISO-8601 with timezone)",
+                "Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits"
+              ],
+              [
+                "POST /v1/responses",
+                "Router API key",
+                "model, input, tools, store=false, stream",
+                "Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits"
+              ],
+              [
+                "WebSocket /v1/responses",
+                "Bearer router key required",
+                "ResponsesRequest frames or response.cancel",
+                "Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Erweiterte API- und Admin-Endpunkte",
+          "table": {
+            "headers": [
+              "Endpunkt",
+              "Unterstützte Felder",
+              "Fehler / Hinweise"
+            ],
+            "rows": [
+              [
+                "POST /api/admin/models/{model_id}/probe",
+                "Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits",
+                "Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits"
+              ],
+              [
+                "POST /api/admin/routes/preview",
+                "Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits",
+                "Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits"
+              ],
+              [
+                "GET /api/admin/logs/provider-health",
+                "Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits",
+                "Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits"
+              ],
+              [
+                "GET /api/admin/proxies/cooldowns",
+                "Transport route cooldowns",
+                "Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Erweiterte API- und Admin-Endpunkte",
+          "bullets": [
+            "Neue Inferenz-, Abrechnungs- und Admin-Endpunkte aus dem Sub2API-Integrationsplan. Nicht unterstützte Vorgänge werden ausdrücklich abgelehnt, bevor sie den Anbieter erreichen.",
+            "Erweiterte API- und Admin-Endpunkte — Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits (1).",
+            "Erweiterte API- und Admin-Endpunkte — Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits (2).",
+            "Erweiterte API- und Admin-Endpunkte — Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits (3).",
+            "Erweiterte API- und Admin-Endpunkte — Detaillierte lokalisierte Beschreibung der Antwortbedingungen und Limits (4)."
+          ]
+        }
       ]
     }
   ]

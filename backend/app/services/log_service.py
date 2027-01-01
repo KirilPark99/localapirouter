@@ -1,4 +1,5 @@
 import math
+import time
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional
 from sqlalchemy import select, func, desc, or_, asc, case
@@ -44,6 +45,8 @@ from copy import deepcopy
 
 
 request_telemetry = ContextVar("request_telemetry", default=None)
+# Active attempt in the current task context; updated by HTTP transport hooks, never serialized raw.
+_active_dispatch: ContextVar = ContextVar("active_dispatch", default=None)
 FALLBACK_STATUSES = ("FALLBACK_SUCCESS", "JUDGE_FALLBACK_SUCCESS", "OVERFLOW_FALLBACK_SUCCESS")
 SUCCESS_STATUSES = ("SUCCESS", "FUSION_SUCCESS", *FALLBACK_STATUSES)
 
@@ -109,10 +112,11 @@ class LogService:
                 "tools_count": len(request.tools or []), "messages_count": len(request.messages)}
 
     @classmethod
-    def start_dispatch(cls, provider, model, request, *, stream):
+    def start_dispatch(cls, provider, model, request, *, stream, credential=None):
         details = request_telemetry.get()
         if details is None:
             return None
+        import uuid as _uuid
         parameters = cls.request_parameters(request)
         client_fields = getattr(request, "_routing_client_fields", None)
         requested = details.get("requested_parameters", {})
@@ -124,11 +128,59 @@ class LogService:
         # Responses CLI sends effort, not the generated companion budget.
         if (getattr(provider, "configuration", None) or {}).get("module_id") in ("codex_cli", "grok_builder_cli"):
             parameters["thinking_budget_tokens"] = None
-        dispatch = {"provider": provider.name, "model": model.provider_model_id,
+        proxy = getattr(credential, "proxy", None)
+        dispatch = {"attempt_id": _uuid.uuid4().hex[:12],
+                    "provider": provider.name, "provider_id": getattr(provider, "id", None),
+                    "credential_id": getattr(credential, "id", None),
+                    "proxy_id": getattr(credential, "proxy_id", None) or getattr(proxy, "id", None),
+                    "model": model.provider_model_id,
                     "stream": stream, "parameters": parameters, "status": "RUNNING", "usage": None,
-                    "prices": cls.price_snapshot(model), "cost_usd": None}
+                    "prices": cls.price_snapshot(model), "cost_usd": None,
+                    "router_status": "RUNNING", "upstream_status": None, "client_http_status": None,
+                    "response_type": None, "reason": None, "scope": None, "retry_after": None,
+                    "replay_safe": None, "upstream_request_id": None,
+                    "stream_outcome": None, "ttft_ms": None, "first_delta_kind": None,
+                    "stream_events": {"sent": False, "started": False, "content": False, "terminal": False},
+                    "timings": {"dispatch_started_at": time.perf_counter()}}
         details["dispatches"].append(dispatch)
+        dispatch["_t0"] = dispatch["timings"]["dispatch_started_at"]
         return dispatch
+
+    @staticmethod
+    def observe_http_request(request=None):
+        """HTTP transport hook: real request submission on the wire."""
+        dispatch = _active_dispatch.get()
+        if dispatch is not None:
+            LogService.mark_dispatch(dispatch, "send_started")
+            try:
+                object.__setattr__(request, "_myairouter_dispatch_observed", True)
+            except Exception:
+                pass
+
+    @staticmethod
+    def observe_http_response(response):
+        """HTTP transport hook: observed HTTP status, type and safe upstream request id."""
+        dispatch = _active_dispatch.get()
+        if dispatch is not None and response is not None:
+            LogService.upstream_response(dispatch, getattr(response, "status_code", None), getattr(response, "headers", {}) or {})
+
+    @staticmethod
+    def upstream_response(dispatch, status_code=None, headers=None):
+        if dispatch is None or not isinstance(status_code, int):
+            return
+        if dispatch.get("upstream_status") is None:
+            dispatch["upstream_status"] = status_code
+        headers = {str(k).lower(): str(v) for k, v in (headers or {}).items() if isinstance(k, str)}
+        ctype = headers.get("content-type", "").lower()
+        kind = ("html" if "html" in ctype else "sse" if "text/event-stream" in ctype
+                else "json" if "json" in ctype else "text" if "text/" in ctype else None)
+        if kind and not dispatch.get("response_type"):
+            dispatch["response_type"] = kind
+        for hdr in ("x-request-id", "x-codex-request-id", "cf-ray"):
+            raw = headers.get(hdr)
+            if raw and len(raw) <= 128 and raw.isprintable():
+                dispatch["upstream_request_id"] = raw
+                break
 
     @staticmethod
     def dispatch_usage(dispatch, usage):
@@ -150,9 +202,83 @@ class LogService:
         dispatch["cost_usd"] = LogService.cost_for_usage(dispatch.get("prices"), dispatch["usage"])
 
     @staticmethod
-    def finish_dispatch(dispatch, status, latency_ms):
-        if dispatch is not None:
-            dispatch.update(status=status, latency_ms=round(latency_ms, 2))
+    def mark_dispatch(dispatch, event, kind=None):
+        """Record monotonic milestones on one attempt; never stores content."""
+        if dispatch is None:
+            return
+        timing = dispatch.setdefault("timings", {})
+        events = dispatch.setdefault("stream_events", {})
+        now = time.perf_counter()
+        t0 = dispatch.get("_t0") or timing.get("dispatch_started_at") or now
+        timing["dispatch_started_at"] = t0
+        elapsed = round((now - t0) * 1000, 2)
+        if event == "send_started":
+            if "send_started_ms" not in timing:
+                timing["send_started_ms"] = elapsed
+                dispatch["_t_send"] = now
+            events["sent"] = True
+        elif event == "first_chunk":
+            if "first_chunk_ms" not in timing:
+                timing["first_chunk_ms"] = elapsed
+            events["started"] = True
+        elif event == "terminal":
+            if "terminal_ms" not in timing:
+                timing["terminal_ms"] = elapsed
+            events["terminal"] = True
+        elif event == "content":
+            events["content"] = True
+            if dispatch.get("ttft_ms") is None:
+                send_t0 = dispatch.get("_t_send") or t0
+                dispatch["ttft_ms"] = round((now - send_t0) * 1000, 2)
+                timing["content_ms"] = elapsed
+                dispatch["first_delta_kind"] = kind or "text"
+        elif event == "admission" and "admission_ms" not in timing:
+            timing["admission_ms"] = elapsed
+        elif event == "prepared" and "prepared_ms" not in timing:
+            timing["prepared_ms"] = elapsed
+
+    @staticmethod
+    def finish_dispatch(dispatch, status, latency_ms, error=None):
+        if dispatch is None:
+            return
+        dispatch.pop("_t0", None)
+        send_t0 = dispatch.pop("_t_send", None)
+        dispatch.update(status=status, router_status=status, latency_ms=round(latency_ms, 2))
+        timing = dispatch.setdefault("timings", {})
+        timing.pop("dispatch_started_at", None)
+        timing["finished_ms"] = round(latency_ms, 2)
+        events = dispatch.setdefault("stream_events", {})
+        if error is not None:
+            err_up = getattr(error, "upstream_status", None)
+            if err_up is not None:
+                dispatch["upstream_status"] = err_up
+            if dispatch.get("reason") is None:
+                dispatch["reason"] = getattr(error, "reason", None) or (
+                    error.category.value if getattr(error, "category", None) is not None else None)
+            dispatch["scope"] = getattr(error, "scope", None)
+            dispatch["retry_after"] = getattr(error, "retry_after", None)
+            dispatch["replay_safe"] = getattr(error, "replay_safe", None)
+            if getattr(error, "category", None) is not None and error.category.name == "TIMEOUT":
+                dispatch["timeout_stage"] = ("before_first_byte" if "first_chunk_ms" not in timing
+                                             else "before_first_content" if dispatch.get("ttft_ms") is None else "idle")
+        elif status == "SUCCESS" and dispatch.get("upstream_status") is None and events.get("sent"):
+            # Buffered adapters that do not surface HTTP status: leave null (never invented), stream with no status is abnormal.
+            pass
+        # Non-stream buffered response: TTFT is unknown unless measured content milestone exists.
+        if not dispatch.get("stream") and events.get("content") is False:
+            dispatch["ttft_ms"] = None
+        if send_t0 is not None and dispatch.get("ttft_ms") is not None and "content_ms" in timing and "send_started_ms" in timing:
+            timing["ttft_from_send_ms"] = round(max(0.0, timing["content_ms"] - timing["send_started_ms"]), 2)
+        if status == "SUCCESS":
+            dispatch["stream_outcome"] = "complete"
+        elif events.get("terminal"):
+            dispatch["stream_outcome"] = "incomplete"
+        elif events.get("content") or events.get("started"):
+            dispatch["stream_outcome"] = "truncated"
+        else:
+            dispatch["stream_outcome"] = "before_output"
+        if not events.get("sent"):
+            dispatch["stream_outcome"] = "local_refused"
 
     @classmethod
     async def record_request_log(
@@ -186,6 +312,10 @@ class LogService:
         if details is not None:
             telemetry = deepcopy(details)
             calls = telemetry["dispatches"]
+            for call in calls:
+                call["client_http_status"] = status_code
+                if isinstance(call.get("timings"), dict):
+                    call["timings"].pop("dispatch_started_at", None)
             usages = [call["usage"] for call in calls if call["usage"] is not None]
             measured = bool(calls) and len(usages) == len(calls) and all(
                 u["input_tokens"] is not None and u["output_tokens"] is not None for u in usages)
@@ -287,6 +417,7 @@ class LogService:
         min_latency: Optional[float] = None,
         is_stream: Optional[bool] = None,
         search: Optional[str] = None,
+        credential_id: Optional[int] = None,
     ):
         if start_date:
             query = query.where(RequestLog.created_at >= parse_log_date(start_date))
@@ -310,6 +441,13 @@ class LogService:
             )
         if router_key_id is not None:
             query = query.where(RequestLog.router_key_id == router_key_id)
+        if credential_id is not None:
+            # Match final resolved profile or any telemetry attempt on that profile (e.g. failed A -> fallback B).
+            elem = func.json_each(func.json_extract(RequestLog.metadata_json, "$.telemetry.dispatches")).table_valued("value")
+            subq = select(1).select_from(elem).where(
+                func.json_extract(elem.c.value, "$.credential_id") == credential_id
+            ).exists()
+            query = query.where(or_(RequestLog.resolved_credential_id == credential_id, subq))
         if has_error is True:
             query = query.where(or_(RequestLog.status == "FAILED", RequestLog.status_code >= 400))
         elif has_error is False:
@@ -367,6 +505,7 @@ class LogService:
         min_latency: Optional[float] = None,
         is_stream: Optional[bool] = None,
         search: Optional[str] = None,
+        credential_id: Optional[int] = None,
         sort_by: Optional[str] = "created_at",
         sort_order: Optional[str] = "desc",
     ) -> List[RequestLogRead]:
@@ -391,6 +530,7 @@ class LogService:
             min_latency=min_latency,
             is_stream=is_stream,
             search=search,
+            credential_id=credential_id,
         )
 
         sort_col = RequestLog.id
@@ -478,6 +618,7 @@ class LogService:
         min_latency: Optional[float] = None,
         is_stream: Optional[bool] = None,
         search: Optional[str] = None,
+        credential_id: Optional[int] = None,
     ) -> int:
         query = select(func.count(RequestLog.id))
         query = cls._apply_log_filters(
@@ -495,6 +636,7 @@ class LogService:
             min_latency=min_latency,
             is_stream=is_stream,
             search=search,
+            credential_id=credential_id,
         )
         return (await db.execute(query)).scalar_one() or 0
 
@@ -515,6 +657,7 @@ class LogService:
         min_latency: Optional[float] = None,
         is_stream: Optional[bool] = None,
         search: Optional[str] = None,
+        credential_id: Optional[int] = None,
     ) -> LogsSummaryResponse:
         query = select(
             func.count(RequestLog.id),
@@ -542,6 +685,7 @@ class LogService:
             min_latency=min_latency,
             is_stream=is_stream,
             search=search,
+            credential_id=credential_id,
         )
         row = (await db.execute(query)).one()
         total_reqs = row[0] or 0

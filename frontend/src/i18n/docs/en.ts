@@ -970,7 +970,7 @@ export const en: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": speechExample
+            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
           }
         },
         {
@@ -978,7 +978,7 @@ export const en: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": transcriptionExample
+            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
           }
         }
       ],
@@ -1149,6 +1149,106 @@ export const en: DocContent = {
         "DATABASE_URL: Switch from default SQLite (sqlite+aiosqlite:///router.db) to high-concurrency PostgreSQL",
         "CORS_ORIGINS: Comma-separated list of allowed origins for secure frontend web client access",
         "OLLAMA_BASE_URL: Default discovery URL for local or remote Ollama daemon (defaults to http://localhost:11434)"
+      ]
+    },
+    {
+      "id": "extended-endpoints",
+      "title": "Extended API & Admin Endpoints",
+      "group": "models",
+      "description": "New inference, accounting and administrative endpoints added by the Sub2API integration plan. Unsupported operations are rejected explicitly before reaching a provider.",
+      "badge": "Updated",
+      "highlights": [
+        "New inference endpoints for embeddings, token counting, per-key usage and native Responses",
+        "Explicit pre-flight validation and bounded periods",
+        "Administrative capabilities probe and route preview",
+        "Circuit-breaker quota persistence across restarts"
+      ],
+      "subsections": [
+        {
+          "title": "Inference endpoints and limits",
+          "table": {
+            "headers": [
+              "Endpoint",
+              "Auth",
+              "Supported fields",
+              "Errors / notes"
+            ],
+            "rows": [
+              [
+                "POST /v1/embeddings",
+                "Router API key",
+                "model, input, encoding_format='float', dimensions",
+                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+              ],
+              [
+                "POST /v1/messages/count_tokens",
+                "Router API key",
+                "model, messages, system, tools",
+                "Returns input_tokens and estimated=true; never calls a provider"
+              ],
+              [
+                "GET /v1/usage",
+                "Router API key required",
+                "start, end (ISO-8601 with timezone)",
+                "Only the authenticated key's totals; maximum period is 366 days"
+              ],
+              [
+                "POST /v1/responses",
+                "Router API key",
+                "model, input, tools, store=false, stream",
+                "previous_response_id, conversation, background=true and store=true are rejected with HTTP 400"
+              ],
+              [
+                "WebSocket /v1/responses",
+                "Bearer router key required",
+                "ResponsesRequest frames or response.cancel",
+                "Close code 4401 without valid key; disconnect never replays a generation"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Admin diagnostics, probes and route preview",
+          "table": {
+            "headers": [
+              "Endpoint",
+              "Purpose",
+              "Side effects"
+            ],
+            "rows": [
+              [
+                "POST /api/admin/models/{model_id}/probe",
+                "Run selected capability checks on one profile",
+                "Consumes real profile quota; never changes model access"
+              ],
+              [
+                "POST /api/admin/routes/preview",
+                "Preview candidate order and skip reasons",
+                "Read-only snapshot; zero upstream sends or reservations"
+              ],
+              [
+                "GET /api/admin/logs/provider-health",
+                "Passive provider health and TTFT statistics",
+                "Reads stored logs only; never calls providers"
+              ],
+              [
+                "GET /api/admin/proxies/cooldowns",
+                "Transport route cooldowns",
+                "Read-only view of proxy failure cooldowns"
+              ]
+            ]
+          }
+        },
+        {
+          "title": "Routing policies and breaker persistence",
+          "bullets": [
+            "Profile checks clear INVALID authorization only; active rate limits survive.",
+            "Active circuit breaker limits persist in SQLite and are restored on startup.",
+            "Adaptive strategy picks the least busy profile within the same priority.",
+            "Soft session affinity follows prompt_cache_key and never overrides availability.",
+            "Admission queue is opt-in via MYAIROUTER_ADMISSION_QUEUE_SECONDS (default 0)."
+          ]
+        }
       ]
     }
   ]

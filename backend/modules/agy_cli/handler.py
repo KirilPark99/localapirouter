@@ -10,7 +10,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 import httpx
 from app.core.config import settings
 from app.modules.base import BaseModuleAdapter, ModuleExecutionContext, SubscriptionLimit, SubscriptionLimits, collect_chat_completion
-from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error
+from app.core.errors import ErrorCategory, RouterException, normalize_upstream_error, parse_retry_after
 from app.schemas.chat import (
     ChatCompletionRequest,
     ChatCompletionResponse,
@@ -498,10 +498,7 @@ class AgyCliAdapter(BaseModuleAdapter):
                     async with client.stream("POST", url, headers=headers, json=envelope, timeout=ctx.timeout or 120.0) as resp:
                         if resp.status_code != 200:
                             body = (await resp.aread()).decode("utf-8", errors="replace")
-                            try:
-                                retry_after = float(resp.headers["Retry-After"])
-                            except (KeyError, ValueError):
-                                retry_after = None
+                            retry_after = parse_retry_after(resp.headers.get('Retry-After'))
                             raise normalize_upstream_error(status_code=resp.status_code, response_body=body, retry_after=retry_after)
 
                         async for raw_data in sse_data(resp):

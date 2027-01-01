@@ -69,20 +69,47 @@ class ResponsesRequest(BaseModel):
     tool_choice: Optional[Union[str, Dict[str, Any]]] = None
     parallel_tool_calls: Optional[bool] = None
     prompt_cache_key: Optional[str] = Field(default=None, max_length=512)
+    previous_response_id: Optional[str] = None
+    conversation: Optional[Union[str, Dict[str, Any]]] = None
+    store: Optional[bool] = None
+    background: Optional[bool] = None
+    include: Optional[List[str]] = None
+    metadata: Optional[Dict[str, Any]] = None
+    service_tier: Optional[str] = None
+    truncation: Optional[str] = None
+    user: Optional[str] = None
 
     def to_chat_request(self) -> "ChatCompletionRequest":
+        if self.previous_response_id or self.conversation:
+            raise ValueError("previous_response_id/conversation are not supported: the router stores no Responses state; resend the full input")
+        if self.background:
+            raise ValueError("background Responses are not supported")
+        if self.store:
+            raise ValueError("store=true is not supported; this router does not persist response state")
         messages: List[ChatMessage] = []
         if self.instructions:
             messages.append(ChatMessage(role="system", content=self.instructions))
         if isinstance(self.input, str):
             messages.append(ChatMessage(role="user", content=self.input))
         else:
+            seen_calls: set = set()
+            seen_outputs: set = set()
             for item in self.input:
                 if not isinstance(item, dict):
                     raise ValueError("Responses input items must be objects")
                 kind = item.get("type", "message")
                 if kind in ("function_call", "function_call_output") and not item.get("call_id"):
                     raise ValueError("Responses tool items require a non-empty call_id")
+                if kind == "function_call":
+                    if item["call_id"] in seen_calls:
+                        raise ValueError("Responses function_call call_id must be unique")
+                    seen_calls.add(item["call_id"])
+                if kind == "function_call_output":
+                    if item["call_id"] not in seen_calls:
+                        raise ValueError("Responses function_call_output must follow its function_call")
+                    if item["call_id"] in seen_outputs:
+                        raise ValueError("Responses function_call_output call_id must be unique")
+                    seen_outputs.add(item["call_id"])
                 if kind == "function_call":
                     messages.append(ChatMessage(role="assistant", tool_calls=[ToolCall(
                         id=item["call_id"], function=FunctionCall(name=item["name"], arguments=item["arguments"]),

@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { Plus, ArrowUp, ArrowDown, Trash2, Edit2, GitFork, ShieldCheck, Check, Brain, Zap, Maximize2, Shuffle, Key, Folder, Thermometer } from "lucide-react";
 import { apiRequest } from "../api/client";
+import { RoutePreviewPanel } from "../components/RoutePreviewPanel";
 import { RoutingProfile, Provider, Credential, DiscoveredModel, RoutingCandidate, DetailedAnalyticsResponse, ProfileStatsItem } from "../types";
 import { Modal } from "../components/Modal";
 import { getHiddenModelIds, isModelVisible } from "../utils/models";
@@ -46,7 +47,7 @@ export const RoutingPage: React.FC = () => {
 
   const [formName, setFormName] = useState("");
   const [formSlug, setFormSlug] = useState("");
-  const [formStrategy, setFormStrategy] = useState<"priority" | "cache-optimized" | "round_robin" | "least_latency">("priority");
+  const [formStrategy, setFormStrategy] = useState<"priority" | "cache-optimized" | "round_robin" | "least_latency" | "adaptive">("priority");
   const [formRetryCount, setFormRetryCount] = useState(3);
   const [formTimeout, setFormTimeout] = useState(60.0);
   const [formThinkingEffort, setFormThinkingEffort] = useState<string>("inherit");
@@ -435,6 +436,7 @@ export const RoutingPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <RoutePreviewPanel />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-slate-100 flex items-center gap-2">
@@ -712,6 +714,7 @@ export const RoutingPage: React.FC = () => {
               >
                 <option value="priority">Priority (По цепочке)</option>
                 <option value="cache-optimized">⚡ Cache-Optimized (Prompt Affinity)</option>
+                <option value="adaptive">{tr("Adaptive (same-priority least loaded)")}</option>
                 <option value="round_robin">Round Robin</option>
                 <option value="least_latency">Least Latency</option>
               </select>
