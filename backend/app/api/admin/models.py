@@ -183,7 +183,10 @@ async def get_model_probe_matrix(
     username: str = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    return await ModelProbeService.get_matrix(db, model_id)
+    matrix = await ModelProbeService.get_matrix(db, model_id)
+    if matrix is None:
+        raise HTTPException(404, "Model not found")
+    return matrix
 
 
 @router.get("/{model_id}/limits", response_model=ModelLimitsRead)

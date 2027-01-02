@@ -52,13 +52,16 @@ async def test_probe_records_statuses_without_changing_access(monkeypatch):
         db.add(model)
         await db.commit()
         result = await ModelProbeService.probe(db, model.id, cred.id,
-                                              ["text", "streaming", "tools", "json_schema", "reasoning"])
+                                              ["text", "streaming", "tools", "json_schema", "reasoning", "responses"])
         assert result["results"]["text"]["status"] == "confirmed"
         assert result["results"]["streaming"]["status"] == "confirmed"
         assert result["results"]["tools"] == {**result["results"]["tools"], "status": "unsupported",
                                               "reason": "text_instead_of_tool_call"}
         assert result["results"]["json_schema"]["status"] == "confirmed"
         assert result["results"]["reasoning"]["status"] == "indeterminate"
+        assert result["results"]["responses"]["status"] != "confirmed"
+        assert result["planned_requests"] == 5
+        assert await ModelProbeService.get_matrix(db, -1) is None
         row = await db.scalar(select(CredentialModelAccess).where(
             CredentialModelAccess.credential_id == cred.id, CredentialModelAccess.model_id == model.id))
         assert row is not None and "tools" in row.probes and row.allowed is None

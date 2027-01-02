@@ -2,7 +2,7 @@ import math
 import time
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional
-from sqlalchemy import select, func, desc, or_, asc, case
+from sqlalchemy import select, func, desc, and_, or_, asc, case
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.models.entities import (
@@ -89,6 +89,9 @@ class LogService:
     @staticmethod
     def request_parameters(request):
         # No prompt, tool schemas/arguments, headers, arbitrary metadata or secrets.
+        if getattr(request, "is_embedding", False):
+            return {"endpoint": "embeddings", "stream": False, "reasoning_effort": None,
+                    "thinking_budget_tokens": None, "dimensions": request.dimensions}
         fields = ("temperature", "top_p", "seed", "parallel_tool_calls")
         try:
             effort = request.get_effective_reasoning_effort()
@@ -427,27 +430,40 @@ class LogService:
             query = query.where(RequestLog.mode == mode)
         if status:
             query = query.where(RequestLog.status == status)
-        if status_code is not None:
-            query = query.where(RequestLog.status_code == status_code)
-        if provider_id is not None:
-            query = query.where(RequestLog.resolved_provider_id == provider_id)
-        if model and model.strip():
-            m_term = f"%{model.strip()}%"
-            query = query.where(
-                or_(
-                    RequestLog.requested_model.ilike(m_term),
-                    RequestLog.upstream_model.ilike(m_term),
-                )
-            )
         if router_key_id is not None:
             query = query.where(RequestLog.router_key_id == router_key_id)
+        resolved = []
+        if status_code is not None:
+            resolved.append(RequestLog.status_code == status_code)
+        if provider_id is not None:
+            resolved.append(RequestLog.resolved_provider_id == provider_id)
+        if model and model.strip():
+            term = f"%{model.strip()}%"
+            resolved.append(or_(RequestLog.requested_model.ilike(term), RequestLog.upstream_model.ilike(term)))
         if credential_id is not None:
-            # Match final resolved profile or any telemetry attempt on that profile (e.g. failed A -> fallback B).
-            elem = func.json_each(func.json_extract(RequestLog.metadata_json, "$.telemetry.dispatches")).table_valued("value")
-            subq = select(1).select_from(elem).where(
-                func.json_extract(elem.c.value, "$.credential_id") == credential_id
-            ).exists()
-            query = query.where(or_(RequestLog.resolved_credential_id == credential_id, subq))
+            resolved.append(RequestLog.resolved_credential_id == credential_id)
+        if is_stream is not None:
+            requested_stream = func.coalesce(func.json_extract(RequestLog.metadata_json, "$.stream"), 0)
+            stream_values = (1, "true") if is_stream else (0, "false")
+            resolved.append(requested_stream.in_(stream_values))
+        if credential_id is not None or provider_id is not None:
+            # All filters on a fallback attempt must refer to the same dispatch.
+            elem = func.json_each(RequestLog.metadata_json, "$.telemetry.dispatches").table_valued("type", "value")
+            attempt = select(1).select_from(elem).where(elem.c.type == "object")
+            if credential_id is not None:
+                attempt = attempt.where(func.json_extract(elem.c.value, "$.credential_id") == credential_id)
+            if provider_id is not None:
+                attempt = attempt.where(func.json_extract(elem.c.value, "$.provider_id") == provider_id)
+            if model and model.strip():
+                attempt = attempt.where(func.json_extract(elem.c.value, "$.model").ilike(term))
+            if status_code is not None:
+                attempt = attempt.where(func.json_extract(elem.c.value, "$.upstream_status") == status_code)
+            if is_stream is not None:
+                stream = func.coalesce(func.json_extract(elem.c.value, "$.stream"), requested_stream)
+                attempt = attempt.where(stream.in_(stream_values))
+            query = query.where(or_(and_(*resolved), attempt.exists()))
+        elif resolved:
+            query = query.where(*resolved)
         if has_error is True:
             query = query.where(or_(RequestLog.status == "FAILED", RequestLog.status_code >= 400))
         elif has_error is False:
@@ -457,23 +473,6 @@ class LogService:
             query = query.where(fallback if has_fallback else ~fallback)
         if min_latency is not None and min_latency > 0:
             query = query.where(RequestLog.latency_ms >= min_latency)
-        if is_stream is True:
-            query = query.where(
-                or_(
-                    func.json_extract(RequestLog.metadata_json, "$.stream") == 1,
-                    func.json_extract(RequestLog.metadata_json, "$.stream") == True,
-                    func.json_extract(RequestLog.metadata_json, "$.stream") == "true",
-                )
-            )
-        elif is_stream is False:
-            query = query.where(
-                or_(
-                    func.json_extract(RequestLog.metadata_json, "$.stream") == None,
-                    func.json_extract(RequestLog.metadata_json, "$.stream") == 0,
-                    func.json_extract(RequestLog.metadata_json, "$.stream") == False,
-                    func.json_extract(RequestLog.metadata_json, "$.stream") == "false",
-                )
-            )
         if search and search.strip():
             s_term = f"%{search.strip()}%"
             query = query.where(

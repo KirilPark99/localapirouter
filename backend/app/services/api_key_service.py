@@ -143,6 +143,27 @@ class ApiKeyService:
         return True, key_obj, "OK"
 
     @classmethod
+    async def reserve_inference(cls, session, key, request, model, prompt_tokens, output_tokens):
+        from app.core.admission import admission
+        from app.core.errors import RouterException, ErrorCategory
+        if key is None or hasattr(request.state, "key_reservation"):
+            return output_tokens
+        if key.rate_limit_tpm is not None and output_tokens is None:
+            output_tokens = key.rate_limit_tpm - prompt_tokens
+            if output_tokens <= 0:
+                raise RouterException("API key TPM budget cannot cover an output token", ErrorCategory.RATE_LIMIT,
+                                      status_code=429, retry_after=60)
+        reservation = admission.reserve("router-key", key.id, rpm=key.rate_limit_rpm,
+                                        tpm=key.rate_limit_tpm, tokens=prompt_tokens + (output_tokens or 0))
+        try:
+            await cls.admit_inference(session, key, requested_model=model)
+        except BaseException:
+            reservation.finish(0)
+            raise
+        request.state.key_reservation = reservation
+        return output_tokens
+
+    @classmethod
     async def admit_inference(cls, db: AsyncSession, key: RouterApiKey, requested_model=None):
         from app.core.errors import RouterException, ErrorCategory
         from app.services.quota_service import QuotaService

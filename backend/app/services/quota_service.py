@@ -165,25 +165,34 @@ class QuotaService:
                               (r.get('tokens') is not None or r.get('usd') is not None)), None))
                 finite = any(r.get('tokens') is not None or r.get('usd') is not None for r in rules)
                 prices = {} if getattr(request, 'is_audio_speech', False) else LogService.price_snapshot(model_obj)
+                input_only = getattr(request, 'is_embedding', False)
+                if input_only:
+                    prices['output_per_1m'] = 0
                 if any(r.get('usd') is not None for r in rules) and any(v is None for v in prices.values()):
                     raise denied('USD quota requires known input and output model prices (explicit zero is allowed)',
                         next((key_id for r, _, _, owner, _, key_id in rows if owner is ProviderCredential and r.get('usd') is not None), None))
                 # UTF-8 bytes conservatively bound text tokens, including tools/history.
                 native = not hasattr(request, 'get_effective_max_tokens')
-                payload = request.model_dump() if native else request.model_dump(include={'messages', 'tools'})
-                prompt = len(json.dumps(payload, ensure_ascii=False).encode()) if finite else 0
+                if input_only:
+                    prompt = sum(len(text.encode()) for text in request.inputs) if finite else 0
+                else:
+                    payload = request.model_dump() if native else request.model_dump(include={'messages', 'tools'})
+                    prompt = len(json.dumps(payload, ensure_ascii=False).encode()) if finite else 0
                 if finite and any(isinstance(m.content, list) and any(p.get('type') not in ('text', 'input_text') for p in m.content) for m in getattr(request, 'messages', [])):
                     if not model_obj.context_length:
                         raise denied('Multimodal quota reservation requires a known context length')
                     prompt = max(prompt, model_obj.context_length)
-                outputs = model_obj.max_output_tokens if native else request.get_effective_max_tokens()
+                if input_only:
+                    outputs = None
+                else:
+                    outputs = model_obj.max_output_tokens if native else request.get_effective_max_tokens()
                 choices = getattr(request, 'n', None)
                 choices = 1 if choices is None else choices
                 if outputs is not None and (not isinstance(outputs, int) or isinstance(outputs, bool) or outputs < 1):
                     raise denied('Quota reservation requires a positive output budget')
                 if not isinstance(choices, int) or isinstance(choices, bool) or choices < 1:
                     raise denied('Quota reservation requires a positive number of choices')
-                if finite:
+                if finite and not input_only:
                     bounds = [v for v in (outputs, model_obj.max_output_tokens) if isinstance(v, int) and not isinstance(v, bool) and v > 0]
                     limiting_credential = None
                     for rule, row, _, owner, _, key_id in rows:

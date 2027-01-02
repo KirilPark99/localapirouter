@@ -13,19 +13,12 @@ import {
   FileSpreadsheet,
   FileJson,
   SlidersHorizontal,
-  Filter,
   ArrowUpDown,
-  CheckCircle2,
-  AlertTriangle,
   Clock,
   Zap,
   Coins,
   GitFork,
   Eye,
-  Layers,
-  Sparkles,
-  Cpu,
-  Boxes,
 } from "lucide-react";
 import { apiRequest, apiRequestWithMeta } from "../api/client";
 import { RequestLog, LogsSummaryResponse, Provider, RouterApiKey } from "../types";
@@ -34,6 +27,10 @@ import { LoadError } from "../components/LoadError";
 import { LogDetailDrawer } from "../components/LogDetailDrawer";
 import { useI18n } from "../i18n";
 import { csvRows, replayLog, formatLogCost, getRequestLogTelemetry, telemetryValue } from "../utils/requestLogTelemetry";
+
+const periodByHours: Record<string, "24h" | "72h" | "7d" | "30d"> = {
+  24: "24h", 72: "72h", 168: "7d", 720: "30d",
+};
 
 export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
   const { t, language, tr } = useI18n();
@@ -49,31 +46,33 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [routerKeys, setRouterKeys] = useState<RouterApiKey[]>([]);
 
-  // Time Period & Calendar Filters
+  // Analytics and Logs mount on separate pages. Seed the first request directly from the saved filters.
+  const [initial] = useState(() => new URLSearchParams(window.sessionStorage.getItem("myairouter_logs_filter") || ""));
+  const hours = initial.get("hours") || "";
+  const protocol = initial.get("is_stream");
   const [period, setPeriod] = useState<
-    "all" | "today" | "yesterday" | "24h" | "7d" | "30d" | "custom"
-  >("all");
+    "all" | "today" | "yesterday" | "24h" | "72h" | "7d" | "30d" | "custom"
+  >(periodByHours[hours] || "all");
   const [showCustomRange, setShowCustomRange] = useState(false);
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
 
-  // Quick Preset Chips: "" | "errors" | "fallback" | "stream" | "slow"
-  const [quickPreset, setQuickPreset] = useState<string>("");
+  const [quickPreset, setQuickPreset] = useState<string>(protocol === "true" ? "stream" : protocol === "false" ? "chat" : "");
 
   // Advanced Filters
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [modeFilter, setModeFilter] = useState<string>("");
-  const [statusFilter, setStatusFilter] = useState<string>("");
-  const [statusCodeFilter, setStatusCodeFilter] = useState<string>("");
-  const [providerFilter, setProviderFilter] = useState<string>("");
-  const [modelFilter, setModelFilter] = useState<string>("");
+  const [modeFilter, setModeFilter] = useState(initial.get("mode") || "");
+  const [statusFilter, setStatusFilter] = useState(initial.get("status") || "");
+  const [statusCodeFilter, setStatusCodeFilter] = useState(initial.get("status_code") || "");
+  const [providerFilter, setProviderFilter] = useState(initial.get("provider_id") || "");
+  const [modelFilter, setModelFilter] = useState(initial.get("model") || "");
   const [keyFilter, setKeyFilter] = useState<string>("");
-  const [credentialFilter, setCredentialFilter] = useState<string>("");
-  const [hoursFilter, setHoursFilter] = useState<string>("");
+  const [credentialFilter, setCredentialFilter] = useState(initial.get("credential_id") || "");
+  const [hoursFilter, setHoursFilter] = useState(Number(hours) > 0 && Number(hours) <= 720 ? hours : "");
 
   // Search & Pagination
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [searchInput, setSearchInput] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState(initial.get("search") || "");
+  const [searchInput, setSearchInput] = useState(searchQuery);
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(50);
 
@@ -141,8 +140,8 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
       const yestStr = yest.toISOString().slice(0, 10);
       return { start: yestStr, end: yestStr };
     }
-    if (period === "24h") {
-      const d = new Date(now.getTime() - 24 * 3600 * 1000);
+    if (period === "24h" || period === "72h") {
+      const d = new Date(now.getTime() - (period === "72h" ? 72 : 24) * 3600 * 1000);
       return { start: d.toISOString(), end: "" };
     }
     if (period === "7d") {
@@ -155,29 +154,6 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
     }
     return { start: "", end: "" };
   }, [period, startDate, endDate, hoursFilter]);
-
-  useEffect(() => {
-    const applyExternal = (raw: string | null) => {
-      if (!raw) return;
-      const p = new URLSearchParams(raw);
-      setProviderFilter(p.get("provider_id") || "");
-      setCredentialFilter(p.get("credential_id") || "");
-      setModelFilter(p.get("model") || "");
-      setStatusFilter(p.get("status") || "");
-      setStatusCodeFilter(p.get("status_code") || "");
-      setSearchInput(p.get("search") || "");
-      setSearchQuery(p.get("search") || "");
-      setHoursFilter(p.get("hours") || "");
-      const proto = p.get("is_stream");
-      setQuickPreset(proto === "true" ? "stream" : "");
-      setPage(1);
-      setPeriod("24h");
-    };
-    applyExternal(window.sessionStorage.getItem("myairouter_logs_filter"));
-    const onFilter = (e: Event) => applyExternal((e as CustomEvent<string>).detail);
-    window.addEventListener("myairouter:logs-filter", onFilter);
-    return () => window.removeEventListener("myairouter:logs-filter", onFilter);
-  }, []);
 
   const buildQueryString = useCallback(
     (includePagination = true) => {
@@ -200,7 +176,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
 
       if (quickPreset === "errors") qs += `&has_error=true`;
       if (quickPreset === "fallback") qs += `&has_fallback=true`;
-      if (quickPreset === "stream") qs += `&is_stream=true`;
+      if (quickPreset === "stream" || quickPreset === "chat") qs += `&is_stream=${quickPreset === "stream"}`;
       if (quickPreset === "slow") qs += `&min_latency=2000`;
 
       if (searchQuery.trim()) qs += `&search=${encodeURIComponent(searchQuery.trim())}`;
@@ -220,7 +196,6 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
       modelFilter,
       keyFilter,
       credentialFilter,
-      hoursFilter,
       quickPreset,
       searchQuery,
       sortBy,
@@ -258,7 +233,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
         if (requestId === logsLoadSequence.current) setLoading(false);
       }
     },
-    [buildQueryString]
+    [buildQueryString, t.common.error]
   );
 
   // Initial and reactive load
@@ -299,6 +274,9 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
   };
 
   const handleResetFilters = () => {
+    window.sessionStorage.removeItem("myairouter_logs_filter");
+    setCredentialFilter("");
+    setHoursFilter("");
     setPeriod("all");
     setShowCustomRange(false);
     setStartDate("");
@@ -318,7 +296,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
   };
 
   const hasActiveFilters =
-    period !== "all" ||
+    !!hoursFilter || !!credentialFilter || period !== "all" ||
     !!quickPreset ||
     !!modeFilter ||
     !!statusFilter ||
@@ -545,7 +523,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
               className="btn-press text-[11px] text-slate-300 hover:text-white flex items-center gap-1 bg-white/[0.05] hover:bg-white/[0.08] px-2.5 py-1 rounded-xl border border-white/[0.08] transition-colors cursor-pointer"
             >
               <X size={12} />
-              <span>Reset all filters</span>
+              <span>{tr("Reset")}</span>
             </button>
           )}
         </div>
@@ -590,6 +568,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
               { id: "today", label: "Today" },
               { id: "yesterday", label: "Yesterday" },
               { id: "24h", label: "24h" },
+              { id: "72h", label: "72h" },
               { id: "7d", label: "7d" },
               { id: "30d", label: "30d" },
             ].map((p) => (
@@ -612,6 +591,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
             ))}
             <button
               onClick={() => {
+                setHoursFilter("");
                 setShowCustomRange(!showCustomRange);
                 setPeriod("custom");
               }}
@@ -630,7 +610,8 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-200">
             {tr("Active filters from Analytics")}
             {credentialFilter && <span className="font-mono text-[11px]">· #{credentialFilter}</span>}
-            <button type="button" onClick={() => { setCredentialFilter(""); setHoursFilter(""); setProviderFilter(""); setModelFilter(""); setStatusCodeFilter(""); window.sessionStorage.removeItem("myairouter_logs_filter"); }}
+            {quickPreset === "chat" && <span>· chat</span>}
+            <button type="button" onClick={handleResetFilters}
               className="ml-1 text-indigo-100 hover:text-white cursor-pointer" aria-label={tr("Reset")}>×</button>
           </span>
         </div>
@@ -781,6 +762,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                 <option value="">{t.common.all}</option>
                 <option value="DIRECT">DIRECT</option>
                 <option value="PRIORITY">PRIORITY</option>
+                <option value="CACHE">{tr("Cache")}</option>
                 <option value="FUSION">{t.nav.fusion}</option>
                 <option value="JUDGE">{t.nav.judge}</option>
                 <option value="JEV">Jev (System One)</option>

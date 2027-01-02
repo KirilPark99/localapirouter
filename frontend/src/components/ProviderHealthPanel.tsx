@@ -73,13 +73,13 @@ export const ProviderHealthPanel: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
-    setError("");
     const params = new URLSearchParams({ hours: String(hours) });
     if (providerFilter) params.set("provider_name", providerFilter);
     if (credentialFilter) params.set("credential_id", credentialFilter);
     if (protocolFilter) params.set("protocol", protocolFilter);
     if (modelFilter.trim()) params.set("model", modelFilter.trim());
     const timer = setTimeout(() => {
+      setError("");
       apiRequest<Health>(`/api/admin/logs/provider-health?${params.toString()}`)
         .then((r) => { if (!cancelled) setData(r); })
         .catch((e) => { if (!cancelled) setError(e.message || tr("Failed")); });
@@ -93,18 +93,20 @@ export const ProviderHealthPanel: React.FC = () => {
 
   const openLogs = (g: Group, statusCode?: string) => {
     const params = new URLSearchParams();
-    const provObj = providers.find((p) => p.name === g.provider);
-    if (provObj) params.set("provider_id", String(provObj.id));
-    else if (g.provider !== "unknown") params.set("search", g.provider);
-    if (g.credential_id) params.set("credential_id", String(g.credential_id));
-    if (g.model !== "unknown") params.set("model", g.model);
-    if (g.protocol === "stream") params.set("is_stream", "true");
+    if (g.protocol === "cache") {
+      params.set("mode", "CACHE");
+    } else {
+      const provObj = providers.find((p) => p.name === g.provider);
+      if (provObj) params.set("provider_id", String(provObj.id));
+      else if (g.provider !== "unknown") params.set("search", g.provider);
+      if (g.credential_id) params.set("credential_id", String(g.credential_id));
+      if (g.model !== "unknown") params.set("model", g.model);
+      params.set("is_stream", String(g.protocol === "stream"));
+    }
     if (statusCode) params.set("status_code", statusCode);
     params.set("hours", String(hours));
-    const search = params.toString();
-    window.sessionStorage.setItem("myairouter_logs_filter", search);
-    if (window.location.hash !== "#logs") window.location.hash = "logs";
-    window.dispatchEvent(new CustomEvent("myairouter:logs-filter", { detail: search }));
+    window.sessionStorage.setItem("myairouter_logs_filter", params.toString());
+    window.location.assign("#logs");
   };
 
   const renderDetail = (g: Group) => (

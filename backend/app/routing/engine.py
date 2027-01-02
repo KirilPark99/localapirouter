@@ -427,7 +427,12 @@ class RoutingEngine:
                 details["admission_queue"] = {"credential_id": getattr(cred, 'id', None),
                                               "wait_ms": queue_waited_ms, "outcome": queue_outcome}
         # Quota reservation is only taken AFTER a local concurrency slot is actually available.
-        quota, request = await QuotaService.reserve_dispatch(provider, model_obj, request, credential=cred)
+        try:
+            quota, request = await QuotaService.reserve_dispatch(provider, model_obj, request, credential=cred)
+        except BaseException:
+            if wait_seconds > 0:
+                reservation.finish(0)
+            raise
         try:
             if wait_seconds <= 0:
                 reservation, request = cls._reserve_credential(cred, request, model_obj)
@@ -2193,7 +2198,7 @@ class RoutingEngine:
             return []
 
         # Step 5: Separate into available (non-cooldown) and cooldown/unavailable pairs
-        available_pairs = [pair for pair in valid_pairs if circuit_breaker.is_available(pair[0].id, pair[1].provider_model_id)[0]]
+        available_pairs = [pair for pair in valid_pairs if cls._eligible(provider, pair[1], pair[0])]
         if not available_pairs:
             cls._raise_terminal_freebuff_block(provider, [pair[0] for pair in valid_pairs])
             if explain_unavailable:

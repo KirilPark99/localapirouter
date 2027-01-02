@@ -6,9 +6,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.entities import Provider, RequestLog
+from app.services.log_service import SUCCESS_STATUSES, FALLBACK_STATUSES
 
 _TRANSPORT = {"PROXY_ERROR", "NETWORK_ERROR", "TIMEOUT", "COOLDOWN"}
-_OK_STATUSES = ("SUCCESS", "FALLBACK_SUCCESS", "FUSION_SUCCESS", "JUDGE_FALLBACK_SUCCESS")
 
 
 def _percentile(values, q):
@@ -78,9 +78,9 @@ async def provider_health(db: AsyncSession, hours: int = 24, provider_name: str 
             return False
         if provider_name is not None and d.get("provider") != provider_name:
             return False
-        if provider_id is not None and d.get("provider_id") is not None and d.get("provider_id") != provider_id:
+        if provider_id is not None and d.get("provider_id") != provider_id:
             return False
-        if credential_id is not None and d.get("credential_id") is not None and d.get("credential_id") != credential_id:
+        if credential_id is not None and d.get("credential_id") != credential_id:
             return False
         if model is not None and d.get("model") != model:
             return False
@@ -88,13 +88,13 @@ async def provider_health(db: AsyncSession, hours: int = 24, provider_name: str 
             return False
         return True
 
-    filtered = any(v is not None for v in (provider_name, provider_id, credential_id, model, protocol))
+    bucket_secs = hours * 3600 / 12
     for created_at, mode, status, status_code, latency_ms, res_pid, res_cid, up_model, req_model, meta in raw_logs:
         telemetry = (meta or {}).get("telemetry") or {} if isinstance(meta, dict) else {}
         raw_dispatches = telemetry.get("dispatches") if isinstance(telemetry, dict) else None
         dispatches = raw_dispatches if isinstance(raw_dispatches, list) else []
         if mode == "CACHE" or status == "CACHE":
-            if not filtered or protocol in (None, "cache"):
+            if protocol in (None, "cache") and all(v is None for v in (credential_id, provider_id, provider_name, model)):
                 totals["cache_hits"] += 1
                 totals["requests"] += 1
                 g = _group(groups, "local", "cache", None, "cache")
@@ -104,16 +104,14 @@ async def provider_health(db: AsyncSession, hours: int = 24, provider_name: str 
         if protocol == "cache":
             continue
 
+        legacy = {"provider": provider_names.get(res_pid), "provider_id": res_pid, "credential_id": res_cid,
+                  "model": up_model or req_model, "stream": isinstance(meta, dict) and bool(meta.get("stream"))}
+        if dispatches and isinstance(dispatches[-1], dict):
+            dispatches = [*dispatches[:-1], {**{k: v for k, v in legacy.items() if v is not None},
+                                             **{k: v for k, v in dispatches[-1].items() if v is not None}}]
         matching = [d for d in dispatches if match(d)]
-        if filtered and not matching:
+        if not matching and (dispatches or not match(legacy)):
             continue
-
-        # Attempt-level metrics aggregated into each attempt's own group.
-        totals["requests"] += 1
-        proto = ("stream" if any(d.get("stream") for d in matching) else "chat")
-        legacy_stream = bool((meta or {}).get("stream")) if isinstance(meta, dict) else False
-        legacy_proto = "stream" if legacy_stream else "chat"
-        rp_name = (matching[-1].get("provider") if matching else None) or provider_names.get(res_pid)
 
         kinds = []
         for d in matching:
@@ -130,85 +128,48 @@ async def provider_health(db: AsyncSession, hours: int = 24, provider_name: str 
                      "transport": "transport_failures", "rate_limited": "rate_limited",
                      "local_refusal": "local_refusals", "cancelled": "cancelled",
                      "client_error": "client_errors", "unknown": "unknown"}[kind]
-            dgroup[field] += 1
-            totals[field] += 1
+            if kind != "cancelled":
+                dgroup[field] += 1
+                totals[field] += 1
 
-        is_cancel = status == "CANCELLED" or status_code == 499
-        is_ok = status in _OK_STATUSES
-        if kinds:
-            # Client-level outcome belongs to the final attempted group (no None-credential_id duplicate rows).
-            rgroup = kinds[-1][1]
-            rgroup["requests"] += 1
-            if isinstance(latency_ms, (int, float)) and latency_ms > 0:
-                rgroup["_latencies"].append(float(latency_ms))
-            if is_cancel:
-                rgroup["cancelled"] += 1
-            elif is_ok:
-                totals["succeeded"] += 1
-                rgroup["succeeded"] += 1
-                if created_at:
-                    iso = created_at.isoformat()
-                    if rgroup["last_success_at"] is None or iso > rgroup["last_success_at"]:
-                        rgroup["last_success_at"] = iso
-                if status in ("FALLBACK_SUCCESS", "JUDGE_FALLBACK_SUCCESS") or any(k != "success" for k, _ in kinds):
-                    totals["fallbacks_saved"] += 1
-                    rgroup["fallbacks_saved"] += 1
-            else:
-                totals["failed"] += 1
-                rgroup["client_failures"] += 1
-            if any(isinstance(d, dict) and d.get("stream_outcome") in ("truncated", "incomplete") for d in matching):
-                rgroup["truncated"] += 1
-                totals["truncated"] += 1
+        # Filters narrow the result, never reassign B's success to failed A.
+        if matching and matching[-1] is not dispatches[-1]:
+            continue
+        totals["requests"] += 1
+        group = kinds[-1][1] if kinds else _group(groups, legacy["provider"], legacy["model"], res_cid,
+                                                  "stream" if legacy["stream"] else "chat")
+        group["requests"] += 1
+        if isinstance(latency_ms, (int, float)) and latency_ms > 0:
+            group["_latencies"].append(float(latency_ms))
+        if status == "CANCELLED" or status_code == 499:
+            totals["cancelled"] += 1
+            group["cancelled"] += 1
+            continue
+        is_ok = status in SUCCESS_STATUSES
+        if created_at:
+            bucket = int((created_at - since).total_seconds() // bucket_secs)
+            if 0 <= bucket < 12:
+                counts = group.setdefault("_timeline", [[0, 0] for _ in range(12)])[bucket]
+                counts[0] += int(is_ok)
+                counts[1] += 1
+        if is_ok:
+            totals["succeeded"] += 1
+            group["succeeded"] += 1
+            if created_at:
+                group["last_success_at"] = max(group["last_success_at"] or "", created_at.isoformat())
+            if status in FALLBACK_STATUSES or any(k != "success" for k, _ in kinds):
+                totals["fallbacks_saved"] += 1
+                group["fallbacks_saved"] += 1
         else:
-            if protocol in ("stream", "chat") and protocol != legacy_proto:
-                totals["requests"] -= 1
-                continue
-            rgroup = _group(groups, rp_name, up_model or req_model, res_cid, legacy_proto)
-            rgroup["requests"] += 1
-            if isinstance(latency_ms, (int, float)) and latency_ms > 0:
-                rgroup["_latencies"].append(float(latency_ms))
-            if is_cancel:
-                rgroup["cancelled"] += 1
-            elif is_ok:
-                totals["succeeded"] += 1
-                rgroup["succeeded"] += 1
-                if created_at:
-                    iso = created_at.isoformat()
-                    if rgroup["last_success_at"] is None or iso > rgroup["last_success_at"]:
-                        rgroup["last_success_at"] = iso
-            else:
-                totals["failed"] += 1
-                rgroup["client_failures"] += 1
-                if status_code == 429:
-                    rgroup["rate_limited"] += 1
-                elif status_code and 400 <= status_code < 500:
-                    rgroup["client_errors"] += 1
-                else:
-                    rgroup["unknown"] += 1
-
-    # 12-bucket client success timeline per (provider, model) pair for compact sparkbars (no log content sent to browser).
-    from collections import defaultdict
-    span_seconds = max(1, int((now.replace(tzinfo=None) - since).total_seconds()))
-    bucket_secs = span_seconds / 12.0
-    pair_buckets = defaultdict(lambda: [[0, 0] for _ in range(12)])  # [ok, total]
-    for created_at, mode, status, status_code, latency_ms, res_pid, res_cid, up_model, req_model, meta in raw_logs:
-        if created_at is None or mode == "CACHE" or status == "CACHE":
-            continue
-        telemetry = (meta or {}).get("telemetry") or {} if isinstance(meta, dict) else {}
-        dispatches = telemetry.get("dispatches") or []
-        last_d = dispatches[-1] if dispatches else {}
-        pname = (last_d.get("provider") if isinstance(last_d, dict) else None) or provider_names.get(res_pid) or "unknown"
-        mname = (last_d.get("model") if isinstance(last_d, dict) else None) or up_model or req_model or "unknown"
-        if provider_name is not None and pname != provider_name:
-            continue
-        if model is not None and mname != model:
-            continue
-        b = int(max(0, (created_at - since).total_seconds()) // bucket_secs)
-        if 0 <= b < 12:
-            arr = pair_buckets[(pname, mname)][b]
-            arr[1] += 1
-            if status in _OK_STATUSES:
-                arr[0] += 1
+            totals["failed"] += 1
+            group["client_failures"] += 1
+            if not kinds:
+                field = "rate_limited" if status_code == 429 else "client_errors" if status_code and 400 <= status_code < 500 else "unknown"
+                group[field] += 1
+                totals[field] += 1
+        if any(d.get("stream_outcome") in ("truncated", "incomplete") for d in matching):
+            group["truncated"] += 1
+            totals["truncated"] += 1
 
     result = []
     for group in groups.values():
@@ -226,7 +187,7 @@ async def provider_health(db: AsyncSession, hours: int = 24, provider_name: str 
         req_denom = group["succeeded"] + group["client_failures"]
         group["client_success_rate"] = round(group["succeeded"] / req_denom, 4) if req_denom else None
         group["small_sample"] = group["attempts"] < 10
-        pair = pair_buckets.get((group["provider"], group["model"]))
+        pair = group.pop("_timeline", None)
         group["timeline"] = [(round(ok / tot, 3) if tot else None) for ok, tot in pair] if pair else []
         result.append(group)
 

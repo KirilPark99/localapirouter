@@ -143,7 +143,8 @@ on 429/5xx error  fallback control     deliberation & SSE  score, noul) & Calibr
 - **OpenAI Compatible**:
   - `GET /v1/models`: Standard model list exposing direct models, routes, fusions, and model types (`openai` / `jev`).
   - `POST /v1/chat/completions`: Full non-streaming JSON and real-time SSE streaming (`stream: true`), plus transparent Jev decision routing.
-  - `POST /v1/responses`: OpenAI Responses API alias.
+  - `POST /v1/responses` and `WebSocket /v1/responses` support native Codex Responses and a Chat Completions bridge. Send the full history on each turn.
+  - `POST /v1/embeddings` accepts text or a batch of strings. [Endpoint policies](docs/sub2api-integration-endpoints.md) cover limits, usage and streaming.
 - **Jev System One Decisions**:
   - `POST /v1/systemone`: Dedicated discrete decision engine evaluation endpoint.
   - `POST /v1/decisions`: Alias for `/v1/systemone`.
@@ -493,7 +494,10 @@ Every upstream error is normalized into a strict taxonomy determining whether fa
 | `POST` | `/v1/chat/completions` | Create chat completion (Direct, Fallback Route, or Fusion; supports JSON, SSE streaming, and Jev decisions) |
 | `POST` | `/v1/systemone` | Jev System One discrete decision engine evaluation (`choice`, `score`, `noul`) |
 | `POST` | `/v1/decisions` | Alias for `/v1/systemone` |
-| `POST` | `/v1/responses` | Alias for `/v1/chat/completions` (OpenAI Responses API compatibility) |
+| `POST` | `/v1/responses` | Stateless Responses API with JSON and SSE output |
+| `WebSocket` | `/v1/responses` | One active turn per connection, with cancellation and per-turn router-key checks |
+| `POST` | `/v1/embeddings` | Ordered float vectors for one string or a batch |
+| `GET` | `/v1/usage` | Request counts, token usage, cost estimates and quotas for the authenticated router key |
 | `POST` | `/v1/messages` | Native Anthropic Messages API inbound endpoint |
 
 ### Admin Management API (`/api/admin`)

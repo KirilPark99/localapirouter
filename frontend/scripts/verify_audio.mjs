@@ -306,7 +306,7 @@ vm.runInNewContext(ts.transpileModule(instrumentedCatalog, { compilerOptions: { 
     "../api/client": { apiRequest: async (path, options) => {
       if (options) { const body = JSON.parse(options.body); catalogWrites.push({ path, body }); return { ...catalogModels[1], ...body }; }
       return path.endsWith("/models") ? catalogModels : [{ id: 1, name: "Google" }];
-    } }, "../components/Modal": {}, "../components/LoadError": {}, "../components/ModelIntelligenceBadge": {},
+    } }, "../components/Modal": {}, "../components/ModelProbePanel": {}, "../components/LoadError": {}, "../components/ModelIntelligenceBadge": {},
   })[name], alert: message => assert.fail(message),
 });
 let catalog;

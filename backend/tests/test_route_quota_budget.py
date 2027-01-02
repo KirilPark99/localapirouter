@@ -75,16 +75,25 @@ async def test_unavailable_pool_retains_reason_without_upstream(route,monkeypatc
 @pytest.mark.asyncio
 @pytest.mark.parametrize('stream',[False,True])
 @pytest.mark.parametrize('nested',[False,True])
-async def test_one_timeout_for_all_fallback_keys_and_nested_routes(route,monkeypatch,stream,nested):
+@pytest.mark.parametrize('flush_delay',[0, .030])
+async def test_one_timeout_for_all_fallback_keys_and_nested_routes(route,monkeypatch,stream,nested,flush_delay):
+    # Persistence between attempts can consume the remaining budget independently of the adapter.
+    clock = [0.0]
+    monkeypatch.setattr(routing, 'time', NS(monotonic=lambda: clock[0], perf_counter=time.perf_counter))
+    async def flush():
+        clock[0] += flush_delay
+    monkeypatch.setattr(route.breaker, 'flush', flush)
     calls=[]
     stopped=[]
     async def chat(**kwargs):
         calls.append(kwargs['timeout'])
         if len(calls)==1:
-            await asyncio.sleep(.035)
+            clock[0] += .035
             raise RouterException('temporary',Cat.UPSTREAM_5XX)
         try:await asyncio.sleep(.045)
-        finally:stopped.append(True)
+        except asyncio.CancelledError:
+            stopped.append(True)
+            raise
         return NS(usage=None)
     async def chunks(**kwargs):
         await chat(**kwargs)
@@ -97,16 +106,15 @@ async def test_one_timeout_for_all_fallback_keys_and_nested_routes(route,monkeyp
                                     target_profile=child,priority_order=0)]
         monkeypatch.setattr(routing.RoutingService,'get_profile_by_slug',AsyncMock(side_effect=lambda db,slug:
                             child if slug=='route/child' else route.profile))
-    start=time.monotonic()
     with pytest.raises(RouterException) as caught:await route.invoke(stream)
     assert caught.value.category==Cat.TIMEOUT and caught.value.status_code==504
-    assert time.monotonic()-start<.15
-    assert len(calls)==2 and stopped
+    expected = 1 if flush_delay else 2
+    assert len(calls) == expected and bool(stopped) == (expected == 2)
     if stream:
         # HTTP keeps the full idle window; the outer pre-output deadline still cancels this call.
-        assert calls==[5 if nested else route.profile.timeout_seconds]*2
+        assert calls==[5 if nested else route.profile.timeout_seconds]*expected
     else:
-        assert calls[1]<.04
+        assert calls == pytest.approx([.060, .025][:expected])
     assert route.logs.call_args.kwargs['status_code']==504
 
 

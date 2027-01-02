@@ -5,10 +5,11 @@ All `/v1/*` routes are also mounted under `/api/v1/*`. Authentication is the exi
 ## Inference endpoints
 
 ### `POST /v1/embeddings`
-- **Supported fields:** `model` (required), `input` (string or list of strings, max 2048 items and 2 000 000 characters total), `encoding_format` (`"float"` only), `dimensions` (1–8192), `user`. Extra fields are rejected (`extra="forbid"`).
+- Send `model` and `input` as one nonblank string or a batch of up to 2048 nonblank strings. Each string can contain up to 100,000 characters, with 2,000,000 characters per batch. Optional fields are `encoding_format` (`"float"` only), `dimensions` (integer from 1 to 8192) and `user`. Extra fields are rejected.
 - **Model eligibility:** the model must belong to an enabled provider, be enabled/available and declare `capabilities.embeddings == true` or list `/embeddings` in `supported_endpoints`. `custom_module` adapters without an `embeddings` method are rejected with HTTP 400 before upstream contact.
-- **Response validation:** the upstream `data` array must contain exactly `len(input)` items with unique integer indices `0..n-1`, equal vector dimensions and finite numeric components. Invalid upstream responses return HTTP 502. Vectors are never written to request logs.
-- **Errors:** HTTP 400 for invalid input or unsupported model; HTTP 503 when no eligible credential is available; HTTP 401/403/429 for authentication, permission or key quota refusals.
+- The router returns one vector per input in index order. It rejects duplicate or missing indices, nonfinite values, inconsistent lengths and mismatches with `dimensions` with HTTP 502. Request logs exclude vectors.
+- Router-key and credential limits apply to the whole batch. Only input tokens are charged. If the provider omits usage, the response flags the estimate with `usage.estimated`. Valid reported usage counts even when vector validation fails. Cancelling an already sent request releases concurrency slots and retains the period reservation when usage is unknown.
+- The router rejects invalid batches and unsupported adapters with HTTP 400. Unavailable credentials can produce HTTP 503 or a more specific cooldown error. Authentication, permission and quota failures use HTTP 401, 403 and 429 respectively.
 
 ### `POST /v1/messages/count_tokens`
 - **Input:** Anthropic Messages request body (`model`, `max_tokens`, `messages`, optional `system` and `tools`).
@@ -24,15 +25,20 @@ All `/v1/*` routes are also mounted under `/api/v1/*`. Authentication is the exi
 - **Validation before upstream (all routes):**
   - `previous_response_id`, `conversation`, `background=true` and `store=true` are rejected with HTTP 400 (`ResponsesRequest.to_chat_request`). The router does **not** persist Responses state; clients must resend full input. `store: false` is accepted.
   - `function_call` items require non-empty unique `call_id` and valid `name`/`arguments`. `function_call_output` must reference a `call_id` from an earlier `function_call` in the same input and may appear only once per `call_id`. Unknown input item types or unsupported content blocks return HTTP 400.
-- **Native Codex path (13b):** for enabled direct `codex_cli` model candidates (`custom_module`, `module_id == "codex_cli"`), requests are forwarded directly to Codex `/responses` without a Responses → Chat → Responses conversion. Upstream IDs, item order, reasoning/tool structure, usage and `response.completed` / `response.incomplete` / `response.failed` are preserved. Guardrails (pre/post call), router-key admission/quota, provider quota and request logging run on the native path. Native streaming failures after submission emit `response.failed` and are never replayed.
+- Eligible direct `codex_cli` requests use the provider model ID and native Responses format. The router applies policy changes to the outgoing payload, accounts for router-key and credential usage, and records one dispatch. A failed stream is never replayed.
+- Native streams normally forward deltas as they arrive. With outbound credential masking enabled, the router withholds deltas and returns the checked terminal event. It rejects streams that exceed the 8 MiB safety limit before completion. A disconnect during HTTP headers or body delivery closes the upstream stream and releases the slot.
 - **Other models:** continue through the compatible Chat bridge (`_responses_payload`, `_responses_event_stream`). Routes (`route/...`), fusion/judge/prompt profiles and unsupported fields use the bridge or explicit validation errors.
 
 ### `WebSocket /v1/responses` (13d)
-- **Authentication:** `Authorization: Bearer <router API key>` is mandatory. Connections without it close with code `4401` before `accept()`.
-- **Per-turn checks:** the API key is re-authenticated from the database before **every** turn (disabling a key immediately terminates subsequent turns with `4401`), then the standard `responses_api` permission, input-validation, guardrail, admission and quota checks run.
+- Use `Authorization: Bearer <router API key>`. The router checks the key and its client IP restrictions at connection time and before each turn. If authentication fails, the socket closes with code `4401` after the handshake.
+- Each turn runs the regular Responses permission, input, guardrail and quota checks. The router releases the key reservation before sending the terminal frame.
 - **Turn rules:** one turn at a time per connection (frames for a new turn while one is active are ignored with `response.failed`). Incoming frames are read concurrently while a turn runs, so `response.cancel` **cancels the in-flight turn immediately** and emits `response.cancelled`; socket disconnect cancels the turn task and never replays it. Upstream HTTP 4xx/5xx responses are delivered as `response.failed` events. Idle timeout is 60 seconds.
 
 ## Administrative endpoints
+
+The model probe matrix returns HTTP 404 for an unknown model. The `responses` check reads local capabilities without making a generation request. A declaration alone yields `indeterminate` with reason `declared_only`.
+
+Provider health counts a successful fallback once for the final provider. The earlier failed attempt remains visible under its own provider. In the log viewer, provider or credential filters can match an earlier attempt when the model, status code and stream mode filters all match that same attempt.
 
 | Endpoint | Behaviour |
 |---|---|
@@ -82,10 +88,10 @@ On startup, `lifespan` runs `ensure_schema_current()` before any ORM queries (`M
 
 Similarly, `previous_response_id` continuation (13c) is intentionally rejected until a confirmed upstream or local state-store mechanism exists — Codex uses `store: false`, which does not support continuation.
 
-## Local verification (no live services, no network)
+## Offline verification
 
-An isolated sandbox (`bwrap --unshare-all`, private `HOME`, `TMPDIR` and `PROFILES_DIR`, loopback-only namespace — no external interface, synthetic SQLite, Playwright Chromium mounted read-only at its public cache path) runs the real test suite without touching live `.env` or the production DB:
+Use an isolated environment with loopback networking only, temporary `HOME`, `TMPDIR` and `PROFILES_DIR`, and a fresh SQLite test database. Keep live profiles, credentials, `.env` and the production database outside the sandbox.
 
-- Backend: full `pytest` (1962 passed, 1 skipped, 1 deselected `test_live_local_cli_detection`, 50 subtests passed) — run in isolated `bwrap` sandbox.
-- Frontend: `npm run build` (`tsc -b && vite build`), `python3 scripts/verify_i18n.py`, `node scripts/check_ui_translations.mjs` pass; `oxlint` on `src/` reports 0 errors.
-- UI verified in headless Chromium against the live server (`frontend/dist` rebuilt on host, `uvicorn` running on `0.0.0.0:8007`) — zero page errors.
+- Run `pytest -k 'not test_live_local_cli_detection'` from `backend`. The excluded test reads real CLI credentials. The optional `tests/test_freebuff.py::test_managed_full_service` runs separately with `FREEBUFF_RUNTIME_CHECK=1`, a private `TMPDIR` containing `freebuff-offline-` in its path, and the Node worker available read-only.
+- In a temporary copy of `frontend`, run `npm run build`, `python3 scripts/verify_i18n.py`, the Node checks in `scripts/*.mjs` and `oxlint src`. The analytics regression check is `node scripts/check_analytics_logs.mjs`.
+- In Chromium, open the built UI with synthetic data at widths of 390, 1280 and 1440 pixels. Follow a failed attempt from Analytics to Logs, reset the filters and reload. Check that the first view matches the selected attempt and the reset view shows all requests.

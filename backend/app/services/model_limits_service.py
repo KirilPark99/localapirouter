@@ -232,7 +232,7 @@ class ModelLimitsService:
             .where(DiscoveredModel.id == model_id)
             .options(
                 selectinload(DiscoveredModel.provider),
-                selectinload(DiscoveredModel.credential),
+                selectinload(DiscoveredModel.credential).selectinload(ProviderCredential.proxy),
             )
         )
         model = result.scalar_one_or_none()
@@ -245,6 +245,7 @@ class ModelLimitsService:
         if not cred or not cred.enabled:
             c_res = await db.execute(
                 select(ProviderCredential)
+                .options(selectinload(ProviderCredential.proxy))
                 .where(
                     ProviderCredential.provider_id == provider.id,
                     ProviderCredential.enabled == True,

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.factory import get_adapter
@@ -63,14 +64,15 @@ class ModelProbeService:
         return ChatCompletionRequest(**fields)
 
     @staticmethod
-    async def get_matrix(db: AsyncSession, model_id: int) -> dict:
+    async def get_matrix(db: AsyncSession, model_id: int) -> dict | None:
         model = await db.get(DiscoveredModel, model_id)
+        if model is None:
+            return None
         rows = (await db.scalars(select(CredentialModelAccess).where(
             CredentialModelAccess.model_id == model_id))).all()
         by_cred = {r.credential_id: r for r in rows}
         q = select(ProviderCredential).where(ProviderCredential.enabled == True)  # noqa: E712
-        if model is not None:
-            q = q.where(ProviderCredential.provider_id == model.provider_id)
+        q = q.where(ProviderCredential.provider_id == model.provider_id)
         creds = list((await db.scalars(q)).all())
         matrix = []
         for cred in creds:
@@ -91,10 +93,11 @@ class ModelProbeService:
         if not checks:
             raise ValueError("No supported checks selected")
         model = await db.get(DiscoveredModel, model_id)
-        cred = await db.get(ProviderCredential, credential_id)
+        cred = await db.get(ProviderCredential, credential_id, options=(
+            selectinload(ProviderCredential.provider), selectinload(ProviderCredential.proxy)), populate_existing=True)
         if model is None or cred is None or model.provider_id != cred.provider_id:
             raise ValueError("Model and credential must belong to the same provider")
-        if not cred.enabled or not model.enabled:
+        if not cred.enabled or not model.enabled or not cred.provider.enabled:
             raise ValueError("Model and credential must be enabled")
         provider = cred.provider
         adapter = get_adapter(provider.adapter_type)
@@ -107,7 +110,6 @@ class ModelProbeService:
             proxy_url=ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None,
         )
         now = lambda: datetime.now(timezone.utc).isoformat()
-        cooldown_err = circuit_breaker.availability_error(credential_id, model.provider_model_id)
         results = {}
         for check in checks:
             entry = {
@@ -116,16 +118,19 @@ class ModelProbeService:
                 "declared": _declared(model, check),
                 "protocol": "/responses" if check == "responses" else "/chat/completions",
             }
-            if cooldown_err is not None:
+            if circuit_breaker.availability_error(credential_id, model.provider_model_id) is not None:
                 entry["reason"] = "profile_cooldown"
                 results[check] = entry
                 continue
             try:
                 endpoints = model.supported_endpoints or ["/chat/completions"]
                 if check == "responses":
-                    module_id = (provider.configuration or {}).get("module_id")
-                    entry["status"] = "confirmed" if module_id == "codex_cli" else "unsupported"
-                    entry["reason"] = "native_responses_endpoint" if entry["status"] == "confirmed" else "module_has_no_native_responses"
+                    # This check is local (zero billable calls), not a successful generation.
+                    from app.services.native_responses_service import _is_native_pair
+                    entry["declared"] = _is_native_pair(provider, model)
+                    entry["reason"] = "declared_only" if entry["declared"] else "module_has_no_native_responses"
+                    if not entry["declared"]:
+                        entry["status"] = "unsupported"
                 elif "/chat/completions" not in endpoints:
                     entry.update(status="unsupported", reason="endpoint_not_supported")
                 elif check == "text":

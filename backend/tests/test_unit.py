@@ -129,20 +129,42 @@ def test_model_ratings_service_lookup():
     assert gpt_rating["intelligence_index"] > 0
 
 @pytest.mark.asyncio
-async def test_model_limits_service():
+@pytest.mark.parametrize("linked", [False, True])
+async def test_model_limits_service(monkeypatch, linked):
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+    import httpx
     from app.core.database import AsyncSessionLocal
-    from app.services.model_limits_service import ModelLimitsService
-    from app.models.entities import DiscoveredModel
-    from sqlalchemy import select
+    from app.models.entities import DiscoveredModel, Provider, ProviderCredential, Proxy
+    from app.services import model_limits_service as service
 
-    async with AsyncSessionLocal() as db:
-        res = await db.execute(select(DiscoveredModel).limit(1))
-        model = res.scalar_one_or_none()
-        if model:
-            limits = await ModelLimitsService.get_model_limits(db, model.id)
-            assert limits.model_id == model.id
-            assert limits.canonical_slug == model.canonical_slug
-            assert limits.source in ("direct_api", "credential_config", "database")
+    monkeypatch.setattr(service, "_live_limits_cache", {})
+    monkeypatch.setattr(service, "_credential_rates_cache", {})
+    calls = []
+
+    def upstream(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"context_length": 4096}, headers={"x-ratelimit-limit-requests": "30"})
+
+    async with AsyncSessionLocal() as db, httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as client:
+        get_client = AsyncMock(return_value=client)
+        monkeypatch.setattr(service.http_client_manager, "get_client", get_client)
+        provider = Provider(name="limits", slug=uuid4().hex, adapter_type="openai", base_url="https://fixture.invalid/v1")
+        cred = ProviderCredential(provider=provider, name="fixture", encrypted_api_key=encrypt_secret("fixture"),
+                                  key_fingerprint=uuid4().hex, masked_key="*", rpm_limit=12,
+                                  proxy=Proxy(name="fixture", host="proxy.invalid", port=8080))
+        model = DiscoveredModel(provider=provider, credential=cred if linked else None, provider_model_id="m",
+                                display_name="M", canonical_slug=provider.slug + "/m", context_length=2048)
+        db.add_all([model, cred])
+        await db.flush()
+        db.expunge_all()
+
+        limits = await service.ModelLimitsService.get_model_limits(db, model.id)
+        assert limits.model_id == model.id and limits.canonical_slug == model.canonical_slug
+        assert limits.source == "direct_api" and limits.context_length == 4096
+        assert limits.rate_limit_rpm == 12
+        assert calls == ["/v1/models", "/v1/models/m"]
+        assert [call.kwargs["proxy_url"] for call in get_client.await_args_list] == ["http://proxy.invalid:8080"] * 2
 
 
 def test_reasoning_effort_normalization_and_adaptation():

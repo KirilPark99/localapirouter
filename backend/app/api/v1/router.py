@@ -2,16 +2,17 @@ import uuid
 import json
 import time
 import logging
+from contextlib import aclosing
 
 logger = logging.getLogger(__name__)
-from typing import AsyncGenerator, Optional
+from typing import AsyncGenerator, ClassVar, Optional
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db, AsyncSessionLocal, _safe_close_session
-from app.api.deps import get_router_key_dep, get_inference_key_dep
+from app.api.deps import _check_key_ip, get_router_key_dep, get_inference_key_dep
 from app.models.entities import AppSetting, RouterApiKey, DiscoveredModel, RoutingProfile, FusionProfile, JudgeProfile, Provider
 from app.schemas.chat import (
     ChatCompletionRequest,
@@ -288,26 +289,14 @@ async def _prepare_chat_payload(payload, request, response, db, router_key, *, c
                 return checked
             payload = checked
         if router_key is not None and not hasattr(request.state, "key_reservation"):
-            from app.core.admission import admission
             from app.compression.tokenizer import count_messages_tokens
             from app.services.api_key_service import ApiKeyService
-            prompt_tokens = count_messages_tokens(payload.messages)
-            output_tokens = payload.get_effective_max_tokens()
-            if router_key.rate_limit_tpm is not None and output_tokens is None:
-                output_tokens = router_key.rate_limit_tpm - prompt_tokens
-                if output_tokens <= 0:
-                    raise RouterException("API key TPM budget cannot cover an output token", ErrorCategory.RATE_LIMIT, status_code=429, retry_after=60)
-                payload = payload.model_copy(update={"max_tokens": output_tokens})
-            reservation = admission.reserve("router-key", router_key.id, rpm=router_key.rate_limit_rpm,
-                tpm=router_key.rate_limit_tpm, tokens=prompt_tokens + (output_tokens or 0))
-            try:
-                quota_model = (payload.model if payload.model.startswith(('route/', 'fusion/', 'judge/')) else
-                               context.get('resolved_model_slug') or payload.model)
-                await ApiKeyService.admit_inference(session, router_key, requested_model=quota_model)
-            except BaseException:
-                reservation.finish(0)
-                raise
-            request.state.key_reservation = reservation
+            quota_model = (payload.model if payload.model.startswith(('route/', 'fusion/', 'judge/')) else
+                           context.get('resolved_model_slug') or payload.model)
+            output = await ApiKeyService.reserve_inference(session, router_key, request, quota_model,
+                count_messages_tokens(payload.messages), payload.get_effective_max_tokens())
+            if output is not None and payload.get_effective_max_tokens() is None:
+                payload = payload.model_copy(update={"max_tokens": output})
         return payload, context
     except (HTTPException, RouterException):
         raise
@@ -478,41 +467,54 @@ async def audio_transcriptions(request: Request, response: Response, db: AsyncSe
 
 
 class EmbeddingRequest(BaseModel):
-    model_config = {"extra": "forbid"}
+    is_embedding: ClassVar[bool] = True
+    model_config = {"extra": "forbid", "strict": True}
     model: str
     input: str | list[str]
     encoding_format: str | None = None
     dimensions: int | None = None
     user: str | None = None
 
+    @property
+    def inputs(self) -> list[str]:
+        return [self.input] if isinstance(self.input, str) else self.input
+
 
 @router.post("/embeddings")
+@_trace_request
 async def create_embeddings(
     payload: EmbeddingRequest,
+    request: Request,
     router_key: Optional[RouterApiKey] = Depends(get_inference_key_dep),
     db: AsyncSession = Depends(get_db),
 ):
-    import math
+    import asyncio
+    from app.compression.tokenizer import estimate_tokens
+    from app.core.admission import admission
+    from app.core.circuit_breaker import circuit_breaker
+    from app.core.database import finish_db_cleanup
+    from app.services.api_key_service import ApiKeyService
+    from app.services.log_service import _active_dispatch
+    from app.services.quota_service import QuotaService
     from app.adapters.factory import get_adapter
     from app.core.crypto import decrypt_secret
-    from app.core.errors import ErrorCategory, RouterException
-    from app.models.entities import ProviderCredential
     from app.services.credential_service import CredentialService
     from app.services.proxy_service import ProxyService
-    from sqlalchemy import select
-    inputs = [payload.input] if isinstance(payload.input, str) else list(payload.input)
-    if not inputs or len(inputs) > 2048 or any(not isinstance(x, str) or not x.strip() or len(x) > 100000 for x in inputs) or sum(len(x) for x in inputs) > 2_000_000:
+    inputs = payload.inputs
+    if (not inputs or len(inputs) > 2048 or any(not x.strip() or len(x) > 100_000 for x in inputs)
+            or sum(map(len, inputs)) > 2_000_000):
         raise HTTPException(status_code=400, detail="Invalid embedding input")
     if payload.encoding_format not in (None, "float"):
         raise HTTPException(status_code=400, detail="Only float encoding_format is supported")
     if payload.dimensions is not None and not 1 <= payload.dimensions <= 8192:
         raise HTTPException(status_code=400, detail="Invalid dimensions")
-    if router_key is not None:
-        RoutingEngine._check_permissions(router_key, payload.model)
     try:
-        pairs = await RoutingEngine._get_candidate_credentials_for_model(db, payload.model)
+        if router_key is not None:
+            RoutingEngine._check_permissions(router_key, payload.model)
+        pairs = await RoutingEngine._get_candidate_credentials_for_model(
+            db, payload.model, router_key=router_key, explain_unavailable=True)
     except RouterException as exc:
-        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict())
+        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(), headers=exc.retry_headers)
     if not pairs:
         return JSONResponse(status_code=503, content=RouterException(
             "No available credentials for this model", ErrorCategory.MODEL_NOT_FOUND, status_code=503).to_openai_dict())
@@ -524,18 +526,94 @@ async def create_embeddings(
     adapter = get_adapter(provider.adapter_type)
     if not hasattr(adapter, "embeddings"):
         raise HTTPException(status_code=400, detail="Provider adapter does not support embeddings")
+    prompt = sum(estimate_tokens(item) for item in inputs)
+    req_id = f"emb_{uuid.uuid4().hex[:16]}"
+    t0 = time.perf_counter()
+    slot = dispatch = ticket = usage = error = raw = None
+    outcome, code = "CANCELLED", 499
     try:
-        raw = await adapter.embeddings(
-            base_url=provider.base_url, api_key=decrypt_secret(cred.encrypted_api_key),
-            model_id=model_obj.provider_model_id, payload=payload.model_dump(exclude_none=True),
-            extra_headers=provider.extra_headers,
-            configuration=CredentialService.module_runtime_configuration(provider, cred, router_key),
-            proxy_url=ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None,
-            timeout=settings.DEFAULT_TIMEOUT_SECONDS)
-    except NotImplementedError:
-        raise HTTPException(status_code=400, detail="Provider adapter does not support embeddings")
+        await ApiKeyService.reserve_inference(db, router_key, request, model_obj.canonical_slug, prompt, 0)
+    except RouterException as exc:
+        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(req_id), headers=exc.retry_headers)
+
+    async def settle():
+        if ticket is not None:
+            await ticket.finish(usage, success=outcome == "SUCCESS", dispatched=sent)
+        if outcome == "SUCCESS":
+            circuit_breaker.record_success(cred.id, model_obj.provider_model_id)
+            await circuit_breaker.flush()
+        elif sent and error is not None:
+            await RoutingEngine._persist_dispatch_failure(cred, model_obj, error)
+        latency = (time.perf_counter() - t0) * 1000
+        LogService.finish_dispatch(dispatch, outcome, latency, error)
+        await LogService.record_request_log(
+            db=db, request_id=req_id, requested_model=payload.model, mode="DIRECT", status=outcome,
+            status_code=code, latency_ms=latency, router_key_id=router_key.id if router_key else None,
+            resolved_provider_id=provider.id, resolved_credential_id=cred.id, upstream_model=model_obj.provider_model_id,
+            input_tokens=prompt if sent and not usage else 0, error_category=error.category.value if error else None)
+
+    try:
+        slot = admission.reserve("credential", cred.id, rpm=cred.rpm_limit, tpm=cred.tpm_limit,
+                                 concurrency=cred.max_concurrency, tokens=prompt)
+        ticket, _ = await QuotaService.reserve_dispatch(provider, model_obj, payload, credential=cred)
+        dispatch = LogService.start_dispatch(provider, model_obj, payload, stream=False, credential=cred)
+        token = _active_dispatch.set(dispatch)
+        try:
+            async with asyncio.timeout(settings.DEFAULT_TIMEOUT_SECONDS):
+                raw = await adapter.embeddings(
+                    base_url=provider.base_url, api_key=decrypt_secret(cred.encrypted_api_key),
+                    model_id=model_obj.provider_model_id, payload=payload.model_dump(exclude_none=True),
+                    extra_headers=provider.extra_headers,
+                    configuration=CredentialService.module_runtime_configuration(provider, cred, router_key),
+                    proxy_url=ProxyService.build_proxy_url(cred.proxy) if cred.proxy else None,
+                    timeout=settings.DEFAULT_TIMEOUT_SECONDS)
+            LogService.mark_dispatch(dispatch, "terminal")
+        except TimeoutError as exc:
+            raise RouterException("Embedding request timed out", ErrorCategory.TIMEOUT, status_code=504) from exc
+        finally:
+            _active_dispatch.reset(token)
+        count = prompt
+        reported = raw.get("usage") if isinstance(raw, dict) else None
+        if reported is not None:
+            if not isinstance(reported, dict):
+                raise HTTPException(502, "Invalid embeddings usage")
+            count = reported.get("prompt_tokens", reported.get("total_tokens"))
+            total = reported.get("total_tokens", count)
+            if type(count) is not int or not 0 <= count < 2**63 or type(total) is not int or total != count:
+                raise HTTPException(502, "Invalid embeddings usage")
+            request.state.key_actual_tokens = count
+            usage = {"prompt_tokens": count, "completion_tokens": 0, "total_tokens": count}
+            LogService.dispatch_usage(dispatch, usage)
+        vectors = _embedding_vectors(raw, len(inputs), payload.dimensions)
+        outcome, code = "SUCCESS", 200
+        public_usage = {"prompt_tokens": count, "total_tokens": count}
+        if usage is None:
+            public_usage["estimated"] = True
+        return {"object": "list", "data": vectors, "model": payload.model, "usage": public_usage}
+    except RouterException as exc:
+        error, outcome, code = exc, "FAILED", exc.status_code
+        return JSONResponse(status_code=code, content=exc.to_openai_dict(req_id), headers=exc.retry_headers)
+    except HTTPException as exc:
+        outcome, code = "FAILED", exc.status_code
+        if code == 502:
+            error = RouterException(str(exc.detail), ErrorCategory.UPSTREAM_5XX, reason="UNEXPECTED_RESPONSE", replay_safe=False)
+        raise
+    except Exception:
+        outcome, code = "FAILED", 502
+        raise HTTPException(502, "Embedding request failed") from None
+    finally:
+        sent = bool(dispatch and (dispatch["stream_events"]["sent"] or raw is not None))
+        if not sent:
+            request.state.key_actual_tokens = 0
+        if slot is not None:
+            slot.finish(getattr(request.state, "key_actual_tokens", None))
+        await finish_db_cleanup(settle())
+
+
+def _embedding_vectors(raw, expected, dimensions):
+    from sys import float_info
     data = raw.get("data") if isinstance(raw, dict) else None
-    if not isinstance(data, list) or len(data) != len(inputs):
+    if not isinstance(data, list) or len(data) != expected:
         raise HTTPException(status_code=502, detail="Upstream embeddings count mismatch")
     vectors, dims, indexes = [], set(), set()
     for item in data:
@@ -543,15 +621,15 @@ async def create_embeddings(
             raise HTTPException(status_code=502, detail="Invalid embeddings index")
         vector = item.get("embedding")
         if (not isinstance(vector, list) or not vector
-                or any(not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) for x in vector)):
+                or any(not isinstance(x, (int, float)) or isinstance(x, bool) or not -float_info.max <= x <= float_info.max for x in vector)):
             raise HTTPException(status_code=502, detail="Invalid embeddings vector")
-        indexes.add(item["index"]); dims.add(len(vector)); vectors.append(item)
-    if indexes != set(range(len(inputs))) or len(dims) != 1:
+        indexes.add(item["index"])
+        dims.add(len(vector))
+        vectors.append({"object": "embedding", "index": item["index"], "embedding": vector})
+    if indexes != set(range(expected)) or len(dims) != 1 or (dimensions is not None and dimensions not in dims):
         raise HTTPException(status_code=502, detail="Invalid embeddings batch")
     vectors.sort(key=lambda item: item["index"])
-    usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else {}
-    return {"object": "list", "data": vectors, "model": payload.model,
-            "usage": {"prompt_tokens": usage.get("prompt_tokens", 0), "total_tokens": usage.get("total_tokens", 0)}}
+    return vectors
 
 
 @router.post("/chat/completions")
@@ -1384,8 +1462,7 @@ async def _responses_event_stream(source: AsyncGenerator[str, None], model: str,
 async def responses_websocket(websocket: WebSocket):
     """Responses WebSocket: Bearer auth, per-turn key re-auth, one active turn, real mid-turn cancel."""
     import asyncio as _asyncio
-    from contextlib import aclosing as _aclosing
-    from fastapi import WebSocketDisconnect
+    from contextlib import asynccontextmanager
     from app.services.auth_service import AuthService
     from app.services.api_key_service import ApiKeyService
 
@@ -1394,8 +1471,7 @@ async def responses_websocket(websocket: WebSocket):
         await websocket.accept()
         await websocket.close(code=4401, reason="Unauthorized")
 
-    headers = {k.decode().lower(): v.decode() for k, v in websocket.scope.get("headers", [])}
-    raw = headers.get("authorization", "")
+    raw = websocket.headers.get("authorization", "")
     if not raw.startswith("Bearer "):
         await deny_auth()
         return
@@ -1409,8 +1485,10 @@ async def responses_websocket(websocket: WebSocket):
             valid, key_obj, _ = await ApiKeyService.authenticate_key(db, token)
             if not valid or key_obj is None:
                 return None
-            _ = (key_obj.id, key_obj.permissions, key_obj.allowed_models, key_obj.allowed_routes,
-                 key_obj.allowed_fusions, key_obj.allowed_judges, key_obj.rate_limit_rpm, key_obj.rate_limit_tpm)
+            try:
+                _check_key_ip(websocket, key_obj)
+            except HTTPException:
+                return None
             db.expunge(key_obj)
             return key_obj
 
@@ -1420,36 +1498,32 @@ async def responses_websocket(websocket: WebSocket):
         return
     await websocket.accept()
 
-    async def send_failed(message: str, code: str = "invalid_request_error"):
-        await websocket.send_text(json.dumps({"type": "response.failed", "response": {
+    def failed_event(message: str, code: str = "invalid_request_error"):
+        return {"type": "response.failed", "response": {
             "id": f"resp_{uuid.uuid4().hex[:12]}", "object": "response", "status": "failed",
-            "error": {"code": code, "message": message, "type": "invalid_request_error"}}}))
+            "error": {"code": code, "message": message, "type": "invalid_request_error"}}}
 
     async def run_turn(data: dict, turn_key: RouterApiKey):
         req_id = f"resp_{uuid.uuid4().hex[:16]}"
         body = data.get("response") if isinstance(data.get("response"), dict) else data
         body = {k: v for k, v in body.items() if k != "type"}
-        wants_stream = bool(body.get("stream", False))
-        body["stream"] = wants_stream
         try:
             payload = ResponsesRequest.model_validate(body)
-            payload.to_chat_request()
-        except Exception as exc:
-            msg = getattr(exc, "errors", None) and "Invalid Responses request" or str(exc)
-            await send_failed(msg if isinstance(msg, str) else "Invalid Responses request")
-            return
+        except ValueError:
+            return failed_event("Invalid Responses request")
 
         session_scope = {
             "type": "http", "headers": [(b"authorization", raw.encode())],
             "method": "POST", "path": "/v1/responses", "query_string": b"", "app": websocket.scope.get("app")}
         ws_req = Request(session_scope)
-        async with AsyncSessionLocal() as turn_session:
+        # A direct WS call does not enter FastAPI's yield dependencies.
+        async with AsyncSessionLocal() as turn_session, asynccontextmanager(get_inference_key_dep)(ws_req, turn_key):
             result = await responses_api(payload, turn_key, turn_session, ws_req, Response())
             if isinstance(result, StreamingResponse):
-                async with _aclosing(result.body_iterator) as stream:
+                async with aclosing(result.body_iterator) as stream:
                     buffer = ""
                     async for chunk in stream:
-                        buffer += chunk
+                        buffer += chunk.decode() if isinstance(chunk, bytes) else chunk
                         while "\n\n" in buffer:
                             frame, buffer = buffer.split("\n\n", 1)
                             data_lines = [ln[5:].lstrip() for ln in frame.splitlines() if ln.startswith("data:")]
@@ -1459,22 +1533,27 @@ async def responses_websocket(websocket: WebSocket):
                             if joined and joined != "[DONE]":
                                 try:
                                     obj = json.loads(joined)
-                                    if isinstance(obj, dict) and obj.get("object") == "response" and "type" not in obj:
-                                        obj = {**obj, "type": "response.completed" if obj.get("status") == "completed" else "response.incomplete"}
-                                    await websocket.send_text(json.dumps(obj))
                                 except ValueError:
-                                    await send_failed("Malformed stream frame", "upstream_error")
+                                    return failed_event("Malformed stream frame", "upstream_error")
+                                if not isinstance(obj, dict):
+                                    return failed_event("Malformed stream frame", "upstream_error")
+                                if obj.get("object") == "response" and "type" not in obj:
+                                    obj = {**obj, "type": "response.completed" if obj.get("status") == "completed" else "response.incomplete"}
+                                if obj.get("type") in ("response.completed", "response.incomplete", "response.failed", "error"):
+                                    return obj
+                                await websocket.send_json(obj)
+                    return failed_event("Stream ended before a terminal event", "upstream_error")
             else:
                 body_bytes = result.body if isinstance(result, Response) else json.dumps(result).encode()
                 obj = json.loads(body_bytes)
                 if isinstance(result, Response) and getattr(result, "status_code", 200) >= 400:
                     err = (obj.get("error") or {}) if isinstance(obj, dict) else {}
-                    await send_failed(err.get("message", "Request failed"), str(err.get("code") or "invalid_request_error"))
+                    return failed_event(err.get("message", "Request failed"), str(err.get("code") or "invalid_request_error"))
                 elif isinstance(obj, dict) and obj.get("object") == "response":
-                    await websocket.send_text(json.dumps(obj))
+                    return obj
                 else:
                     # Normalize any bare chat completion into a Responses envelope.
-                    await websocket.send_text(json.dumps(_responses_payload(ChatCompletionResponse.model_validate(obj), req_id)))
+                    return _responses_payload(ChatCompletionResponse.model_validate(obj), req_id)
 
     incoming: _asyncio.Queue = _asyncio.Queue(maxsize=32)
     disconnect = object()
@@ -1482,104 +1561,99 @@ async def responses_websocket(websocket: WebSocket):
     async def reader():
         try:
             while True:
-                msg = await websocket.receive_text()
+                message = await websocket.receive()
+                if message["type"] == "websocket.disconnect":
+                    break
                 if incoming.full():
-                    # Bounded buffer: drop only by cancelling explicit overflow signal? Refuse overflow safely.
                     await websocket.close(code=4429)
                     return
-                incoming.put_nowait(msg)
+                incoming.put_nowait(message.get("text"))
         except (WebSocketDisconnect, RuntimeError):
-            incoming.put_nowait(disconnect)
+            pass
+        await incoming.put(disconnect)
 
     reader_task = _asyncio.create_task(reader())
-    turn_task: Optional[_asyncio.Task] = None
+    turn_task = pending_read = None
     try:
         while True:
+            if pending_read is None:
+                pending_read = _asyncio.create_task(incoming.get())
             if turn_task is not None:
-                get_next = _asyncio.create_task(incoming.get())
-                done, pending = await _asyncio.wait({get_next, turn_task}, return_when=_asyncio.FIRST_COMPLETED)
-                # Keep reader task alive: do not cancel get_next (it consumes the shared queue).
-                if get_next not in done:
-                    get_next.cancel()
+                await _asyncio.wait({pending_read, turn_task}, return_when=_asyncio.FIRST_COMPLETED)
+                if turn_task.done():
+                    finished, turn_task = turn_task, None
                     try:
-                        await get_next
-                    except (_asyncio.CancelledError, Exception):
-                        pass
-                if turn_task in done:
-                    exc = turn_task.exception() if not turn_task.cancelled() else None
-                    turn_task = None
-                    if exc is not None and not isinstance(exc, WebSocketDisconnect):
-                        try:
-                            await send_failed("Turn interrupted", "upstream_error")
-                        except Exception:
-                            break
-                if get_next in done and not get_next.cancelled():
-                    try:
-                        msg = get_next.result()
-                    except Exception:
+                        terminal = finished.result()
+                    except WebSocketDisconnect:
                         break
-                    if msg is disconnect:
-                        if turn_task is not None and not turn_task.done():
-                            turn_task.cancel()
-                            try:
-                                await turn_task
-                            except BaseException:
-                                pass
-                        return
-                    try:
-                        frame = json.loads(msg)
-                    except ValueError:
-                        await send_failed("Frames must be JSON objects")
-                        continue
-                    if frame.get("type") == "response.cancel":
-                        if turn_task is not None and not turn_task.done():
-                            turn_task.cancel()
-                            try:
-                                await turn_task
-                            except (_asyncio.CancelledError, Exception):
-                                pass
-                            turn_task = None
-                            await websocket.send_text(json.dumps({"type": "response.cancelled", "status": "cancelled"}))
-                        continue
-                    # A non-cancel frame while a turn is active is rejected, never pipelined.
-                    await send_failed("A response turn is already active on this connection", "turn_in_progress")
-            else:
-                try:
-                    msg = await _asyncio.wait_for(incoming.get(), timeout=60)
-                except _asyncio.TimeoutError:
-                    await websocket.close(code=1000)
-                    break
-                if msg is disconnect:
-                    break
-                try:
-                    frame = json.loads(msg)
-                    if not isinstance(frame, dict):
-                        raise ValueError("object expected")
-                except ValueError:
-                    await send_failed("Frames must be JSON objects")
+                    except Exception:
+                        terminal = failed_event("Turn interrupted", "upstream_error")
+                    # Release DB and key reservations before advertising the terminal frame.
+                    await websocket.send_json(terminal)
                     continue
-                if frame.get("type") == "response.cancel":
-                    continue
-                turn_key = await load_key()
-                if turn_key is None:
-                    await websocket.close(code=4401)
-                    break
-                turn_task = _asyncio.create_task(run_turn(frame, turn_key))
-    finally:
-        reader_task.cancel()
-        if turn_task is not None and not turn_task.done():
-            turn_task.cancel()
             try:
-                await turn_task
-            except BaseException:
-                pass
+                msg = await _asyncio.wait_for(pending_read, timeout=60)
+            except _asyncio.TimeoutError:
+                break
+            pending_read = None
+            if msg is disconnect or reader_task.done():
+                break
+            try:
+                frame = json.loads(msg)
+                if not isinstance(frame, dict):
+                    raise ValueError("object expected")
+            except (TypeError, ValueError):
+                await websocket.send_json(failed_event("Frames must be JSON objects"))
+                continue
+            if frame.get("type") == "response.cancel":
+                if turn_task is not None:
+                    turn_task.cancel()
+                    await _asyncio.gather(turn_task, return_exceptions=True)
+                    turn_task = None
+                    await websocket.send_json({"type": "response.cancelled", "status": "cancelled"})
+                continue
+            if turn_task is not None:
+                await websocket.send_json(failed_event("A response turn is already active on this connection", "turn_in_progress"))
+                continue
+            turn_key = await load_key()
+            if turn_key is None:
+                await websocket.close(code=4401)
+                break
+            turn_task = _asyncio.create_task(run_turn(frame, turn_key))
+    finally:
+        tasks = [t for t in (reader_task, pending_read, turn_task) if t is not None]
+        for task in tasks:
+            task.cancel()
+        await _asyncio.gather(*tasks, return_exceptions=True)
         try:
             await websocket.close()
         except Exception:
             pass
 
 
+class _NativeResponsesStream(StreamingResponse):
+    def __init__(self, first, events):
+        self.events = events
+        self.details = request_telemetry.get()
+
+        async def chunks():
+            async with aclosing(events):
+                yield first
+                async for chunk in events:
+                    yield chunk
+
+        super().__init__(chunks(), media_type="text/event-stream",
+                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    async def __call__(self, scope, receive, send):
+        # The upstream has already started even if sending HTTP headers fails.
+        with request_log_context(self.details):
+            async with aclosing(self.events):
+                await super().__call__(scope, receive, send)
+
+
 @router.post("/responses")
+@_trace_request
 async def responses_api(
     payload: ResponsesRequest,
     router_key: Optional[RouterApiKey] = Depends(get_inference_key_dep),
@@ -1591,22 +1665,19 @@ async def responses_api(
     request = request if request is not None else Request({"type": "http", "headers": []})
     response = response if response is not None else Response()
     try:
-        payload.to_chat_request()
         from app.services.native_responses_service import NativeResponsesService
         native = await NativeResponsesService.try_execute(db, payload, request, router_key, req_id, dict(request.headers))
         if native is not None:
             if isinstance(native, dict) and native.get("object") == "response":
                 return native
             if isinstance(native, tuple) and native[0] == "stream":
-                return StreamingResponse(
-                    native[1], media_type="text/event-stream",
-                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+                return _NativeResponsesStream(native[1], native[2])
             status_code, content = native
             return JSONResponse(status_code=status_code, content=content)
     except HTTPException as exc:
         return JSONResponse(status_code=exc.status_code, content={"error": {"message": str(exc.detail), "type": "invalid_request_error", "request_id": req_id}})
     except RouterException as exc:
-        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(request_id=req_id))
+        return JSONResponse(status_code=exc.status_code, content=exc.to_openai_dict(request_id=req_id), headers=exc.retry_headers)
     except (ValueError, KeyError) as exc:
         return JSONResponse(status_code=400, content={"error": {"message": str(exc), "type": "invalid_request_error", "request_id": req_id}})
     try:
@@ -1625,14 +1696,6 @@ async def responses_api(
         return _responses_payload(result, req_id)
     except ValueError as exc:
         return JSONResponse(status_code=502, content={"error": {"message": str(exc), "type": "upstream_error", "request_id": req_id}})
-
-async def _chain_first(first, rest):
-    yield first
-    from contextlib import aclosing
-    async with aclosing(rest):
-        async for item in rest:
-            yield item
-
 
 async def _anthropic_event_stream(source: AsyncGenerator[str, None], model: str, message_id: str):
     from contextlib import aclosing

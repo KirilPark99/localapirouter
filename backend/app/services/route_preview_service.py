@@ -29,19 +29,14 @@ class RoutePreviewService:
         return out
 
     @classmethod
-    async def _credential_entry(cls, db, cred, model_obj, order: int, router_key=None) -> dict:
-        from app.services.quota_service import QuotaService
+    async def _credential_entry(cls, db, cred, model_obj, order: int, router_key=None, requested_model=None) -> dict:
+        from app.services.quota_service import QuotaService, normalize_profile
+        from app.services.log_service import LogService
         cred_id = cred.id
         prov = cred.provider if cred.provider is not None else await db.get(Provider, cred.provider_id)
         provider_name = getattr(prov, "name", None)
         reason = scope = None
         retry_after = None
-
-        if router_key is not None:
-            try:
-                RoutingEngine._check_permissions(router_key, model_obj.provider_model_id)
-            except Exception as exc:
-                reason, scope = getattr(exc, "message", "key denied"), "key"
 
         if not reason and not model_obj.enabled:
             reason, scope = "model_disabled", "model"
@@ -69,13 +64,27 @@ class RoutePreviewService:
                 reason, scope, retry_after = f"local_rpm_limit ({rpm_used}/{cred.rpm_limit})", "local", 60
 
         quota_state = None
-        if cred.quota_rules:
-            try:
-                usage = await QuotaService.usage(db, cred)
+        for owner in (cred, router_key):
+            if owner is None or not owner.quota_rules:
+                continue
+            usage = await QuotaService.usage(db, owner)
+            if owner is cred:
                 quota_state = [{"rule_id": u["rule_id"], "scope": u["scope"], "active": u["active"],
                                 "remaining": u["remaining"]} for u in usage]
-            except Exception:
-                pass
+            for configured, rule in zip(owner.quota_rules, usage):
+                matches = (rule["scope"] == "key" or
+                           rule["scope"] == "model" and (rule["model"] == model_obj.canonical_slug or
+                               owner is router_key and rule["model"] == normalize_profile(requested_model)) or
+                           owner is router_key and rule["scope"] == "profile" and rule["model"] == normalize_profile(requested_model))
+                if reason or not configured["enabled"] or not matches:
+                    continue
+                if not rule["active"]:
+                    reason, scope = "quota_interval_inactive", rule["scope"]
+                elif (rule["remaining"]["requests"] == 0 or rule["remaining"]["tokens"] == 0 or
+                      rule["remaining"]["usd"] == 0 and any(
+                          price is None or price > 0 for price in LogService.price_snapshot(model_obj).values())):
+                    reason, scope = "quota_exhausted", rule["scope"]
+                    retry_after = max(0, (datetime.fromisoformat(rule["end"]) - datetime.now(timezone.utc)).total_seconds())
 
         return {
             "order": order,
@@ -118,7 +127,6 @@ class RoutePreviewService:
 
         candidates: list[dict] = []
         notes: list[str] = []
-        pos_before = dict(RoutingEngine._profile_positions)
 
         key_allowed = True
         key_denied_reason = None
@@ -138,17 +146,15 @@ class RoutePreviewService:
                 q = q.where(ProviderCredential.group_name == group_name)
             all_creds = sorted((await db.scalars(q)).all(), key=lambda c: (c.priority, c.id))
             allowed_creds = await ModelDiscoveryService.filter_model_profiles(db, model_obj, all_creds, request=req)
-            allowed_ids = {c.id for c in allowed_creds}
             endpoints = model_obj.supported_endpoints or ["/chat/completions"]
-            for cred in all_creds:
-                cred.provider = provider
+            for cred in allowed_creds:
                 if endpoint not in endpoints:
                     candidates.append({"order": len(candidates), "credential_id": cred.id, "credential_name": cred.name,
                                        "provider": provider.name, "provider_id": provider.id, "model": model_obj.provider_model_id,
                                        "actual_model": model_obj.provider_model_id, "available": False,
                                        "reason": "endpoint_unsupported", "scope": "endpoint"})
                     continue
-                candidates.append(await cls._credential_entry(db, cred, model_obj, len(candidates), router_key))
+                candidates.append(await cls._credential_entry(db, cred, model_obj, len(candidates), router_key, model))
 
         async def expand(name: str, visited: tuple, depth: int):
             if depth > 8 or len(candidates) > 500:
@@ -207,12 +213,8 @@ class RoutePreviewService:
                 prov = model_obj.provider or await db.get(Provider, model_obj.provider_id)
                 await append_pool(prov, model_obj, credential_id=cred.id)
 
-        try:
-            if key_allowed:
-                await expand(model, (), 0)
-        finally:
-            RoutingEngine._profile_positions.clear()
-            RoutingEngine._profile_positions.update(pos_before)
+        if key_allowed:
+            await expand(model, (), 0)
 
         avail_count = sum(1 for c in candidates if c.get("available"))
         return {
@@ -220,7 +222,7 @@ class RoutePreviewService:
             "snapshot_at": datetime.now(timezone.utc).isoformat(),
             "candidates": candidates, "notes": notes,
             "summary": {"total": len(candidates), "available": avail_count},
-            "note": ("Snapshot of current eligibility; pool rotation, live load and limits may change live selection."
+            "note": ("Snapshot of current eligibility; request-specific quota reservations, pool rotation and live load may change selection."
                      if candidates else "No candidates found (unknown model, disabled profile or access restriction)."),
             "key_allowed": key_allowed, "key_denied_reason": key_denied_reason,
         }

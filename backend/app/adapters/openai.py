@@ -293,8 +293,11 @@ class GenericOpenAIAdapter(BaseProviderAdapter):
         for key in ("encoding_format", "dimensions", "user"):
             if payload.get(key) is not None:
                 body[key] = payload[key]
+        from app.services.log_service import LogService
         try:
+            LogService.observe_http_request()
             response = await client.post(url, headers=headers, json=body)
+            LogService.observe_http_response(response)
         except Exception as exc:
             raise self.normalize_error(exception=exc) from exc
         if response.status_code != 200:
