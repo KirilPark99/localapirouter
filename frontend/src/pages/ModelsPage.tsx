@@ -1621,12 +1621,12 @@ export const ModelsPage: React.FC = () => {
                             )}
                             {m.capabilities?.vision === true && (
                               <span className="px-1.5 py-0.5 rounded bg-cyan-950 text-[10px] text-cyan-300 border border-cyan-800/60">
-                                vision
+                                {tr("vision")}
                               </span>
                             )}
                             {m.capabilities?.tools === true && (
                               <span className="px-1.5 py-0.5 rounded bg-purple-950 text-[10px] text-purple-300 border border-purple-800/60">
-                                tools
+                                {tr("tools")}
                               </span>
                             )}
                             {m.capabilities?.reasoning === true && (
@@ -2569,12 +2569,12 @@ export const ModelsPage: React.FC = () => {
                                     )}
                                     {m.capabilities?.vision === true && (
                                       <span className="px-1.5 py-0.5 rounded bg-cyan-950 text-[10px] text-cyan-300 border border-cyan-800/60">
-                                        vision
+                                        {tr("vision")}
                                       </span>
                                     )}
                                     {m.capabilities?.tools === true && (
                                       <span className="px-1.5 py-0.5 rounded bg-purple-950 text-[10px] text-purple-300 border border-purple-800/60">
-                                        tools
+                                        {tr("tools")}
                                       </span>
                                     )}
                                     {m.capabilities?.reasoning === true && (

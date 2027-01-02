@@ -1,3 +1,4 @@
+import { examples } from "./examples";
 import { speechExample, transcriptionExample } from "./audio";
 import { DocContent } from "./types";
 
@@ -17,46 +18,46 @@ export const ja: DocContent = {
       "id": "overview",
       "title": "システム概要",
       "group": "intro",
-      "description": "Direct、Priority Fallback、Model Fusion、Jev System One の4つのルーティングエンジン、複数プロバイダーのキープール、Ollama 互換性を備えたセルフホスト型 LLM ゲートウェイ。",
+      "description": "モデルまたはルーティングプロファイルを選択します。利用できる機能はプロバイダーと API キーの権限によって異なります。",
       "subsections": [
         {
           "title": "ルーティングモードの比較",
           "table": {
             "headers": [
               "モード",
-              "識別子の接頭辞",
-              "対象",
-              "戦略",
-              "レイテンシ"
+              "model / API",
+              "対象"
             ],
             "rows": [
               [
                 "直接ルーティング",
-                "接頭辞なし、または provider/",
-                "単一プロバイダーのモデル",
-                "正常な認証情報でラウンドロビン",
-                "最小（1ホップ）"
+                "provider/model",
+                "単一プロバイダーのモデル"
               ],
               [
                 "優先フォールバック",
                 "route/*",
-                "モデル／プロファイルの順序付きチェーン",
-                "429／5xx エラー時に順に次の候補を試します",
-                "初回成功時は高速、失敗時も堅牢"
+                "モデル／プロファイルの順序付きチェーン"
               ],
               [
                 "モデル融合 (Fusion)",
                 "fusion/*",
-                "複数モデル＋評価モデル",
-                "並列実行と合意に基づく統合",
-                "高め（複数モデルと評価の推論）"
+                "複数モデル＋評価モデル"
               ],
               [
                 "Jev System One",
-                "direct, /v1/systemone, jev/*",
-                "離散的な決定プリミティブ",
-                "校正済み確率による基準と選択肢の高速評価",
-                "超低／即時"
+                "POST /v1/systemone",
+                "離散的な決定プリミティブ"
+              ],
+              [
+                "評価ルーター",
+                "judge/*",
+                "生成前に判定モデルが候補を選びます。"
+              ],
+              [
+                "保存済みプロンプト",
+                "prompt/*",
+                "設定した対象に保存済みのプロンプトを適用します。"
               ]
             ]
           }
@@ -64,24 +65,21 @@ export const ja: DocContent = {
       ],
       "badge": "基本構成",
       "highlights": [
-        "4つのルーティングエンジン：ダイレクト、優先度フォールバック（入れ子対応）、モデル融合、およびJev System One意思決定",
-        "OpenAI API (/v1/chat/completions) および Ollama (/api/tags) との完全互換",
-        "強固なセキュリティ：ROUTER_MASTER_KEY による AES-128-CBC 暗号化",
-        "サーキットブレーカーによる障害自動隔離とジオプロキシ連携"
+        "強固なセキュリティ：ROUTER_MASTER_KEY による AES-128-CBC 暗号化"
       ]
     },
     {
       "id": "quickstart",
       "title": "クイックスタート",
       "group": "intro",
-      "description": "OpenAI SDK、cURL、またはOllamaクライアントをわずか数秒でMyAIrouterに接続。",
+      "description": "ルーターの API キーを作成し、<ROUTER_API_KEY> をそのキーで、<MODEL_ID> を GET /v1/models で取得した ID で置き換えます。リクエストによりプロバイダーの利用枠を消費する場合があります。",
       "subsections": [
         {
           "title": "1. cURL クイックスタート",
           "code": {
             "title": "cURL によるチャット生成",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
+            "content": examples.chat
           }
         },
         {
@@ -89,7 +87,7 @@ export const ja: DocContent = {
           "code": {
             "title": "Python クライアント（ストリーミング）",
             "lang": "python",
-            "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"{{origin}}/v1\",\n    api_key=\"<ROUTER_API_KEY>\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
+            "content": examples.python
           }
         },
         {
@@ -97,11 +95,10 @@ export const ja: DocContent = {
           "code": {
             "title": "TypeScript の OpenAI クライアント",
             "lang": "typescript",
-            "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"{{origin}}/v1\",\n  apiKey: \"<ROUTER_API_KEY>\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
+            "content": examples.typescript
           }
         }
-      ],
-      "badge": "2分で設定"
+      ]
     },
     {
       "id": "models",
@@ -119,13 +116,13 @@ export const ja: DocContent = {
             ],
             "rows": [
               [
-                "正規識別子",
-                "gemini-2.5-flash",
-                "正常な認証情報を持つ最優先のプロバイダーを選択します"
+                "モデル ID",
+                "openai/gpt-oss-20b",
+                "プロバイダーを指定するには /v1/models の完全な ID を使います。短いモデル ID は複数のプロバイダーで共通の場合があります。"
               ],
               [
                 "プロバイダー指定",
-                "openrouter/meta-llama/llama-3.3-70b",
+                "groq/openai/gpt-oss-20b",
                 "指定した上流プロバイダーでのみ実行します"
               ],
               [
@@ -137,19 +134,28 @@ export const ja: DocContent = {
                 "融合プロファイル",
                 "fusion/code-jury",
                 "複数モデルを並列実行し、評価モデルが結果を統合します"
+              ],
+              [
+                "評価ルーター",
+                "judge/<slug>",
+                "生成前に判定モデルが候補を選びます。"
+              ],
+              [
+                "保存済みプロンプト",
+                "prompt/<slug>",
+                "設定した対象に保存済みのプロンプトを適用します。"
               ]
             ]
           }
         },
         {
-          "title": "モデルタイプ：OpenAI互換 vs ⚡ Jev（System One意思決定）",
-          "description": "MyAIrouter ではカタログ内の各モデルに対して、デフォルトのOpenAI互換モードまたは高速なJev System One意思決定エンジンモードを設定できます。",
+          "title": "モデルの種類",
+          "description": "GET /v1/models → data[].model_type",
           "bullets": [
-            "デフォルトモデルタイプ（'openai'）：通常のテキスト対話生成、推論トークン、ストリーミングに対応（OpenAI、Gemini、Anthropic、Ollama等）。",
-            "Jevモード（'jev'）：離散ルーブリック（choice、score、noul）に対する校正済み確率を算出する高速System One意思決定エンジン。",
-            "ネイティブ実行 vs エミュレーション：ネイティブ事業者（drex.nace、experientiallabs）には遅延ゼロで直結。汎用LLM（GPT、Claude、Gemini、Groq）は構造化JSONプロンプトで自動エミュレート。",
-            "カタログ管理機能：クイックフィルター（'All Types'、'OpenAI'、'⚡ Jev'）、個別編集ダイアログ、一括変更モーダル（'Set Model Type'）を搭載。",
-            "APIレスポンス：GET /v1/models および GET /v1/models/{id} で model_type（'openai' | 'jev'）を返却。"
+            "openai → /v1/chat/completions",
+            "jev → /v1/systemone",
+            "audio → /v1/audio/transcriptions",
+            "tts → /v1/audio/speech"
           ]
         }
       ],
@@ -162,11 +168,11 @@ export const ja: DocContent = {
       "description": "Ollama 互換のエンドポイントでモデルの一覧や詳細を取得できます。推論には OpenAI 互換 API を使用してください。",
       "subsections": [
         {
-          "title": "Ollama CLI との統合",
+          "title": "cURL · ルーターキーまたは管理者セッション",
           "code": {
-            "title": "Bash／ターミナル",
+            "title": "GET /api/tags · POST /api/show",
             "lang": "bash",
-            "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST={{origin}}\n\n# View all registered models, route profiles, and fusion profiles\nollama list"
+            "content": examples.ollama
           }
         },
         {
@@ -196,43 +202,42 @@ export const ja: DocContent = {
             ]
           }
         }
-      ],
-      "badge": "Ollama とそのまま互換"
+      ]
     },
     {
       "id": "intelligence-ratings",
       "title": "レーティングとベンチマーク",
       "group": "models",
-      "description": "Artificial Analysisの自動ベンチマーク連携：品質スコア（0-100）、生成速度（tok/s）、料金、コンテキスト長。",
+      "description": "評価と料金は利用可能なデータに基づきます。値がない場合はゼロとは限りません。",
       "subsections": [
         {
           "title": "ベンチマーク指標",
           "table": {
             "headers": [
               "指標",
-              "範囲",
+              "フィールド",
               "意味"
             ],
             "rows": [
               [
                 "品質指標",
-                "0 — 100",
+                "intelligence_index",
                 "コーディング、数学、推論、指示遵守に基づく総合知能指標"
               ],
               [
                 "出力速度",
-                "10 — 300+ tok/s",
+                "speed_tokens_per_sec",
                 "実際の負荷で測定したストリーミング生成速度の中央値"
               ],
               [
                 "コンテキスト長",
-                "4K — 2M+ トークン",
+                "context_length",
                 "モデルの構造が対応する入力コンテキストの最大長"
               ],
               [
                 "100万トークンの料金",
-                "$0.05 — $60.00",
-                "入力・出力トークン100万個あたりの推定混合コスト"
+                "input_price_per_1m / output_price_per_1m",
+                "USD / 1M"
               ]
             ]
           }
@@ -278,49 +283,51 @@ export const ja: DocContent = {
       "id": "thinking-cot",
       "title": "思考レベル (CoT)",
       "group": "routing",
-      "description": "OpenAI、Anthropic、Google Gemini、Groqの間で自動相互変換されるユニバーサルな reasoning_effort パラメータ。",
+      "description": "必要に応じてルーターが reasoning_effort をトークン予算に換算します。対応状況はモデルによって異なります。",
       "subsections": [
         {
-          "title": "思考パラメータのリクエスト例",
+          "title": "reasoning_effort",
           "code": {
             "title": "cURL による推論リクエスト",
             "lang": "bash",
-            "content": "# Send standard reasoning_effort to any provider\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
+            "content": examples.reasoning
           }
         },
         {
-          "title": "プロバイダー変換マトリクス",
+          "title": "reasoning_effort → budget_tokens",
           "table": {
             "headers": [
-              "標準パラメーター",
-              "Anthropic Claude",
-              "Google Gemini",
-              "Groq / DeepSeek"
+              "reasoning_effort",
+              "budget_tokens"
             ],
             "rows": [
               [
+                "none",
+                "0"
+              ],
+              [
+                "minimal",
+                "1024"
+              ],
+              [
                 "low",
-                "thinking: { budget_tokens: 1024 }",
-                "thinkingBudget: 1024",
-                "reasoning_effort: low"
+                "1024"
               ],
               [
                 "medium",
-                "thinking: { budget_tokens: 4096 }",
-                "thinkingBudget: 4096",
-                "reasoning_effort: medium"
+                "4096"
               ],
               [
                 "high",
-                "thinking: { budget_tokens: 8192 }",
-                "thinkingBudget: 8192",
-                "reasoning_effort: high"
+                "16384"
               ],
               [
-                "none",
-                "thinking: disabled",
-                "thinkingBudget: 0",
-                "reasoning_format: none"
+                "xhigh",
+                "24576"
+              ],
+              [
+                "max",
+                "32000"
               ]
             ]
           }
@@ -332,18 +339,17 @@ export const ja: DocContent = {
       "id": "direct-routing",
       "title": "ダイレクトルーティング",
       "group": "routing",
-      "description": "ラウンドロビン方式のキー分散と障害時の自動フェイルオーバーを備えた超高速ダイレクトルーティング。",
+      "description": "プロバイダーを指定するには /v1/models の完全な ID を使います。短いモデル ID は複数のプロバイダーで共通の場合があります。",
       "subsections": [
         {
           "title": "ダイレクト指定のコード例",
           "code": {
             "title": "直接ルーティングのリクエスト",
             "lang": "bash",
-            "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
+            "content": examples.direct
           }
         }
-      ],
-      "badge": "低レイテンシ"
+      ]
     },
     {
       "id": "priority-fallback",
@@ -362,26 +368,27 @@ export const ja: DocContent = {
             "rows": [
               [
                 "候補の順序",
-                "順序付きリスト（候補 1 -> 2 -> 3）",
-                "低コストの主モデルを先に試し、その後に高コストの代替を使います"
+                "priority_order",
+                "Adaptive は同じ優先度の中で最も空いているプロファイルを選びます。"
               ],
               [
                 "入れ子のプロファイル",
-                "candidate_type: 'profile'",
+                "candidate_type=\"profile\", target_profile_id",
                 "基本キューを共有できます（例：route/premium 内に route/standard を組み込む）"
               ],
               [
                 "認証情報グループ",
-                "credential_group: 'folder_name' or 'all'",
+                "credential_group=\"team\"",
                 "代替候補をチームのキーに限定するか、プロバイダーの全プールを使います"
               ],
               [
                 "上書き設定",
-                "temperature, context_length, reasoning",
+                "temperature, thinking_effort",
                 "リクエストとは独立して各フォールバック段階の動作を調整します"
               ]
             ]
-          }
+          },
+          "description": "ルーティング戦略 (strategy) → priority, cache-optimized, round_robin, least_latency, adaptive"
         }
       ],
       "badge": "入れ子のチェーン"
@@ -390,14 +397,14 @@ export const ja: DocContent = {
       "id": "fusion",
       "title": "モデル融合 (Model Fusion)",
       "group": "routing",
-      "description": "複数のLLMを並行実行し、Judgeモデルが最適な回答を統合・生成。審査過程の思考ストリーミングにも完全対応。",
+      "description": "判定モデルが回答案を統合または選択します。1 件のリクエストでプロバイダーが複数回呼び出される場合があります。",
       "subsections": [
         {
           "title": "審査思考ストリーミングの例",
           "code": {
-            "title": "SSE 融合ストリーム",
+            "title": "SSE · fusion/<slug>",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
+            "content": examples.fusion
           }
         },
         {
@@ -409,6 +416,11 @@ export const ja: DocContent = {
               "動作原理"
             ],
             "rows": [
+              [
+                "モデル融合 (Fusion)",
+                "synthesize",
+                "判定モデルが回答案を統合または選択します。1 件のリクエストでプロバイダーが複数回呼び出される場合があります。"
+              ],
               [
                 "N件から最良を選択",
                 "best_of_n",
@@ -434,7 +446,7 @@ export const ja: DocContent = {
       "id": "jev-systemone",
       "title": "Jev（System One）意思決定エンジン",
       "group": "routing",
-      "description": "自律型エージェント、分類、ガードレール、離散ルーブリック評価向けの高精度確率分布を出力する超高速System One意思決定エンジン。",
+      "description": "state と質問 ID をキーにした questions オブジェクトを送信します。answers から同じ ID で結果を取得します。実行方式はネイティブまたはエミュレーションです。",
       "subsections": [
         {
           "title": "意思決定プリミティブと評価ルーブリック",
@@ -442,27 +454,23 @@ export const ja: DocContent = {
             "headers": [
               "プリミティブ",
               "種別",
-              "出力構造",
-              "説明と用途"
+              "出力構造"
             ],
             "rows": [
               [
                 "choice",
                 "カテゴリ型",
-                "probabilities: {option: float}, choice: string",
-                "意図の振り分け、優先度分類、感情分析などの離散的な選択肢について校正済み確率分布を計算します。"
+                "choice, probabilities"
               ],
               [
                 "score",
                 "数値型",
-                "score: float, confidence: float",
-                "定義した評価範囲内で数値スコアを計算します（例：リスク 0.0-1.0、品質 1-5）。"
+                "score, probabilities"
               ],
               [
                 "noul",
                 "真偽値型",
-                "value: bool, confidence: float",
-                "厳密な真偽値の命題や安全条件を評価し、信頼度を返します。"
+                "answer, probability"
               ]
             ]
           }
@@ -472,43 +480,27 @@ export const ja: DocContent = {
           "code": {
             "title": "System One 決定リクエスト",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
+            "content": examples.jev
           }
-        },
-        {
-          "title": "ネイティブ実行 vs インテリジェントエミュレーション",
-          "bullets": [
-            "ネイティブゼロ遅延転送：System One意思決定に対応した事業者（drex.nace、experientiallabs、typesafe.ai等）へのリクエストは変換なしで高速直結されます。",
-            "汎用LLM向け構造化JSON自動エミュレーション：通常モデル（gemini-2.5-flash、gpt-4o-mini、claude-3-5-haiku、ローカルollama等）に model_type='jev' を指定した場合、厳格なJSONスキーマプロンプトを自動生成し出力を正規化します。",
-            "Chat APIとの透過的互換性：標準の POST /v1/chat/completions でもJevペイロードを受け付け、意思決定レスポンスを返却可能です。",
-            "エイリアス対応：POST /v1/systemone と POST /v1/decisions は完全に等価であり、同一の機能を提供します。"
-          ]
         },
         {
           "title": "Playground スタジオとプリセット機能",
           "bullets": [
-            "専用スタジオモード：Webコンソールの /playground 内にある「⚡ Jev（System One）」タブから対話形式で意思決定テストが可能。",
             "Stateコンテキスト入力：ユーザー履歴、監査ログ、コード差分、金融取引情報、セキュリティ規約などの文脈を柔軟に入力。",
-            "ビジュアル質問ビルダー：質問項目の追加、プリミティブ型（choice、score、noul）の選択、選択肢の設定をGUIで行え、Raw JSONの直接編集も可能。",
-            "4つの実用プリセット：カスタマーサポート対応、コンテンツ審査、PRコードレビュー、金融不正検知のテンプレートを即座に呼び出し可能。",
-            "リアルタイム確率可視化とコード出力：確率分布バーグラフ、信頼度メーター、cURL・Python・Node.js 向けの接続コード自動生成。"
+            "ビジュアル質問ビルダー：質問項目の追加、プリミティブ型（choice、score、noul）の選択、選択肢の設定をGUIで行え、Raw JSONの直接編集も可能。"
           ]
         }
       ],
       "badge": "⚡ System One の決定",
       "highlights": [
-        "System One意思決定エンジン：校正済み確率を出力するミリ秒級のルーブリック評価および分類機能",
-        "3つの意思決定プリミティブ：Choice（カテゴリカル確率分布）、Score（定量的評価点）、Noul（ブール判定）",
-        "専用RESTエンドポイント：POST /v1/systemone、POST /v1/decisions、および透過的なPOST /v1/chat/completions対応",
-        "Jev事業者向けのネイティブゼロ遅延転送＋汎用LLM向けの高度な構造化JSONエミュレーションフォールバック",
-        "Playground判定スタジオ：Stateコンテキスト入力、ビジュアルビルダー、4つの実用プリセット、確率グラフ、コード生成"
+        "3つの意思決定プリミティブ：Choice（カテゴリカル確率分布）、Score（定量的評価点）、Noul（ブール判定）"
       ]
     },
     {
       "id": "providers",
       "title": "対応プロバイダーとKeylessモード",
       "group": "management",
-      "description": "12以上のクラウドLLMプロバイダーとローカルランタイムにネイティブ対応。自前Ollamaインスタンス向けのKeylessモードも完備。",
+      "description": "vLLM、LM Studio、OpenAI互換の企業内エンドポイント向けのカスタムBase URL設定",
       "subsections": [
         {
           "title": "プロバイダー機能マトリクス",
@@ -530,7 +522,7 @@ export const ja: DocContent = {
               ],
               [
                 "Google Gemini",
-                "gemini",
+                "google",
                 "https://generativelanguage.googleapis.com",
                 "いいえ",
                 "はい (SSE)"
@@ -538,7 +530,7 @@ export const ja: DocContent = {
               [
                 "Anthropic",
                 "anthropic",
-                "https://api.anthropic.com/v1",
+                "https://api.anthropic.com",
                 "いいえ",
                 "はい (SSE)"
               ],
@@ -550,23 +542,9 @@ export const ja: DocContent = {
                 "はい (SSE)"
               ],
               [
-                "Ollama（ローカル）",
-                "ollama",
-                "http://localhost:11434",
-                "はい",
-                "はい (SSE/NDJSON)"
-              ],
-              [
                 "DeepSeek",
                 "deepseek",
                 "https://api.deepseek.com",
-                "いいえ",
-                "はい (SSE)"
-              ],
-              [
-                "Cerebras",
-                "cerebras",
-                "https://api.cerebras.ai/v1",
                 "いいえ",
                 "はい (SSE)"
               ],
@@ -595,19 +573,17 @@ export const ja: DocContent = {
           }
         },
         {
-          "title": "ローカルOllamaのKeylessモード設定",
+          "title": "プロバイダー",
           "code": {
-            "title": "API または画面から Ollama を追加",
+            "title": "GET /api/admin/providers",
             "lang": "bash",
-            "content": "curl \"{{origin}}/api/admin/providers\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Replace 123 with the ID of an existing Ollama provider configured with No Auth.\ncurl -X POST \"{{origin}}/api/admin/credentials\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"provider_id\":123,\"name\":\"Local Ollama\",\"api_key\":\"\"}'"
+            "content": examples.providers
           }
         }
       ],
       "badge": "複数プロバイダー",
       "highlights": [
-        "OpenAI、Anthropic、Gemini、Groq、DeepSeek、Cerebras、Mistral、xAI、OpenRouterに完全対応",
         "Keylessモード：ローカルOllama（http://localhost:11434）をダミーキー不要で直接連携",
-        "vLLM、LM Studio、OpenAI互換の企業内エンドポイント向けのカスタムBase URL設定",
         "プロバイダー認証情報ごとに専用のHTTP/SOCKS5プロキシを設定可能"
       ]
     },
@@ -615,22 +591,23 @@ export const ja: DocContent = {
       "id": "credentials",
       "title": "上流プロバイダー認証情報と暗号化保管庫",
       "group": "management",
-      "description": "アップストリームAPIキーを銀行水準で暗号化保存。健全性チェック、障害自動切り離し、グループフォルダ管理に対応。",
+      "description": "認証情報は ROUTER_MASTER_KEY で暗号化されます。プロファイルのテスト時にプロバイダーへ接続する場合があります。",
       "subsections": [
         {
-          "title": "認証情報のヘルスチェック実行",
+          "title": "認証情報・キー",
           "code": {
-            "title": "稼働確認エンドポイント",
+            "title": "GET /api/admin/credentials",
             "lang": "bash",
-            "content": "# Replace 123 with the credential ID.\ncurl -X POST \"{{origin}}/api/admin/credentials/123/test\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Example response:\n# {\"success\":true,\"latency_ms\":142.5,\"message\":\"OK\",\"models_found\":1,\"error_category\":null}"
-          }
+            "content": examples.credentials
+          },
+          "bullets": [
+            "POST /api/admin/credentials/{credential_id}/test",
+            "プロファイル確認で解除されるのは INVALID のみで、レート制限は残ります。"
+          ]
         }
       ],
       "badge": "暗号化保管庫",
       "highlights": [
-        "AES-128-CBC Fernet 暗号化：SQLite 保存前に全キーを暗号化、メモリ内でのみ復号",
-        "キーのマスキング表示：UIやログには生キーを出力せず末尾のみ表示（例: sk-ant...7a9f）",
-        "プロアクティブな死活監視：プロバイダーのエンドポイントへ定期的にヘルスチェック",
         "認証情報グループ：本番環境、ステージング、バックアッププールなどのフォルダ分類"
       ]
     },
@@ -671,14 +648,32 @@ export const ja: DocContent = {
               [
                 "allowed_models",
                 "string[]",
-                "null（全モデル）",
+                "[\"*\"]",
                 "推論を許可するモデル識別子の配列"
               ],
               [
-                "expires_at",
+                "expiration_date",
                 "ISO 文字列",
                 "null（期限なし）",
                 "以降のリクエストが HTTP 401 になる UTC 時刻"
+              ],
+              [
+                "allowed_routes",
+                "string[]",
+                "[\"*\"]",
+                "優先フォールバック"
+              ],
+              [
+                "allowed_fusions",
+                "string[]",
+                "[\"*\"]",
+                "モデル融合 (Fusion)"
+              ],
+              [
+                "allowed_judges",
+                "string[]",
+                "[\"*\"]",
+                "評価ルーター"
               ]
             ]
           }
@@ -686,9 +681,7 @@ export const ja: DocContent = {
       ],
       "badge": "アクセス管理",
       "highlights": [
-        "SHA-256 一方向ハッシュ：秘密キーは平文保存されず、データベース流出時も復元不可能",
         "レート制限：分あたりリクエスト数（RPM）と分あたりトークン数（TPM）を個別制御",
-        "モデル許可リスト：指定したモデルやルートプロファイルのみ呼び出し可能に制限",
         "有効期限（TTL）：一時的な開発チームやデモ用に自動失効日時を設定可能"
       ]
     },
@@ -696,23 +689,21 @@ export const ja: DocContent = {
       "id": "proxies",
       "title": "プロキシ管理と地域タグルーティング",
       "group": "management",
-      "description": "認証付きHTTP/SOCKS5プロキシを経由して上流通信をルーティング。遅延測定機能や国別タグによる地域制限回避に対応。",
+      "description": "プロバイダー認証情報ごとに専用のHTTP/SOCKS5プロキシを設定可能",
       "subsections": [
         {
           "title": "プロキシ接続文字列の形式例",
           "code": {
             "title": "対応するプロキシ URI 形式",
-            "lang": "bash",
-            "content": "# Standard HTTP proxy:\nhttp://proxy.corporate.internal:8080\n\n# Authenticated HTTP proxy:\nhttp://username:<PROXY_PASSWORD>@us-east.proxy-vendor.com:3128\n\n# Authenticated SOCKS5 proxy:\nsocks5://proxyuser:<PROXY_PASSWORD>@sg-node.vpn-provider.net:1080"
+            "lang": "text",
+            "content": examples.proxies
           }
         }
       ],
       "badge": "送信経路と地域",
       "highlights": [
         "全プロトコル対応：HTTP、HTTPS、SOCKS5（socks5://user:pass@host:port）を完全サポート",
-        "国・地域タグ設定：ISO国コード（US, DE, SG, JP）を指定して各社の地域制限をスマートに回避",
-        "リアルタイム遅延計測：プロキシ保存時およびヘルスチェック時にRTT往復遅延を測定",
-        "認証情報ごとの独立割当：特定のAPIキーやプロバイダー専用のプロキシ経路をバインド可能"
+        "国・地域タグ設定：ISO国コード（US, DE, SG, JP）を指定して各社の地域制限をスマートに回避"
       ]
     },
     {
@@ -726,7 +717,7 @@ export const ja: DocContent = {
           "code": {
             "title": "暗号化バックアップのエンドポイント",
             "lang": "bash",
-            "content": "curl --fail -X POST \"{{origin}}/api/admin/backup/export\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\":\"<PASSPHRASE_MIN_12_CHARACTERS>\"}' \\\n  -o myairouter-backup.json"
+            "content": examples.backup
           }
         }
       ],
@@ -734,139 +725,98 @@ export const ja: DocContent = {
       "highlights": [
         "ランダムな16バイトのソルトと PBKDF2-HMAC-SHA256 で鍵を導出し、Fernet で暗号化します。",
         "ルーティングプロファイルとルーターの API キーはバックアップに含まれません。",
-        "対象サーバーに取り込む前に、インポート内容をプレビューできます。",
-        "完全セルフホスト：VPS間、Dockerコンテナ間、クラウドリージョン間の移行が瞬時に完了"
+        "対象サーバーに取り込む前に、インポート内容をプレビューできます。"
       ]
     },
     {
       "id": "analytics",
-      "title": "分析、リアルタイムログ、トレース検査",
       "group": "system",
-      "description": "トークン消費集計、リアルタイム利用料金試算、レイテンシ推移、フォールバックの全試行履歴を可視化するウォーターフォールトレースを完備。",
+      "title": "分析",
+      "description": "分析画面でプロバイダー、モデル、ストリーミングの有無を指定し、絞り込んだログを開くと各試行の詳細を確認できます。",
       "subsections": [
         {
-          "title": "リクエストログのデータ構造",
+          "title": "GET /api/admin/logs",
+          "description": "コンソールでエラーと使用量を確認してください。推定値は請求額ではなく、内容の記録は既定で無効です。",
           "table": {
             "headers": [
-              "フィールド",
-              "種別",
-              "説明"
+              "項目",
+              "意味"
             ],
             "rows": [
               [
-                "id",
-                "string (UUID)",
-                "推論リクエスト処理の一意の識別子"
+                "request_id",
+                "リクエスト ID"
               ],
               [
-                "timestamp",
-                "ISO 8601",
-                "クライアントリクエスト受信時の UTC 時刻"
+                "requested_model",
+                "要求されたモデル"
               ],
               [
-                "client_key_id",
-                "string",
-                "認証に使ったクライアント API キーの ID（または 'master' / 'anon'）"
-              ],
-              [
-                "model_requested",
-                "string",
-                "クライアントから受け取った元の model パラメーター"
-              ],
-              [
-                "model_resolved",
-                "string",
-                "リクエストを処理したモデルの正規識別子とプロバイダー"
+                "status",
+                "結果の状態"
               ],
               [
                 "status_code",
-                "integer",
-                "クライアントに返した最終 HTTP ステータス（例：200、429、502）"
+                "HTTP"
               ],
               [
                 "latency_ms",
-                "float",
-                "エンドツーエンドの総応答時間（ミリ秒）"
+                "遅延（ミリ秒）"
               ],
               [
-                "prompt_tokens",
-                "integer",
-                "入力メッセージのトークン数"
+                "input_tokens + output_tokens",
+                "トークン合計"
               ],
               [
-                "completion_tokens",
-                "integer",
-                "生成した回答のトークン数（推論を含む）"
-              ],
-              [
-                "cost_usd",
-                "float",
-                "上流のトークン料金に基づく計算コスト"
+                "estimated_cost_usd",
+                "推定費用（USD）"
               ]
             ]
           }
         }
-      ],
-      "badge": "可観測性",
-      "highlights": [
-        "3方向トークン計測：プロンプト、完了、および思考プロセス（Reasoning）の各トークンを完全独立集計",
-        "ウォーターフォールトレース：フォールバック発生時の試行履歴、エラー原因、所要時間を可視化",
-        "リアルタイム料金試算：プロバイダー公式価格に基づきリクエスト単位でUSDコストを自動計算",
-        "監査ログエクスポート：ステータスコード、クライアントキー、モデル名、期間で絞り込み・CSV出力"
       ]
     },
     {
       "id": "circuit-breaker",
-      "title": "サーキットブレーカーと障害自動隔離",
       "group": "system",
-      "description": "ダウンまたは過負荷の上流プロバイダーへの通信を自動遮断する有限ステートマシン。連鎖タイムアウトを防ぎ、自動プローブで復旧。",
+      "title": "サーキットブレーカー",
+      "description": "利用可否は認証情報、モデル、プロジェクト、プロキシの制限に依存します。",
       "subsections": [
         {
-          "title": "状態遷移ライフサイクル",
+          "title": "GET /api/admin/credentials",
+          "description": "待機終了後に再試行でき、成功すると正常状態に戻ります。既定値は再試行可能エラー3回、待機60秒です。",
           "table": {
             "headers": [
-              "状態遷移",
-              "条件",
-              "実行する処理"
+              "状態",
+              "意味"
             ],
             "rows": [
               [
-                "CLOSED -> OPEN",
-                "5 回連続の失敗（5xx／タイムアウト）",
-                "遮断器を作動し、認証情報を無効にして30秒のタイマーを開始"
+                "HEALTHY",
+                "リクエスト成功後に利用可能"
               ],
               [
-                "OPEN -> HALF-OPEN",
-                "クールダウン時間（30秒）が経過",
-                "確認用リクエストを1件許可し、上流の可用性を検証"
+                "DEGRADED",
+                "エラーを検出"
               ],
               [
-                "HALF-OPEN -> CLOSED",
-                "確認リクエストが HTTP 200 で成功",
-                "失敗数を0に戻し、認証情報を有効なローテーションに復帰"
+                "COOLDOWN / RATE_LIMITED",
+                "一時的な待機またはレート制限"
               ],
               [
-                "HALF-OPEN -> OPEN",
-                "確認リクエストが失敗またはタイムアウト",
-                "30秒のクールダウンを再開し、認証情報の隔離を継続"
+                "INVALID",
+                "認証失敗。認証情報を修正"
               ]
             ]
           }
         }
-      ],
-      "badge": "耐障害性エンジン",
-      "highlights": [
-        "3つの運用状態：CLOSED（正常）、OPEN（遮断・代替経路へ迂回）、HALF-OPEN（テストプローブ送信中）",
-        "トリガー条件：5回連続で5xxエラーまたはタイムアウトが発生した場合に自動跳開",
-        "クールダウン期間：障害発生から30秒間遮断を維持し、その後少数の通信で復旧を確認",
-        "クライアント完全透過：優先度フォールバックの次候補が即時リクエストを代行しエラーを防止"
       ]
     },
     {
       "id": "api-reference",
-      "title": "完全なREST APIエンドポイント一覧",
+      "title": "API リファレンス",
       "group": "system",
-      "description": "MyAIrouter が提供するすべての公開推論エンドポイントおよび管理者向け管理RESTエンドポイントの完全な一覧仕様。",
+      "description": "このサーバーの /openapi.json で HTTP スキーマ全体を確認できます。",
       "subsections": [
         {
           "title": "公開および管理者向けエンドポイント仕様表",
@@ -881,50 +831,86 @@ export const ja: DocContent = {
               [
                 "POST",
                 "/v1/chat/completions",
-                "Bearer sk-router-...",
+                "ルーターキーまたは管理者セッション",
                 "OpenAI 互換のテキスト・画像チャット生成（ストリーミング対応）"
               ],
               [
                 "POST",
                 "/v1/audio/speech",
-                "Bearer sk-router-...",
+                "ルーターキーまたは管理者セッション",
                 "model と input を JSON で送信します。応答は音声データです。"
               ],
               [
                 "POST",
                 "/v1/audio/transcriptions",
-                "Bearer sk-router-...",
+                "ルーターキーまたは管理者セッション",
                 "model と file を multipart フォームで送信します。既定の応答形式は JSON です。"
               ],
               [
                 "POST",
                 "/v1/systemone",
-                "Bearer sk-router-...",
+                "ルーターキーまたは管理者セッション",
                 "Jev System One 決定エンジン：離散基準で状態を評価（choice、score、noul）"
               ],
               [
                 "POST",
                 "/v1/decisions",
-                "Bearer sk-router-...",
+                "ルーターキーまたは管理者セッション",
                 "決定評価エンドポイント /v1/systemone の別名"
               ],
               [
                 "GET",
                 "/v1/models",
-                "Bearer sk-router-...",
+                "ルーターキーまたは管理者セッション",
                 "有効なモデル、別名、フォールバックルート、融合評価グループを一覧表示"
               ],
               [
+                "POST",
+                "/v1/messages",
+                "ルーターキーまたは管理者セッション",
+                "Anthropic Messages"
+              ],
+              [
+                "POST",
+                "/v1/embeddings",
+                "ルーターキーまたは管理者セッション",
+                "無効な入力または非対応モデルは 400。ベクトルはログに記録されません。"
+              ],
+              [
+                "POST",
+                "/v1/messages/count_tokens",
+                "ルーターキーまたは管理者セッション",
+                "プロバイダーを呼ばずに推定 input_tokens を返します。"
+              ],
+              [
                 "GET",
+                "/v1/usage",
+                "ルーターキー必須",
+                "このキーの集計のみ。タイムゾーン必須、最大 366 日。"
+              ],
+              [
+                "POST",
+                "/v1/responses",
+                "ルーターキーまたは管理者セッション",
+                "状態を保持するオプションは拒否されます。入力全体を再送してください。"
+              ],
+              [
+                "WebSocket",
+                "/v1/responses",
+                "Bearer ルーターキー必須",
+                "無効なキーでは 4401 で切断。切断時に生成を再実行しません。"
+              ],
+              [
+                "GET / POST",
                 "/api/tags",
-                "任意／なし",
-                "Ollama プロトコル：ローカルとルーティング先のモデルを列挙"
+                "ルーターキーまたは管理者セッション",
+                "有効な全モデルとルーティングプロファイルを Ollama タグ形式で返します"
               ],
               [
                 "POST",
                 "/api/show",
-                "任意／なし",
-                "Ollama プロトコル：モデルの構造、パラメーター、ライセンスを確認"
+                "ルーターキーまたは管理者セッション",
+                "モデルの詳細パラメーター、テンプレート情報、コンテキスト長を返します"
               ],
               [
                 "GET",
@@ -961,6 +947,12 @@ export const ja: DocContent = {
                 "/api/admin/backup/export",
                 "管理者セッション／トークン",
                 "パスフレーズ保護の暗号化 JSON バックアップを生成"
+              ],
+              [
+                "GET",
+                "/api/health/ready",
+                "なし",
+                "{\"ready\":true}"
               ]
             ]
           }
@@ -970,7 +962,7 @@ export const ja: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
+            "content": speechExample
           }
         },
         {
@@ -978,13 +970,12 @@ export const ja: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
+            "content": transcriptionExample
           }
         }
       ],
       "badge": "REST リファレンス",
       "highlights": [
-        "OpenAI互換：/v1/chat/completions、/v1/models（各社SDKをそのまま差し替え可能）",
         "Jev System One意思決定：/v1/systemone、/v1/decisions（離散ルーブリック判定・校正済み確率）",
         "Ollamaプロトコル：/api/tags、/api/show、/api/version",
         "構成管理：/api/admin/credentials、/api/admin/models、/api/admin/routes、/api/admin/fusion",
@@ -1050,6 +1041,12 @@ export const ja: DocContent = {
                 "上流の API キー、ネットワーク接続、ルーターのプロキシ設定を確認してください"
               ],
               [
+                "503",
+                "サービスを利用できません",
+                "利用可能な候補がありません",
+                "プロファイルの状態を確認し、待機時間が過ぎてから再試行してください。"
+              ],
+              [
                 "504",
                 "ゲートウェイのタイムアウト",
                 "上流プロバイダーが制限時間内に応答しませんでした",
@@ -1061,192 +1058,141 @@ export const ja: DocContent = {
       ],
       "badge": "トラブルシューティング",
       "highlights": [
-        "標準OpenAIエラー構造：{\"error\": {\"message\": \"...\", \"type\": \"...\", \"code\": \"...\"}} に完全準拠",
-        "明確な責任区分：クライアント側のパラメータ不備（4xx）と上流プロバイダー障害（502/504）を明確に分離",
-        "実践的な診断メッセージ：認証エラー、クォータ枯渇、タイムアウト、候補ゼロなどの原因を具体的に明示",
-        "レート制限バックオフ：429応答時にRPMおよびTPMの超過要因を明快に通知"
+        "実践的な診断メッセージ：認証エラー、クォータ枯渇、タイムアウト、候補ゼロなどの原因を具体的に明示"
       ]
     },
     {
       "id": "env-config",
-      "title": "環境変数と本番デプロイ",
       "group": "system",
-      "description": "Docker、PostgreSQL、systemd、および高度なセキュリティ設定を用いて MyAIrouter を本番環境で運用するための環境変数リファレンス。",
+      "title": "環境設定",
+      "description": "プロジェクト直下の .env を設定し、秘密情報を保護してください。",
       "subsections": [
         {
-          "title": "主要な環境変数一覧",
+          "title": ".env",
           "table": {
             "headers": [
               "変数",
-              "既定",
-              "必須",
-              "説明"
+              "用途"
             ],
             "rows": [
               [
                 "ROUTER_MASTER_KEY",
-                "（初回起動時に生成）",
-                "推奨",
-                "全 API シークレットの Fernet 対称暗号化用32バイト Base64 キー"
+                "暗号化キー。バックアップを保管"
+              ],
+              [
+                "ADMIN_PASSWORD",
+                "管理者パスワード（12文字以上）"
+              ],
+              [
+                "JWT_SECRET",
+                "JWT シークレット（32文字以上）"
+              ],
+              [
+                "FINGERPRINT_SALT",
+                "一意のフィンガープリント用ソルト（16文字以上）"
               ],
               [
                 "DATABASE_URL",
-                "sqlite+aiosqlite:///./router.db",
-                "いいえ",
-                "非同期 SQLAlchemy 接続文字列（例：postgresql+asyncpg://user:pass@host/db）"
+                "DB URL。SQLite の相対パスはプロセスの作業ディレクトリに依存"
               ],
               [
-                "ROUTER_HOST",
-                "0.0.0.0",
-                "いいえ",
-                "HTTP サーバーが待ち受けるネットワークの IP"
-              ],
-              [
-                "ROUTER_PORT",
-                "8000",
-                "いいえ",
-                "推論・管理トラフィックを受信する TCP ポート"
-              ],
-              [
-                "LOG_LEVEL",
-                "INFO",
-                "いいえ",
-                "ログの詳細度：DEBUG、INFO、WARNING、ERROR、CRITICAL"
-              ],
-              [
-                "DEFAULT_TIMEOUT",
-                "60.0",
-                "いいえ",
-                "フォールバック前の上流リクエストの既定待機時間（秒）"
-              ],
-              [
-                "CORS_ORIGINS",
-                "*",
-                "いいえ",
-                "CORS ヘッダーで許可するオリジン"
-              ],
-              [
-                "OLLAMA_BASE_URL",
-                "http://localhost:11434",
-                "いいえ",
-                "ローカル Ollama モデルの検出・接続先ホスト URL"
+                "COOKIE_SECURE",
+                "セキュア Cookie。ローカル HTTP のみ false"
               ]
             ]
           }
-        },
-        {
-          "title": "本番環境向け Docker Compose 構成例",
-          "code": {
-            "title": "docker-compose.prod.yml",
-            "lang": "yaml",
-            "content": "version: \"3.8\"\n\nservices:\n  myairouter:\n    image: myairouter:latest\n    restart: always\n    ports:\n      - \"8000:8000\"\n    environment:\n      - ROUTER_MASTER_KEY=<GENERATED_ROUTER_MASTER_KEY>\n      - DATABASE_URL=postgresql+asyncpg://router:<POSTGRES_PASSWORD>@postgres:5432/routerdb\n      - ROUTER_PORT=8000\n      - ROUTER_HOST=0.0.0.0\n      - LOG_LEVEL=INFO\n      - DEFAULT_TIMEOUT=45.0\n      - CORS_ORIGINS=https://ai.yourcompany.internal\n    depends_on:\n      - postgres\n\n  postgres:\n    image: postgres:16-alpine\n    restart: always\n    environment:\n      POSTGRES_USER: router\n      POSTGRES_PASSWORD: <POSTGRES_PASSWORD>\n      POSTGRES_DB: routerdb\n    volumes:\n      - pgdata:/var/lib/postgresql/data\n\nvolumes:\n  pgdata:"
-          }
         }
-      ],
-      "badge": "デプロイ",
-      "highlights": [
-        "ROUTER_MASTER_KEY：全上流APIキーを保管時に暗号化するための重要な32バイトBase64マスターキー",
-        "DATABASE_URL：デフォルトのSQLiteから高並行処理対応のPostgreSQLへ簡単に切り替え可能",
-        "CORS_ORIGINS：Webフロントエンドから安全に通信するためのオリジン許可リスト（カンマ区切り）",
-        "OLLAMA_BASE_URL：Ollamaデーモンの検出先URL（デフォルト: http://localhost:11434）"
       ]
     },
     {
       "id": "extended-endpoints",
-      "title": "拡張APIおよび管理エンドポイント",
-      "group": "models",
-      "description": "Sub2API統合計画で追加された推論・課金・管理エンドポイント。未対応の操作はプロバイダーへ到達する前に明示的に拒否されます。",
-      "badge": "拡張APIおよび管理エンドポイント",
-      "highlights": [
-        "Sub2API統合計画で追加された推論・課金・管理エンドポイント。未対応の操作はプロバイダーへ到達する前に明示的に拒否されます。",
-        "拡張APIおよび管理エンドポイント (1)",
-        "拡張APIおよび管理エンドポイント (2)",
-        "拡張APIおよび管理エンドポイント (3)"
-      ],
+      "title": "拡張エンドポイント",
+      "group": "system",
+      "description": "推論、使用状況、管理診断。",
       "subsections": [
         {
-          "title": "拡張APIおよび管理エンドポイント",
+          "title": "推論",
           "table": {
             "headers": [
               "エンドポイント",
-              "アクセス",
-              "対応フィールド",
-              "エラーと注意点"
+              "認証",
+              "フィールド",
+              "注記"
             ],
             "rows": [
               [
                 "POST /v1/embeddings",
-                "Router API key",
-                "model, input, encoding_format='float', dimensions",
-                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+                "ルーターキーまたは管理者セッション",
+                "model, input, encoding_format=float, dimensions, user",
+                "無効な入力または非対応モデルは 400。ベクトルはログに記録されません。"
               ],
               [
                 "POST /v1/messages/count_tokens",
-                "Router API key",
-                "model, messages, system, tools",
-                "応答条件と適用される制限の詳細なローカライズ説明"
+                "ルーターキーまたは管理者セッション",
+                "model, max_tokens, messages, system, tools",
+                "プロバイダーを呼ばずに推定 input_tokens を返します。"
               ],
               [
                 "GET /v1/usage",
-                "Router API key required",
-                "start, end (ISO-8601 with timezone)",
-                "応答条件と適用される制限の詳細なローカライズ説明"
+                "ルーターキー必須",
+                "start, end (ISO-8601)",
+                "このキーの集計のみ。タイムゾーン必須、最大 366 日。"
               ],
               [
                 "POST /v1/responses",
-                "Router API key",
+                "ルーターキーまたは管理者セッション",
                 "model, input, tools, store=false, stream",
-                "応答条件と適用される制限の詳細なローカライズ説明"
+                "状態を保持するオプションは拒否されます。入力全体を再送してください。"
               ],
               [
                 "WebSocket /v1/responses",
-                "Bearer router key required",
-                "ResponsesRequest frames or response.cancel",
-                "応答条件と適用される制限の詳細なローカライズ説明"
+                "Bearer ルーターキー必須",
+                "ResponsesRequest, response.cancel",
+                "無効なキーでは 4401 で切断。切断時に生成を再実行しません。"
               ]
             ]
           }
         },
         {
-          "title": "拡張APIおよび管理エンドポイント",
+          "title": "管理診断",
           "table": {
             "headers": [
               "エンドポイント",
-              "対応フィールド",
-              "エラーと注意点"
+              "目的",
+              "影響"
             ],
             "rows": [
               [
                 "POST /api/admin/models/{model_id}/probe",
-                "応答条件と適用される制限の詳細なローカライズ説明",
-                "応答条件と適用される制限の詳細なローカライズ説明"
+                "1 つのプロファイルの機能を確認",
+                "プロバイダーの割当を消費し、モデルへのアクセスは変更しません"
               ],
               [
                 "POST /api/admin/routes/preview",
-                "応答条件と適用される制限の詳細なローカライズ説明",
-                "応答条件と適用される制限の詳細なローカライズ説明"
+                "候補とスキップ理由をプレビュー",
+                "読み取り専用スナップショット。呼び出しや予約なし"
               ],
               [
                 "GET /api/admin/logs/provider-health",
-                "応答条件と適用される制限の詳細なローカライズ説明",
-                "応答条件と適用される制限の詳細なローカライズ説明"
+                "プロバイダーの状態と TTFT",
+                "保存済みログのみ読み取り"
               ],
               [
                 "GET /api/admin/proxies/cooldowns",
-                "Transport route cooldowns",
-                "応答条件と適用される制限の詳細なローカライズ説明"
+                "プロキシのクールダウン",
+                "読み取り専用表示"
               ]
             ]
           }
         },
         {
-          "title": "拡張APIおよび管理エンドポイント",
+          "title": "ルーティング",
           "bullets": [
-            "Sub2API統合計画で追加された推論・課金・管理エンドポイント。未対応の操作はプロバイダーへ到達する前に明示的に拒否されます。",
-            "拡張APIおよび管理エンドポイント — 応答条件と適用される制限の詳細なローカライズ説明 (1).",
-            "拡張APIおよび管理エンドポイント — 応答条件と適用される制限の詳細なローカライズ説明 (2).",
-            "拡張APIおよび管理エンドポイント — 応答条件と適用される制限の詳細なローカライズ説明 (3).",
-            "拡張APIおよび管理エンドポイント — 応答条件と適用される制限の詳細なローカライズ説明 (4)."
+            "プロファイル確認で解除されるのは INVALID のみで、レート制限は残ります。",
+            "有効な circuit breaker の制限は再起動後も保持されます。",
+            "Adaptive は同じ優先度の中で最も空いているプロファイルを選びます。",
+            "prompt_cache_key によるアフィニティは可用性を優先します。",
+            "受付キューは任意で、MYAIROUTER_ADMISSION_QUEUE_SECONDS の既定値は 0 です。"
           ]
         }
       ]

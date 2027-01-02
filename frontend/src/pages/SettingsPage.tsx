@@ -63,7 +63,7 @@ export const SettingsPage: React.FC = () => {
       setSecConfig(data);
       setAllowedEmailsStr(emails);
     } catch (err: any) {
-      if (request === securityLoad.current) setSecurityError(err.message || "Failed to load security settings");
+      if (request === securityLoad.current) setSecurityError(err.message || tr("Failed to load security settings"));
     } finally {
       if (request === securityLoad.current) setSecurityLoading(false);
     }
@@ -126,7 +126,7 @@ export const SettingsPage: React.FC = () => {
       setMsg({ text: "Security and Guardrails settings saved successfully.", ok: true });
       loadSettings();
     } catch (err: any) {
-      setMsg({ text: err.message || "Failed to save security settings", ok: false });
+      setMsg({ text: err.message || tr("Failed to save settings"), ok: false });
     } finally {
       setSavingSec(false);
     }
@@ -231,13 +231,7 @@ export const SettingsPage: React.FC = () => {
             <div>
               <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                 {tr("Security & Guardrails")}
-                <span className="text-[10px] font-mono uppercase bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-500/30">
-                  OmniRoute Parity
-                </span>
               </h3>
-              <p className="text-[11px] text-slate-400">
-                Prompt injection defense suite, bidirectional credential masking, DuckDuckGo search fallback & OIDC gate.
-              </p>
             </div>
           </div>
           <button
@@ -298,9 +292,9 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setSecConfig({ ...secConfig, injection_threshold: e.target.value })}
                 className="w-full px-3 py-1.5 bg-slate-900 border border-white/10 rounded-lg text-slate-200 text-xs focus:outline-none focus:border-indigo-500"
               >
-                <option value="high">High Severity Only (Overrides, Leaks, Delimiters)</option>
-                <option value="medium">Medium + High (Includes DAN &amp; Evasions)</option>
-                <option value="low">Low (Maximum strictness)</option>
+                <option value="high">{tr("High severity only")}</option>
+                <option value="medium">{tr("Medium and high severity")}</option>
+                <option value="low">{tr("All severity levels")}</option>
               </select>
             </div>
           </div>
@@ -381,14 +375,14 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setSecConfig({ ...secConfig, mask_outbound: e.target.checked })}
                 className="rounded border-slate-700 bg-slate-900 text-indigo-600 w-4 h-4 cursor-pointer"
               />
-              <span>Outbound (Mask response text &amp; streaming chunks)</span>
+              <span>{tr("Outbound (Mask response text & streaming chunks)")}</span>
             </label>
           </div>
 
           {/* Test Bench */}
           <div className="pt-2 border-t border-white/[0.05]">
             <div className="flex items-center gap-2 mb-1.5">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-slate-400">Live Test Masking</span>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-slate-400">{tr("Test masking")}</span>
             </div>
             <div className="flex gap-2">
               <input
@@ -507,7 +501,7 @@ export const SettingsPage: React.FC = () => {
                 type="text"
                 value={secConfig.oidc_issuer || ""}
                 onChange={(e) => setSecConfig({ ...secConfig, oidc_issuer: e.target.value })}
-                placeholder="https://accounts.google.com or https://auth.company.com/realms/master"
+                placeholder="https://id.example.com"
                 className="w-full px-3 py-1.5 bg-slate-900 border border-white/10 rounded-lg text-slate-200 text-xs font-mono focus:outline-none focus:border-violet-500"
               />
             </div>
@@ -517,7 +511,7 @@ export const SettingsPage: React.FC = () => {
                 type="text"
                 value={secConfig.oidc_client_id || ""}
                 onChange={(e) => setSecConfig({ ...secConfig, oidc_client_id: e.target.value })}
-                placeholder="Client ID from provider"
+                placeholder={tr("Client ID")}
                 className="w-full px-3 py-1.5 bg-slate-900 border border-white/10 rounded-lg text-slate-200 text-xs font-mono focus:outline-none focus:border-violet-500"
               />
             </div>
@@ -532,14 +526,15 @@ export const SettingsPage: React.FC = () => {
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-[11px] font-medium text-slate-400 mb-1">Allowed Email Whitelist (Optional, comma-separated)</label>
+              <label className="block text-[11px] font-medium text-slate-400 mb-1">{tr("Allowed email addresses, separated by commas")}</label>
               <input
                 type="text"
                 value={allowedEmailsStr}
                 onChange={(e) => setAllowedEmailsStr(e.target.value)}
-                placeholder="admin@company.com, security@company.com (leave empty to allow all IdP users)"
+                placeholder="admin@example.com, security@example.com"
                 className="w-full px-3 py-1.5 bg-slate-900 border border-white/10 rounded-lg text-slate-200 text-xs font-mono focus:outline-none focus:border-violet-500"
               />
+              <p className="mt-1 text-[11px] text-slate-400">{tr("Leave empty to allow any user authenticated by the identity provider.")}</p>
             </div>
           </div>
         </div>

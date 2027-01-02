@@ -12,7 +12,7 @@ import { QuotaEditor, quotaSummary } from "../components/QuotaEditor";
 
 export const ApiKeysPage: React.FC = () => {
   const { t, language, tr } = useI18n();
-  const q = quotaTranslations[language === "ru" ? "ru" : "en"];
+  const q = quotaTranslations[language];
   const [keys, setKeys] = useState<RouterApiKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -203,7 +203,7 @@ export const ApiKeysPage: React.FC = () => {
   };
 
   const handleDelete = async (id: number, name: string) => {
-    if (!confirm(`Revoke and delete API key "${name}"? Applications using this key will immediately lose access.`)) return;
+    if (!confirm(tr("Revoke and delete API key “{name}”? Applications using it will lose access immediately.", { name }))) return;
     try {
       await apiRequest(`/api/admin/keys/${id}`, { method: "DELETE" });
       loadKeys();
@@ -360,7 +360,7 @@ export const ApiKeysPage: React.FC = () => {
                     <button
                       onClick={() => handleDelete(k.id, k.name)}
                       className="btn-press p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer"
-                      title="Revoke and delete key"
+                      title={tr("Revoke and delete key")}
                     >
                       <Trash2 size={13} />
                     </button>
@@ -389,7 +389,7 @@ export const ApiKeysPage: React.FC = () => {
               required
               value={formName}
               onChange={(e) => setFormName(e.target.value)}
-              placeholder="e.g. VS Code Extension, Production Server"
+              placeholder="VS Code, CI"
               className="w-full px-3 py-2 bg-slate-950/70 border border-white/10 rounded-xl text-slate-100 text-xs focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/40 focus:outline-none transition-all"
             />
           </div>
@@ -404,7 +404,7 @@ export const ApiKeysPage: React.FC = () => {
                   onChange={(e) => setFormDirect(e.target.checked)}
                   className="rounded border-slate-700 bg-slate-900 text-indigo-600 focus:ring-0 cursor-pointer"
                 />
-                Direct Model Access (e.g. google/gemini-3.8-flash, openai/gpt-4o)
+                {tr("Direct model")} (provider/model)
               </label>
               <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
                 <input
@@ -413,7 +413,7 @@ export const ApiKeysPage: React.FC = () => {
                   onChange={(e) => setFormRoutes(e.target.checked)}
                   className="rounded border-slate-700 bg-slate-900 text-indigo-600 focus:ring-0 cursor-pointer"
                 />
-                Routing Profiles (e.g. route/coding, route/fast)
+                {tr("Routes")} (route/coding, route/fast)
               </label>
               <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
                 <input
@@ -422,10 +422,10 @@ export const ApiKeysPage: React.FC = () => {
                   onChange={(e) => setFormFusion(e.target.checked)}
                   className="rounded border-slate-700 bg-slate-900 text-indigo-600 focus:ring-0 cursor-pointer"
                 />
-                Fusion Ensembles (e.g. fusion/powerful-coding)
+                {tr("Fusion")} (fusion/powerful-coding)
               </label>
               <label className="flex items-center gap-2 text-xs text-slate-300">
-                <input type="checkbox" checked={formJudge} onChange={e => setFormJudge(e.target.checked)} /> Judge Profiles
+                <input type="checkbox" checked={formJudge} onChange={e => setFormJudge(e.target.checked)} /> {tr("Judge")}
               </label>
             </div>
           </div>
@@ -438,7 +438,7 @@ export const ApiKeysPage: React.FC = () => {
               type="number"
               value={formRpm}
               onChange={(e) => setFormRpm(e.target.value)}
-              placeholder="e.g. 60 requests / min"
+              placeholder="60"
               className="w-full px-3 py-2 bg-slate-950/70 border border-white/10 rounded-xl text-slate-100 text-xs focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/40 focus:outline-none transition-all"
             />
           </div>
@@ -450,7 +450,7 @@ export const ApiKeysPage: React.FC = () => {
             <textarea
               value={formNotes}
               onChange={(e) => setFormNotes(e.target.value)}
-              placeholder="Личные заметки к этому ключу роутера..."
+              placeholder={tr("Enter a note…")}
               rows={3}
               className="w-full px-3 py-2 bg-slate-950/70 border border-white/10 rounded-xl text-slate-100 text-xs focus:border-indigo-500/60 focus:ring-1 focus:ring-indigo-500/40 focus:outline-none transition-all resize-y"
             />

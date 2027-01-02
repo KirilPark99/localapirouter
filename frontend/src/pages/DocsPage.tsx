@@ -160,42 +160,40 @@ function CodeBlock({
   };
   return (
     <div className="relative group my-4 rounded-xl border border-white/[0.08] overflow-hidden shadow-lg bg-slate-950/90">
-      {title && (
-        <div className="text-[11px] tracking-wider text-slate-300 font-semibold px-4 py-2 bg-slate-900/90 border-b border-white/[0.08] font-mono flex items-center justify-between">
-          <span className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block"></span>
-            {title}
+      <div className="text-[11px] tracking-wider text-slate-300 font-semibold px-4 py-2 bg-slate-900/90 border-b border-white/[0.08] font-mono flex flex-wrap items-center gap-2">
+        <span className="flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
+          <span className="w-2 h-2 shrink-0 rounded-full bg-indigo-500 inline-block"></span>
+          {title}
+        </span>
+        {lang && (
+          <span className="text-indigo-400 font-mono text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-indigo-950/50 border border-indigo-500/20">
+            {lang}
           </span>
-          {lang && (
-            <span className="text-indigo-400 font-mono text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-indigo-950/50 border border-indigo-500/20">
-              {lang}
-            </span>
+        )}
+        <button
+          onClick={handleCopy}
+          aria-disabled={copyStatus === "pending"}
+          className="btn-press ms-auto px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-slate-300 hover:text-white transition-all border border-white/10 cursor-pointer flex items-center gap-1.5 text-[11px]"
+          title={copyLabel || tr("Copy")}
+        >
+          {copied ? (
+            <>
+              <Check size={13} className="text-emerald-400" />
+              <span className="text-emerald-400 font-medium text-[10px]">
+                {copiedLabel || "Copied"}
+              </span>
+            </>
+          ) : (
+            <>
+              <Copy size={13} />
+              <span className="font-medium text-[10px]">{copyLabel || tr("Copy")}</span>
+            </>
           )}
-        </div>
-      )}
+        </button>
+      </div>
       <pre dir="ltr" className="p-4 overflow-x-auto text-[12px] leading-relaxed font-mono text-slate-200 custom-scrollbar">
         <code>{code}</code>
       </pre>
-      <button
-        onClick={handleCopy}
-        aria-disabled={copyStatus === "pending"}
-        className="btn-press absolute top-2 end-2 px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-slate-300 hover:text-white transition-all border border-white/10 cursor-pointer flex items-center gap-1.5 text-[11px]"
-        title={copyLabel || tr("Copy")}
-      >
-        {copied ? (
-          <>
-            <Check size={13} className="text-emerald-400" />
-            <span className="text-emerald-400 font-medium text-[10px]">
-              {copiedLabel || "Copied"}
-            </span>
-          </>
-        ) : (
-          <>
-            <Copy size={13} />
-            <span className="font-medium text-[10px]">{copyLabel || tr("Copy")}</span>
-          </>
-        )}
-      </button>
       <div role="status" className={copyStatus === "error" ? "px-4 pb-3 text-xs text-amber-300" : "sr-only"}>
         {copyStatus === "error" ? tr("Could not copy to clipboard.") : copied ? copiedLabel : ""}
       </div>
@@ -206,11 +204,11 @@ function CodeBlock({
 function Table({ headers, rows }: { headers: string[]; rows: string[][] }) {
   return (
     <div className="overflow-x-auto my-4 rounded-xl border border-white/[0.08] shadow-lg bg-slate-950/40">
-      <table className="w-full text-xs text-left">
+      <table className="w-full text-xs text-start">
         <thead className="bg-slate-900/80 text-slate-300 font-semibold text-[10px] uppercase tracking-wider font-mono border-b border-white/[0.08]">
           <tr>
             {headers.map((h, i) => (
-              <th key={i} className="py-2.5 px-4 font-semibold">
+              <th key={i} className="py-2.5 px-4 font-semibold text-start">
                 {h}
               </th>
             ))}
@@ -221,7 +219,7 @@ function Table({ headers, rows }: { headers: string[]; rows: string[][] }) {
             <tr key={ri} className="hover:bg-white/[0.03] transition-colors">
               {row.map((cell, ci) => (
                 <td key={ci} className="py-2.5 px-4 font-mono text-[11px] leading-relaxed">
-                  {cell}
+                  <bdi>{cell}</bdi>
                 </td>
               ))}
             </tr>
@@ -280,28 +278,20 @@ export const DocsPage: React.FC = () => {
     return docContent.sections || [];
   }, [docContent]);
 
-  // Search filtering across title, description, badge, highlights, and subsections
+  // Search visible copy, including fields and endpoint paths that appear only in tables.
   const filteredSections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return sectionsList;
-    return sectionsList.filter((s) => {
-      if (s.title.toLowerCase().includes(q)) return true;
-      if (s.description.toLowerCase().includes(q)) return true;
-      if (s.badge && s.badge.toLowerCase().includes(q)) return true;
-      if (s.highlights && s.highlights.some((h) => h.toLowerCase().includes(q))) return true;
-      if (
-        s.subsections &&
-        s.subsections.some(
-          (sub) =>
-            sub.title.toLowerCase().includes(q) ||
-            (sub.description && sub.description.toLowerCase().includes(q)) ||
-            (sub.code && sub.code.content.toLowerCase().includes(q))
-        )
-      ) {
-        return true;
-      }
-      return false;
-    });
+    const matches = (text?: string) => text?.toLowerCase().includes(q);
+    return sectionsList.filter((s) =>
+      matches(s.title) || matches(s.description) || matches(s.badge) || s.highlights?.some(matches) ||
+      s.subsections.some((sub) =>
+        matches(sub.title) || matches(sub.description) || matches(sub.code?.title) ||
+        matches(sub.code?.content) || matches(sub.callout?.title) || matches(sub.callout?.text) ||
+        sub.bullets?.some(matches) || sub.table?.headers.some(matches) ||
+        sub.table?.rows.some((row) => row.some(matches))
+      )
+    );
   }, [sectionsList, searchQuery]);
 
   // Group sections by their group identifier
@@ -335,7 +325,7 @@ export const DocsPage: React.FC = () => {
   return (
     <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 max-w-7xl mx-auto min-h-0 lg:h-full">
       {/* Sidebar Navigation */}
-      <aside className="w-full lg:w-72 max-h-52 lg:max-h-none shrink-0 overflow-y-auto lg:pr-3 border-b lg:border-b-0 lg:border-r border-white/[0.08] py-2 space-y-5 custom-scrollbar">
+      <aside aria-label={docContent.ui.tocTitle} className="w-full lg:w-72 max-h-52 lg:max-h-none shrink-0 overflow-y-auto lg:pe-3 border-b lg:border-b-0 lg:border-e border-white/[0.08] py-2 space-y-5 custom-scrollbar">
         <div className="relative">
           <Search aria-hidden="true" size={13} className="absolute start-3 top-2.5 text-slate-400" />
           <input
@@ -370,6 +360,7 @@ export const DocsPage: React.FC = () => {
                   return (
                     <button
                       key={item.id}
+                      aria-current={isActive ? "page" : undefined}
                       onClick={() => setActiveSectionId(item.id)}
                       className={`btn-press w-full flex items-center justify-between px-3 py-2 rounded-xl text-[12px] font-medium transition-all cursor-pointer ${
                         isActive
@@ -377,17 +368,12 @@ export const DocsPage: React.FC = () => {
                           : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0 truncate">
+                      <div className="flex items-center gap-2.5 min-w-0 text-start [overflow-wrap:anywhere]">
                         <span className={isActive ? "text-indigo-400" : "text-slate-500"}>
                           {icon}
                         </span>
-                        <span className="truncate">{item.title}</span>
+                        <span>{item.title}</span>
                       </div>
-                      {item.badge && (
-                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/[0.05] text-slate-400 shrink-0 ml-1.5">
-                          {item.badge}
-                        </span>
-                      )}
                     </button>
                   );
                 })}
@@ -398,7 +384,7 @@ export const DocsPage: React.FC = () => {
       </aside>
 
       {/* Main Content Area */}
-      <article ref={articleRef} className="min-w-0 min-h-0 flex-1 lg:overflow-y-auto py-2 lg:pl-2 lg:pr-4 custom-scrollbar break-words">
+      <article ref={articleRef} className="min-w-0 min-h-0 flex-1 lg:overflow-y-auto py-2 lg:ps-2 lg:pe-4 custom-scrollbar [overflow-wrap:anywhere]">
         {currentSection ? (
           <div className="min-w-0 glass-card card-specular rounded-2xl border border-white/[0.07] p-4 sm:p-8 shadow-xl">
             {/* Header */}
@@ -500,8 +486,8 @@ export const DocsPage: React.FC = () => {
                   }}
                   className="btn-press flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/90 border border-white/10 hover:border-indigo-500/40 text-xs text-slate-300 hover:text-white transition-all cursor-pointer"
                 >
-                  <ChevronLeft size={15} />
-                  <div className="text-left">
+                  <ChevronLeft size={15} className="rtl:rotate-180" />
+                  <div className="min-w-0 text-start">
                     <div className="text-[10px] text-slate-500 uppercase font-mono">
                       {docContent.ui.prevSection}
                     </div>
@@ -519,13 +505,13 @@ export const DocsPage: React.FC = () => {
                   }}
                   className="btn-press flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/90 border border-white/10 hover:border-indigo-500/40 text-xs text-slate-300 hover:text-white transition-all cursor-pointer text-right"
                 >
-                  <div className="text-right">
+                  <div className="min-w-0 text-end">
                     <div className="text-[10px] text-slate-500 uppercase font-mono">
                       {docContent.ui.nextSection}
                     </div>
                     <div className="font-semibold text-slate-200">{nextSec.title}</div>
                   </div>
-                  <ChevronRight size={15} />
+                  <ChevronRight size={15} className="rtl:rotate-180" />
                 </button>
               ) : (
                 <div />

@@ -147,7 +147,7 @@ interface OAuthSession extends OAuthStatus {
 
 export const ModulesPage: React.FC = () => {
   const { language , tr } = useI18n();
-  const q = credentialQuotaTranslations[language === "ru" ? "ru" : "en"];
+  const q = credentialQuotaTranslations[language];
   const [modules, setModules] = useState<LoadedModule[]>([]);
   const [proxies, setProxies] = useState<Proxy[]>([]);
   const [loading, setLoading] = useState(true);

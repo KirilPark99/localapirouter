@@ -1,17 +1,20 @@
 # Freebuff — freebuff2api-wokers
 
-Модуль `freebuff` использует `/home/kiril/PythonProjects/freebuff2api-wokers/worker.js`
-как движок. Исходный проект не переписан: discovery, выбор аккаунта, session/run lifecycle,
-параметры и преобразования tools остаются в нём. `server.js` и его отдельная admin-панель
-не запускаются; аккаунтами, маршрутизацией и клиентскими ключами управляет MyAIrouter.
+Модуль `freebuff` запускает `worker.js` из отдельной локальной копии проекта
+`freebuff2api-wokers`. Воркер отвечает за поиск моделей, выбор аккаунта, сеансы
+и преобразование вызовов инструментов. MyAIrouter управляет профилями, маршрутами
+и клиентскими ключами. Отдельный `server.js` для этого не нужен.
 
 ## Настройка
 
-1. Установить зависимости в checkout: `npm ci --ignore-scripts`.
-2. Нужен Node >=22.19. Bun больше не нужен.
-3. В **Модули → Freebuff** сохранить профиль. `project_path` указывает на новый checkout;
-   сохранённый прежний default `/home/kiril/PythonProjects/freebuff-proxy` автоматически
-   разрешается в новый движок, без изменения encrypted profile или удаления аккаунтов.
+1. Установите Node.js 22.19 или новее.
+2. В каталоге `freebuff2api-wokers`, где находятся `worker.js` и `package.json`,
+   выполните `npm ci --ignore-scripts`.
+3. В **Модули → Freebuff** укажите в `project_path` абсолютный путь к этому
+   каталогу на сервере и сохраните профиль. Встроенный путь по умолчанию
+   `/home/kiril/PythonProjects/freebuff2api-wokers` подходит только для этой
+   структуры каталогов. К нему же автоматически перенаправляется старое значение
+   `/home/kiril/PythonProjects/freebuff-proxy`.
 4. Можно указать `auth_token` либо войти по ссылке. Браузер автоматически не открывается.
    Использовать браузер с тем же выходным IP, что у профиля.
 5. `api_base` — origin upstream (по умолчанию `https://www.codebuff.com`). Произвольные

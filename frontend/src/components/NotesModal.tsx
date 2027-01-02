@@ -2,6 +2,14 @@ import React, { useState, useEffect, useId } from "react";
 import { StickyNote, Save, Trash2 } from "lucide-react";
 import { Modal } from "./Modal";
 import { useI18n } from "../i18n/context";
+import type { Language } from "../i18n/types";
+
+const wordForms: Partial<Record<Language, Partial<Record<Intl.LDMLPluralRule, string>>>> = {
+  ru: { one: "слово", few: "слова", many: "слов" },
+  uk: { one: "слово", few: "слова", many: "слів" },
+  be: { one: "слова", few: "словы", many: "слоў" },
+  ar: { one: "كلمة", two: "كلمتان", few: "كلمات", many: "كلمة", other: "كلمة" },
+};
 
 interface NotesModalProps {
   isOpen: boolean;
@@ -15,8 +23,7 @@ interface NotesModalProps {
 }
 
 export const NotesModal: React.FC<NotesModalProps> = ({ isOpen, onClose, title, subtitle, entityType = "provider", initialNotes = "", onSave, onClear }) => {
-  const { language , tr } = useI18n();
-  const ru = language === "ru";
+  const { language, tr } = useI18n();
   const [notes, setNotes] = useState(initialNotes || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,8 +50,9 @@ export const NotesModal: React.FC<NotesModalProps> = ({ isOpen, onClose, title, 
   };
   const requestClose = () => { if (!saving) onClose(); };
   const wordCount = notes.trim() ? notes.trim().split(/\s+/).length : 0;
-  const plural = new Intl.PluralRules(ru ? "ru" : "en").select(wordCount);
-  const wordLabel = ru ? ({ one: "слово", few: "слова", many: "слов", other: "слова" } as Record<string, string>)[plural] : plural === "one" ? tr("word") : tr("words");
+  const plural = new Intl.PluralRules(language).select(wordCount);
+  const wordLabel = wordForms[language]?.[plural]
+    ?? (plural === "one" ? tr("word") : tr("words"));
   const entityLabel = entityType === "key" ? tr("API key") : entityType === "module" ? tr("Module") : tr("Provider");
 
   return (

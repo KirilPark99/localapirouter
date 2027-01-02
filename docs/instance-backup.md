@@ -24,7 +24,7 @@ normal service-manager/launcher workflow. Do not paste it into commands or logs.
 From the project root, in the instance's configured environment:
 
 ```sh
-cd /home/kiril/PythonProjects/MyAIrouter
+cd /path/to/MyAIrouter
 umask 077
 mkdir -p "$HOME/.local/state/MyAIrouter/backups"
 backend/.venv/bin/python -I backend/scripts/instance_backup.py backup \
@@ -60,7 +60,7 @@ Restore works even if the old `.env` and its secrets are lost. Use the same code
 version and installed dependencies which produced the backup.
 
 ```sh
-cd /home/kiril/PythonProjects/MyAIrouter
+cd /path/to/MyAIrouter
 umask 077
 backend/.venv/bin/python -I backend/scripts/instance_backup.py restore \
   --archive "$HOME/.local/state/MyAIrouter/backups/full-20261007.json" \
@@ -130,14 +130,10 @@ credential decryption, profiles and counters before accepting the cutover.
 
 ## Isolated checks
 
-All tests use synthetic SQLite/.env data, disable repository dotenv, and never
-start application lifespan or contact providers:
+Run the backup and cache tests only in an isolated, secrets-free checkout with a scratch database. The application Settings loader normally reads the repository `.env`; ensure the test environment cannot access production dotenv files or databases. From `backend/`:
 
 ```sh
-LINGLING_TEST_RUN=instance-cache-20261007-final \
-  backend/.venv/bin/python -I \
-  /home/kiril/.local/state/MyAIrouter/lingling-20261006/run_tests.py \
-  backend/tests/test_instance_backup.py backend/tests/test_cache_lifecycle.py
+.venv/bin/python -m pytest tests/test_instance_backup.py tests/test_cache_lifecycle.py -q
 ```
 
 The real CLI subprocess is exercised for backup → restore, including recovery

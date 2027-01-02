@@ -33,24 +33,43 @@ const { SUPPORTED_LANGUAGES } = load('src/i18n/types.ts');
 const languages = SUPPORTED_LANGUAGES.map(({ code }) => code);
 assert.deepEqual([...languages].sort(), ['en', 'zh', 'hi', 'es', 'fr', 'ar', 'bn', 'pt', 'ru', 'ja', 'de', 'uk', 'be'].sort());
 for (const { code, dir } of SUPPORTED_LANGUAGES) assert.equal(dir, code === 'ar' ? 'rtl' : 'ltr');
-const basic = Object.fromEntries(languages.map(lang => [lang, flatten(load(`src/i18n/translations/${lang}.ts`)[lang])]));
+const tokens = value => [...value.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(match => match[1]).sort();
+const { translations } = load('src/i18n/translations/index.ts');
+const { quotaTranslations, credentialQuotaTranslations } = load('src/i18n/quotaTranslations.ts');
+const { subscriptionTranslations } = load('src/i18n/subscriptionTranslations.ts');
+for (const [name, catalog] of Object.entries({ translations, quotaTranslations, credentialQuotaTranslations, subscriptionTranslations })) {
+  const baseline = flatten(catalog.en);
+  assert.deepEqual(Object.keys(catalog).sort(), [...languages].sort(), name);
+  for (const lang of languages) {
+    const strings = flatten(catalog[lang]);
+    assert.deepEqual(Object.keys(strings).sort(), Object.keys(baseline).sort(), `${lang}: ${name} keys`);
+    for (const [key, value] of Object.entries(strings)) {
+      assert.ok(value.trim(), `${lang}: ${name}.${key} is empty`);
+      assert.deepEqual(tokens(value), tokens(baseline[key]), `${lang}: ${name}.${key} placeholders`);
+      if (lang !== 'en' && baseline[key].split(/\s+/).length >= 6) {
+        assert.notEqual(value, baseline[key], `${lang}: untranslated ${name}.${key}`);
+      }
+    }
+  }
+  console.log(`${name}: ${Object.keys(baseline).length} strings per language`);
+}
+const basic = Object.fromEntries(languages.map(lang => [lang, flatten(translations[lang])]));
 for (const lang of languages) {
-  assert.deepEqual(Object.keys(basic[lang]).sort(), Object.keys(basic.en).sort(), `${lang}: basic key parity`);
   for (const key of ['nav.judge', 'nav.compression', 'nav.modules', 'login.defaultCredentialsNotice']) {
     assert.ok(basic[lang][key]?.trim(), `${lang}: ${key}`);
     if (lang !== 'en' && key !== 'nav.modules') assert.notEqual(basic[lang][key], basic.en[key], `${lang}: untranslated ${key}`);
   }
 }
 const { uiMessages, translateUi } = load('src/i18n/ui.ts');
-const tokens = value => [...value.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(match => match[1]).sort();
+const russianCounts = new Map();
+for (const { ru } of Object.values(uiMessages)) russianCounts.set(ru, (russianCounts.get(ru) ?? 0) + 1);
 for (const [source, row] of Object.entries(uiMessages)) {
   assert.deepEqual(Object.keys(row).sort(), [...languages].sort(), `${source}: languages`);
   for (const lang of languages) {
     assert.ok(row[lang].trim(), `${lang}: empty ${source}`);
     assert.deepEqual(tokens(row[lang]), tokens(source), `${lang}: placeholders in ${source}`);
     assert.equal(translateUi(lang, source), row[lang]);
-    const aliases = Object.entries(uiMessages).filter(([, value]) => value.ru === row.ru);
-    if (aliases.length === 1 && !Object.hasOwn(uiMessages, row.ru)) {
+    if (russianCounts.get(row.ru) === 1 && !Object.hasOwn(uiMessages, row.ru)) {
       assert.equal(translateUi(lang, row.ru), row[lang], `${source}: Russian alias`);
     }
   }
@@ -70,6 +89,8 @@ for (const lang of languages) {
   const enDocs = flatten(load('src/i18n/docs/en.ts').en);
   assert.deepEqual(Object.keys(docs).sort(), Object.keys(enDocs).sort(), `${lang}: docs leaf parity`);
   for (const [key, value] of Object.entries(enDocs)) {
+    assert.ok(docs[key].trim(), `${lang}: empty documentation ${key}`);
+    assert.deepEqual(tokens(docs[key]), tokens(value), `${lang}: documentation placeholders ${key}`);
     if (/\.(content|id|group|lang)$/.test(key) || value.startsWith('/') || value.startsWith('thinking:')) {
       assert.equal(docs[key], value, `${lang}: preserve code/identifier ${key}`);
     }
@@ -90,23 +111,29 @@ for (const lang of languages) {
 let visibleCount = 0;
 let knownCount = 0;
 const unknownCalls = [];
-for (const dir of ['pages', 'components']) {
-  for (const file of fs.readdirSync(path.join(root, 'src', dir)).filter(name => name.endsWith('.tsx'))) {
-    const sourceFile = ts.createSourceFile(file, fs.readFileSync(path.join(root, 'src', dir, file), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    function visit(node) {
-      const literal = ts.isJsxText(node) ? node.text.trim() : ts.isStringLiteral(node) && ts.isJsxAttribute(node.parent) && ['title', 'placeholder', 'aria-label'].includes(node.parent.name.getText(sourceFile)) ? node.text : '';
-      if (literal && /[A-Za-zА-Яа-я]{2}/.test(literal)) {
-        visibleCount++;
-        if (Object.hasOwn(uiMessages, literal) || Object.values(uiMessages).some(row => row.ru === literal)) knownCount++;
+const inventory = process.argv.includes('--inventory');
+const src = path.join(root, 'src');
+for (const file of fs.readdirSync(src, { recursive: true }).sort()) {
+  if (!/\.tsx?$/.test(file) || file.startsWith('i18n' + path.sep)) continue;
+  const sourceFile = ts.createSourceFile(file, fs.readFileSync(path.join(src, file), 'utf8'), ts.ScriptTarget.Latest, true);
+  function visit(node) {
+    const literal = ts.isJsxText(node) ? node.text.trim() : ts.isStringLiteral(node) && ts.isJsxAttribute(node.parent) && ['title', 'placeholder', 'aria-label'].includes(node.parent.name.getText(sourceFile)) ? node.text : '';
+    if (literal && /[A-Za-zА-Яа-я]{2}/.test(literal)) {
+      visibleCount++;
+      const known = Object.hasOwn(uiMessages, literal) || russianCounts.has(literal);
+      if (known) knownCount++;
+      if (inventory) {
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+        console.log(`src/${file}:${line}\t${known ? 'catalog' : 'review'}\t${literal.replace(/\s+/g, ' ')}`);
       }
-      if (ts.isCallExpression(node) && node.expression.getText(sourceFile) === 'tr' && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) {
-        const key = node.arguments[0].text;
-        if (!Object.hasOwn(uiMessages, key) && !Object.values(uiMessages).some(row => row.ru === key)) unknownCalls.push(`${dir}/${file}: ${key}`);
-      }
-      ts.forEachChild(node, visit);
     }
-    visit(sourceFile);
+    if (ts.isCallExpression(node) && node.expression.getText(sourceFile) === 'tr' && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) {
+      const key = node.arguments[0].text;
+      if (!Object.hasOwn(uiMessages, key) && !russianCounts.has(key)) unknownCalls.push(`${file}: ${key}`);
+    }
+    ts.forEachChild(node, visit);
   }
+  visit(sourceFile);
 }
 if (process.argv.includes('--catalog')) console.log(JSON.stringify(Object.keys(uiMessages), null, 2));
 console.log(`Literal inventory (not wiring proof): ${knownCount}/${visibleCount} remaining static JSX text/attribute occurrences match EN/RU catalogue rows.`);

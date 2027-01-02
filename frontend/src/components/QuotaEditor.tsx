@@ -55,23 +55,23 @@ export const QuotaEditor: React.FC<QuotaEditorProps> = ({ q, formQuotas, setForm
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {(["requests", "tokens", "usd"] as const).map(field => <label key={field} className="min-w-0 text-xs text-slate-300">{q[field]}
-                    <input aria-label={`Quota ${index + 1} ${field}`} type="number" min={field === "usd" ? "5e-324" : "1"} max={field === "usd" ? "1000000000000" : field === "requests" ? "2147483647" : "9007199254740991"} step={field === "usd" ? "any" : "1"} value={rule[field] ?? ""} onChange={e => changeQuota(index, {[field]: e.target.value ? Number(e.target.value) : null})} placeholder={q.noLimit} className="min-w-0 w-full p-2 rounded bg-slate-900" />
+                    <input aria-label={`${q.rule} ${index + 1} · ${q[field]}`} type="number" min={field === "usd" ? "5e-324" : "1"} max={field === "usd" ? "1000000000000" : field === "requests" ? "2147483647" : "9007199254740991"} step={field === "usd" ? "any" : "1"} value={rule[field] ?? ""} onChange={e => changeQuota(index, {[field]: e.target.value ? Number(e.target.value) : null})} placeholder={q.noLimit} className="min-w-0 w-full p-2 rounded bg-slate-900" />
                   </label>)}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="min-w-0 block text-xs text-slate-300">{q.scope}
-                    <select aria-label={`Quota ${index + 1} scope`} value={rule.scope} disabled={locked} onChange={e => changeQuota(index, {scope: e.target.value as PeriodQuotaRule["scope"], model: null})} className="w-full p-2 rounded bg-slate-900">
+                    <select aria-label={`${q.rule} ${index + 1} · ${q.scope}`} value={rule.scope} disabled={locked} onChange={e => changeQuota(index, {scope: e.target.value as PeriodQuotaRule["scope"], model: null})} className="w-full p-2 rounded bg-slate-900">
                       <option value="key">{q.key}</option><option value="model">{q.model}</option>{allowProfiles && <option value="profile">{q.profile}</option>}
                     </select>
                   </label>
                   <label className="min-w-0 block text-xs text-slate-300">{q.period}
-                    <select aria-label={`Quota ${index + 1} period`} value={rule.period} disabled={locked} onChange={e => changeQuota(index, {period: e.target.value as PeriodQuotaRule["period"], duration_seconds: null, anchor: null, start: null, end: null})} className="w-full p-2 rounded bg-slate-900">
+                    <select aria-label={`${q.rule} ${index + 1} · ${q.period}`} value={rule.period} disabled={locked} onChange={e => changeQuota(index, {period: e.target.value as PeriodQuotaRule["period"], duration_seconds: null, anchor: null, start: null, end: null})} className="w-full p-2 rounded bg-slate-900">
                       {(Object.keys(q.periods) as PeriodQuotaRule["period"][]).map(period => <option key={period} value={period}>{q.periods[period]}</option>)}
                     </select>
                   </label>
                 </div>
                 {rule.scope !== "key" && <label className="block text-xs text-slate-300">{rule.scope === "model" ? q.modelLabel : q.profileLabel}
-                  <input aria-label={`Quota ${index + 1} model`} required disabled={locked} list={rule.scope === "model" ? "quota-model-options" : "quota-profile-options"} pattern="[^\s*\/]+/[^\s*]+" placeholder={q.pick} value={rule.model || ""} onChange={e => changeQuota(index, {model: e.target.value})} className="w-full p-2 rounded bg-slate-900" />
+                  <input aria-label={`${q.rule} ${index + 1} · ${rule.scope === "model" ? q.modelLabel : q.profileLabel}`} required disabled={locked} list={rule.scope === "model" ? "quota-model-options" : "quota-profile-options"} pattern="[^\s*\/]+/[^\s*]+" placeholder={q.pick} value={rule.model || ""} onChange={e => changeQuota(index, {model: e.target.value})} className="w-full p-2 rounded bg-slate-900" />
                 </label>}
                 {rule.period === "custom" && <>
                   <label className="block text-xs text-slate-300">{q.duration}<input required type="number" min="1" max="315360000" step="1" disabled={locked} value={rule.duration_seconds ?? ""} onChange={e => changeQuota(index, {duration_seconds: e.target.value ? Number(e.target.value) : null})} className="w-full p-2 rounded bg-slate-900" /></label>

@@ -477,7 +477,7 @@ export const ProxiesPage: React.FC = () => {
               <tr>
                 <th className="py-3 px-4">{t.common.name}</th>
                 <th className="py-3 px-4">{t.proxies.country}</th>
-                <th className="py-3 px-4">Protocol</th>
+                <th className="py-3 px-4">{tr("Protocol")}</th>
                 <th className="py-3 px-4">{t.proxies.host}:{t.proxies.port}</th>
                 <th className="py-3 px-4">Auth</th>
                 <th className="py-3 px-4">{t.common.provider}</th>
@@ -767,7 +767,7 @@ export const ProxiesPage: React.FC = () => {
           <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">
-                Protocol
+                {tr("Protocol")}
               </label>
               <select
                 value={formScheme}

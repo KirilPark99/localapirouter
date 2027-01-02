@@ -171,7 +171,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
               <button
                 onClick={() => copy(log.request_id, setCopiedId)}
                 className="text-slate-400 hover:text-slate-200 p-1 rounded hover:bg-slate-800 transition-colors"
-                title="Copy Request ID"
+                title={`${t.common.copy} Request ID`}
               >
                 {copiedId ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
               </button>
@@ -181,7 +181,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
-            title="Close (Esc)"
+            title={`${t.common.close} (Esc)`}
           >
             <X size={18} />
           </button>
@@ -241,14 +241,14 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                   </div>
                 </div>
                 <div className="p-3 bg-slate-950/60 border border-slate-800 rounded-xl space-y-1">
-                  <div className="text-[10px] uppercase text-slate-400 font-semibold">Total Tokens</div>
+                  <div className="text-[10px] uppercase text-slate-400 font-semibold">{tr("Total")} {t.common.tokens}</div>
                   <div className="text-base font-bold font-mono text-amber-300">
                     {telemetryValue(telemetry.usage.input_tokens != null && telemetry.usage.output_tokens != null
                       ? telemetry.usage.input_tokens + telemetry.usage.output_tokens : null)}
                   </div>
                 </div>
                 <div className="p-3 bg-slate-950/60 border border-slate-800 rounded-xl space-y-1">
-                  <div className="text-[10px] uppercase text-slate-400 font-semibold">Cost ($)</div>
+                  <div className="text-[10px] uppercase text-slate-400 font-semibold">{tr("Cost")} ($)</div>
                   <div className="text-base font-bold font-mono text-yellow-300">
                     {formatLogCost(log)}
                   </div>
@@ -343,7 +343,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div><span className="text-[10px] text-slate-400 block">Original → After</span><span className="font-mono text-sky-300">{telemetryValue(compression?.tokens_before)} → {telemetryValue(compression?.tokens_after)}</span></div>
-                  <div><span className="text-[10px] text-slate-400 block">Saved tokens</span><span className="font-mono text-sky-300">{telemetryValue(compression?.tokens_saved)}</span></div>
+                  <div><span className="text-[10px] text-slate-400 block">{tr("Tokens saved")}</span><span className="font-mono text-sky-300">{telemetryValue(compression?.tokens_saved)}</span></div>
                   <div><span className="text-[10px] text-slate-400 block">Saved %</span><span className="font-mono text-sky-300">{telemetryValue(compression?.savings_percent)}{compression?.savings_percent != null ? "%" : ""}</span></div>
                   <div><span className="text-[10px] text-slate-400 block">Duration (ms)</span><span className="font-mono text-sky-300">{telemetryValue(compression?.duration_ms)}</span></div>
                 </div>
@@ -459,7 +459,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                     <span className="text-slate-300">{new Date(log.created_at).toLocaleString()}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] uppercase text-slate-400 block font-sans">HTTP Status</span>
+                    <span className="text-[10px] uppercase text-slate-400 block font-sans">{tr("HTTP Status Code")}</span>
                     <span className="text-slate-300 font-bold">{log.status_code}</span>
                   </div>
                 </div>
@@ -498,7 +498,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                     <div className="px-3.5 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
                         <User size={13} />
-                        <span>User Prompt</span>
+                        <span>{tr("User Prompt")}</span>
                       </div>
                       <button
                         onClick={() => copy(log.prompt_content || "", setCopiedPrompt)}
@@ -682,7 +682,7 @@ export const LogDetailDrawer: React.FC<LogDetailDrawerProps> = ({
                   className="flex items-center gap-1 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg border border-slate-700 transition-colors"
                 >
                   {copiedJson ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-                  <span>{copiedJson ? tr("Copied!") : "Copy JSON"}</span>
+                  <span>{copiedJson ? tr("Copied!") : `${t.common.copy} JSON`}</span>
                 </button>
               </div>
               <pre className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-[11px] font-mono text-slate-300 overflow-x-auto max-h-[500px]">

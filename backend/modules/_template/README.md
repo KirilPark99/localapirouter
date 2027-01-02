@@ -1,6 +1,6 @@
 # Custom Provider Module Template
 
-This directory provides a template for creating your own provider modules in **MyAIrouter**.
+This directory contains a demonstration adapter. Start with synthetic credentials and a mock upstream. The example returns simulated responses and includes the configured proxy URL in its chat response. Replace that logic before attaching a real proxy or credentials. Never include proxy URLs, secrets or authentication headers in responses or logs.
 
 ## 🚀 How to Create a Custom Module
 
@@ -11,7 +11,7 @@ This directory provides a template for creating your own provider modules in **M
    ```
 
 2. **Configure `manifest.json`**:
-   - `id`: unique identifier (slug, e.g. `codex_oauth` or `deepseek_web`).
+   - `id`: unique identifier such as `my_service`. Keep it distinct from installed modules.
    - `name`: human-readable title shown in the web console.
    - `description`: what this module does.
    - `fields`: list of credential/input fields needed when creating a profile (tokens, cookies, urls, headers).
@@ -28,10 +28,10 @@ This directory provides a template for creating your own provider modules in **M
    - Use `self.create_http_client(ctx)` to get a ready-to-use async HTTPX client with proxy support.
 
 4. **Rescan in Web Console**:
-   Go to **Modules** in the sidebar and click **Rescan Modules**. Your module will appear immediately!
+   Go to **Modules** in the sidebar and click **Scan modules**. Check the module name and advertised models.
 
 5. **Create Profiles & Assign Proxies**:
    - Click **Add Profile** on your module card.
    - Fill in your custom fields.
-   - Select any proxy from your proxy pool.
-   - Test connection live!
+   - Select a proxy if the integration requires one.
+   - Verify validation, discovery, chat and streaming against a test endpoint before making a live request.

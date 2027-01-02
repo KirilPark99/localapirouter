@@ -1,3 +1,4 @@
+import { examples } from "./examples";
 import { speechExample, transcriptionExample } from "./audio";
 import { DocContent } from "./types";
 
@@ -17,46 +18,46 @@ export const ru: DocContent = {
       "id": "overview",
       "title": "Обзор системы",
       "group": "intro",
-      "description": "Универсальный self-hosted ИИ-шлюз с 4 движками маршрутизации (Direct, Priority Fallback, Fusion, Jev System One), пулом ключей и поддержкой протоколов OpenAI и Ollama.",
+      "description": "Выберите модель или профиль маршрутизации. Доступность зависит от провайдеров и прав API-ключа.",
       "subsections": [
         {
           "title": "Сравнение движков маршрутизации",
           "table": {
             "headers": [
               "Режим",
-              "Префикс идентификатора",
-              "Цель",
-              "Стратегия",
-              "Задержка"
+              "model / API",
+              "Цель"
             ],
             "rows": [
               [
-                "Прямая маршрутизация",
-                "без префикса или provider/",
-                "Модель одного провайдера",
-                "Циклический перебор рабочих ключей",
-                "Минимальная (один переход)"
+                "Прямой запрос",
+                "provider/model",
+                "Модель одного провайдера"
               ],
               [
                 "Приоритетное резервирование",
                 "route/*",
-                "Упорядоченная цепочка моделей и профилей",
-                "Последовательно пробует следующего кандидата при 429 / 5xx",
-                "Быстро при первом успехе, устойчиво при сбоях"
+                "Упорядоченная цепочка моделей и профилей"
               ],
               [
                 "Model Fusion",
                 "fusion/*",
-                "Ансамбль моделей и судья",
-                "Параллельное выполнение с согласованным синтезом",
-                "Повышенная (модели и рассуждения судьи)"
+                "Ансамбль моделей и судья"
               ],
               [
                 "Jev System One",
-                "direct, /v1/systemone, jev/*",
-                "Дискретные примитивы решений",
-                "Быстрая оценка критериев и вариантов с калиброванными вероятностями",
-                "Сверхнизкая / мгновенно"
+                "POST /v1/systemone",
+                "Дискретные примитивы решений"
+              ],
+              [
+                "Судья-маршрутизатор",
+                "judge/*",
+                "Модель-судья выбирает кандидата до генерации ответа."
+              ],
+              [
+                "Сохранённый промпт",
+                "prompt/*",
+                "Применяет сохранённый промпт к заданной модели или профилю."
               ]
             ]
           }
@@ -64,24 +65,21 @@ export const ru: DocContent = {
       ],
       "badge": "Базовая архитектура",
       "highlights": [
-        "4 движка маршрутизации: Прямой, Приоритетный Fallback (вложенный), Ансамбль Model Fusion и Решения Jev System One",
-        "Совместимость с протоколами OpenAI (/v1/chat/completions) и Ollama (/api/tags, /api/show)",
-        "Надежное шифрование ключей: AES-128-CBC Fernet под управлением ROUTER_MASTER_KEY",
-        "Автоматический Circuit Breaker с самовосстановлением и привязкой гео-прокси"
+        "Роутер шифрует ключи провайдеров с помощью ROUTER_MASTER_KEY."
       ]
     },
     {
       "id": "quickstart",
       "title": "Быстрый старт",
       "group": "intro",
-      "description": "Подключение любой библиотеки OpenAI SDK, cURL или Ollama-клиента к шлюзу MyAIrouter за считанные секунды.",
+      "description": "Создайте API-ключ роутера. Подставьте его вместо <ROUTER_API_KEY>, а вместо <MODEL_ID> укажите идентификатор из GET /v1/models. Запрос может расходовать квоту провайдера.",
       "subsections": [
         {
           "title": "1. Быстрый вызов через cURL",
           "code": {
             "title": "Ответ чата через cURL",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
+            "content": examples.chat
           }
         },
         {
@@ -89,7 +87,7 @@ export const ru: DocContent = {
           "code": {
             "title": "Клиент Python (поток)",
             "lang": "python",
-            "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"{{origin}}/v1\",\n    api_key=\"<ROUTER_API_KEY>\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
+            "content": examples.python
           }
         },
         {
@@ -97,17 +95,16 @@ export const ru: DocContent = {
           "code": {
             "title": "Клиент OpenAI на TypeScript",
             "lang": "typescript",
-            "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"{{origin}}/v1\",\n  apiKey: \"<ROUTER_API_KEY>\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
+            "content": examples.typescript
           }
         }
-      ],
-      "badge": "Настройка за 2 минуты"
+      ]
     },
     {
       "id": "models",
       "title": "Адресация и выбор моделей",
       "group": "models",
-      "description": "Гибкая многоуровневая адресация моделей: канонические slug-имена, прямые провайдерные пути, цепочки fallback и ансамбли fusion.",
+      "description": "Идентификатор модели определяет, куда роутер отправит запрос. Для маршрутов и профилей используйте соответствующий префикс.",
       "subsections": [
         {
           "title": "Иерархия адресации моделей",
@@ -119,37 +116,46 @@ export const ru: DocContent = {
             ],
             "rows": [
               [
-                "Канонический идентификатор",
-                "gemini-2.5-flash",
-                "Выбирает провайдера высшего приоритета с рабочими ключами"
+                "Идентификатор модели",
+                "openai/gpt-oss-20b",
+                "Чтобы выбрать конкретного провайдера, укажите полный ID из /v1/models. Короткое имя модели может встречаться у нескольких провайдеров."
               ],
               [
                 "С указанием провайдера",
-                "openrouter/meta-llama/llama-3.3-70b",
+                "groq/openai/gpt-oss-20b",
                 "Направляет запрос строго указанному провайдеру"
               ],
               [
                 "Профиль маршрута",
                 "route/coding-fallback",
-                "При ошибках 429/5xx выполняет многоуровневую цепочку резервных переходов"
+                "Роутер выбирает кандидатов по правилам профиля и учитывает доступность ключей."
               ],
               [
                 "Профиль ансамбля",
                 "fusion/code-jury",
-                "Параллельные ответы нескольких моделей объединяются моделью-судьёй"
+                "Несколько моделей готовят варианты ответа, а судья выбирает или объединяет их."
+              ],
+              [
+                "Судья-маршрутизатор",
+                "judge/<slug>",
+                "Модель-судья выбирает кандидата до генерации ответа."
+              ],
+              [
+                "Сохранённый промпт",
+                "prompt/<slug>",
+                "Применяет сохранённый промпт к заданной модели или профилю."
               ]
             ]
           }
         },
         {
-          "title": "Типы моделей: OpenAI-совместимые vs ⚡ Jev (System One)",
-          "description": "MyAIrouter позволяет настраивать режим работы для каждой модели в каталоге: стандартный OpenAI-совместимый по умолчанию или высокоскоростной движок решений Jev System One.",
+          "title": "Типы моделей",
+          "description": "GET /v1/models → data[].model_type",
           "bullets": [
-            "Тип модели по умолчанию ('openai'): Стандартная генерация текста, CoT-рассуждения и стриминг (OpenAI, Gemini, Anthropic, Ollama и др.).",
-            "Режим Jev ('jev'): Быстрые решения System One по дискретным рубрикам (choice, score, noul) с калиброванными вероятностями.",
-            "Нативный запуск vs Эмуляция: Нативные провайдеры (drex.nace, experientiallabs) получают прямой запрос без задержек; универсальные LLM (GPT, Claude, Gemini, Groq) эмулируются через структурированный JSON.",
-            "Управление каталогом: Быстрые фильтры ('Все типы', 'OpenAI', '⚡ Jev'), одиночное редактирование и массовое обновление ('Set Model Type') в интерфейсе.",
-            "Поддержка API: Поле model_type ('openai' | 'jev') возвращается в GET /v1/models и GET /v1/models/{id}."
+            "openai → /v1/chat/completions",
+            "jev → /v1/systemone",
+            "audio → /v1/audio/transcriptions",
+            "tts → /v1/audio/speech"
           ]
         }
       ],
@@ -157,16 +163,16 @@ export const ru: DocContent = {
     },
     {
       "id": "ollama",
-      "title": "Совместимость с Ollama API",
+      "title": "Каталог моделей Ollama",
       "group": "models",
       "description": "Просматривайте список и сведения о моделях через совместимые с Ollama эндпоинты. Для генерации используйте OpenAI-совместимый API.",
       "subsections": [
         {
-          "title": "Использование через Ollama CLI",
+          "title": "cURL · Ключ роутера или сессия администратора",
           "code": {
-            "title": "Bash / терминал",
+            "title": "GET /api/tags · POST /api/show",
             "lang": "bash",
-            "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST={{origin}}\n\n# View all registered models, route profiles, and fusion profiles\nollama list"
+            "content": examples.ollama
           }
         },
         {
@@ -181,7 +187,7 @@ export const ru: DocContent = {
               [
                 "/api/tags",
                 "GET",
-                "Возвращает все активные модели и профили маршрутов в формате тегов Ollama"
+                "Возвращает доступные клиенту модели и профили в формате Ollama."
               ],
               [
                 "/api/show",
@@ -196,43 +202,42 @@ export const ru: DocContent = {
             ]
           }
         }
-      ],
-      "badge": "Прямая совместимость с Ollama"
+      ]
     },
     {
       "id": "intelligence-ratings",
-      "title": "Рейтинги и бенчмарки",
+      "title": "Рейтинги и показатели",
       "group": "models",
-      "description": "Автоматическая интеграция бенчмарков Artificial Analysis: индекс качества (0-100), скорость генерации (ток/с), стоимость и контекст.",
+      "description": "Рейтинг и цены зависят от доступных данных. Пропуск не означает нулевое значение.",
       "subsections": [
         {
           "title": "Ключевые показатели моделей",
           "table": {
             "headers": [
               "Показатель",
-              "Диапазон",
+              "Поле",
               "Значение"
             ],
             "rows": [
               [
                 "Индекс качества",
-                "0 — 100",
+                "intelligence_index",
                 "Сводный индекс интеллекта по программированию, математике, рассуждениям и следованию инструкциям"
               ],
               [
                 "Скорость вывода",
-                "10 — 300+ tok/s",
+                "speed_tokens_per_sec",
                 "Медианная скорость потоковой генерации на реальных задачах"
               ],
               [
                 "Окно контекста",
-                "4K — 2M+ токенов",
+                "context_length",
                 "Максимальный входной контекст, поддерживаемый архитектурой модели"
               ],
               [
-                "Цена за 1 млн токенов",
-                "$0.05 — $60.00",
-                "Оценка совокупной стоимости миллиона входных и выходных токенов"
+                "Цена за 1 млн входных и выходных токенов",
+                "input_price_per_1m / output_price_per_1m",
+                "USD / 1M"
               ]
             ]
           }
@@ -276,51 +281,53 @@ export const ru: DocContent = {
     },
     {
       "id": "thinking-cot",
-      "title": "Уровни рассуждений (CoT)",
+      "title": "Уровень рассуждений и бюджет токенов",
       "group": "routing",
-      "description": "Универсальный параметр reasoning_effort с двусторонней трансляцией форматов между OpenAI, Anthropic, Google Gemini и Groq.",
+      "description": "Если адаптеру нужен бюджет токенов, роутер вычисляет его из reasoning_effort. Поддержка зависит от модели.",
       "subsections": [
         {
-          "title": "Пример запроса с reasoning_effort",
+          "title": "reasoning_effort",
           "code": {
             "title": "Запрос рассуждения через cURL",
             "lang": "bash",
-            "content": "# Send standard reasoning_effort to any provider\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
+            "content": examples.reasoning
           }
         },
         {
-          "title": "Матрица трансляции параметров",
+          "title": "reasoning_effort → budget_tokens",
           "table": {
             "headers": [
-              "Стандартный параметр",
-              "Anthropic Claude",
-              "Google Gemini",
-              "Groq / DeepSeek"
+              "reasoning_effort",
+              "budget_tokens"
             ],
             "rows": [
               [
+                "none",
+                "0"
+              ],
+              [
+                "minimal",
+                "1024"
+              ],
+              [
                 "low",
-                "thinking: { budget_tokens: 1024 }",
-                "thinkingBudget: 1024",
-                "reasoning_effort: low"
+                "1024"
               ],
               [
                 "medium",
-                "thinking: { budget_tokens: 4096 }",
-                "thinkingBudget: 4096",
-                "reasoning_effort: medium"
+                "4096"
               ],
               [
                 "high",
-                "thinking: { budget_tokens: 8192 }",
-                "thinkingBudget: 8192",
-                "reasoning_effort: high"
+                "16384"
               ],
               [
-                "none",
-                "thinking: disabled",
-                "thinkingBudget: 0",
-                "reasoning_format: none"
+                "xhigh",
+                "24576"
+              ],
+              [
+                "max",
+                "32000"
               ]
             ]
           }
@@ -332,24 +339,23 @@ export const ru: DocContent = {
       "id": "direct-routing",
       "title": "Прямая маршрутизация (Direct)",
       "group": "routing",
-      "description": "Высокоскоростная прямая отправка запроса в конкретную модель с балансировкой Round-robin и мгновенным переключением ключей.",
+      "description": "Чтобы выбрать конкретного провайдера, укажите полный ID из /v1/models. Короткое имя модели может встречаться у нескольких провайдеров.",
       "subsections": [
         {
           "title": "Примеры прямого обращения",
           "code": {
             "title": "Запросы прямой маршрутизации",
             "lang": "bash",
-            "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
+            "content": examples.direct
           }
         }
-      ],
-      "badge": "Низкая задержка"
+      ]
     },
     {
       "id": "priority-fallback",
-      "title": "Приоритеты и Fallback",
+      "title": "Порядок и резервные маршруты",
       "group": "routing",
-      "description": "Многоуровневые очереди переключения при 429 лимитах или 5xx ошибках, поддержка вложенных профилей и групп ключей.",
+      "description": "Запасной кандидат используется, если ошибка допускает повтор. Уже начавшийся ответ нельзя безопасно отправить повторно.",
       "subsections": [
         {
           "title": "Принцип работы цепочки",
@@ -362,42 +368,43 @@ export const ru: DocContent = {
             "rows": [
               [
                 "Порядок кандидатов",
-                "Упорядоченный список (кандидат 1 -> 2 -> 3)",
-                "Сначала пробует основные недорогие модели, затем дорогие резервные"
+                "priority_order",
+                "Задаёт порядок для стратегии priority. Стратегия adaptive учитывает нагрузку при одинаковом приоритете."
               ],
               [
                 "Вложенные профили",
-                "candidate_type: 'profile'",
+                "candidate_type=\"profile\", target_profile_id",
                 "Позволяет повторно использовать базовые очереди, например route/standard внутри route/premium"
               ],
               [
                 "Группы ключей",
-                "credential_group: 'folder_name' or 'all'",
-                "Ограничивает кандидата ключами команды либо использует весь пул провайдера"
+                "credential_group=\"team\"",
+                "Задайте точное имя группы. Без этого поля доступны все подходящие ключи провайдера."
               ],
               [
                 "Переопределения",
-                "temperature, context_length, reasoning",
+                "temperature, thinking_effort",
                 "Настраивает поведение каждого резервного шага независимо от запроса"
               ]
             ]
-          }
+          },
+          "description": "Стратегии маршрутизации (strategy) → priority, cache-optimized, round_robin, least_latency, adaptive"
         }
       ],
       "badge": "Вложенные цепочки"
     },
     {
       "id": "fusion",
-      "title": "Model Fusion (Ансамбли ИИ)",
+      "title": "Объединение ответов",
       "group": "routing",
-      "description": "Параллельное выполнение нескольких моделей и синтез эталонного ответа моделью-судьей с потоковой передачей хода рассуждений.",
+      "description": "Судья объединяет варианты или выбирает один из них. Один запрос может вызвать несколько обращений к провайдерам.",
       "subsections": [
         {
           "title": "Потоковый вывод хода обсуждения",
           "code": {
-            "title": "Поток ансамбля через SSE",
+            "title": "SSE · fusion/<slug>",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
+            "content": examples.fusion
           }
         },
         {
@@ -409,6 +416,11 @@ export const ru: DocContent = {
               "Принцип работы"
             ],
             "rows": [
+              [
+                "Model Fusion",
+                "synthesize",
+                "Судья объединяет варианты или выбирает один из них. Один запрос может вызвать несколько обращений к провайдерам."
+              ],
               [
                 "Лучший из N",
                 "best_of_n",
@@ -432,9 +444,9 @@ export const ru: DocContent = {
     },
     {
       "id": "jev-systemone",
-      "title": "Движок быстрых решений Jev (System One)",
+      "title": "Решения Jev (System One)",
       "group": "routing",
-      "description": "Сверхбыстрый движок решений System One для автономных агентов, классификации, гардрайлов и оценки по дискретным рубрикам с калиброванным распределением вероятностей.",
+      "description": "Передайте state и объект questions с идентификаторами вопросов в качестве ключей. Ответы ищите по тем же ключам в answers. Доступны нативное выполнение и эмуляция через модель.",
       "subsections": [
         {
           "title": "Примитивы решений и рубрики",
@@ -442,27 +454,23 @@ export const ru: DocContent = {
             "headers": [
               "Примитив",
               "Тип",
-              "Структура вывода",
-              "Описание и назначение"
+              "Структура вывода"
             ],
             "rows": [
               [
                 "choice",
                 "Категориальный",
-                "probabilities: {option: float}, choice: string",
-                "Вычисляет калиброванные вероятности вариантов, например для маршрутизации намерений, приоритетов и тональности."
+                "choice, probabilities"
               ],
               [
                 "score",
                 "Числовой",
-                "score: float, confidence: float",
-                "Вычисляет числовую оценку в заданном диапазоне, например риск 0.0-1.0 или качество 1-5."
+                "score, probabilities"
               ],
               [
                 "noul",
                 "Булев",
-                "value: bool, confidence: float",
-                "Проверяет булево утверждение или условие безопасности с оценкой уверенности."
+                "answer, probability"
               ]
             ]
           }
@@ -472,43 +480,27 @@ export const ru: DocContent = {
           "code": {
             "title": "Запрос решения System One",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
+            "content": examples.jev
           }
-        },
-        {
-          "title": "Нативное исполнение vs Умная эмуляция",
-          "bullets": [
-            "Нативный роутинг без задержек: Специализированные провайдеры (drex.nace, experientiallabs, typesafe.ai) получают прямой запрос к System One с минимальным временем отклика.",
-            "Универсальная структурированная JSON-эмуляция: Если у обычной модели (например, gemini-2.5-flash, gpt-4o-mini, claude-3-5-haiku или локальной ollama) установлен model_type='jev', шлюз автоматически генерирует строгий JSON-промпт, валидирует вероятности и нормализует ответ в формат Jev.",
-            "Прозрачная совместимость с Chat API: Эндпоинт POST /v1/chat/completions прозрачно обрабатывает запросы решений, позволяя работать через стандартные OpenAI SDK.",
-            "Поддержка алиасов: Эндпоинты POST /v1/systemone и POST /v1/decisions взаимозаменяемы и обладают идентичной функциональностью."
-          ]
         },
         {
           "title": "Студия в Playground и готовые пресеты",
           "bullets": [
-            "Выделенный режим студии: Вкладка '⚡ Jev (System One)' в веб-консоли (/playground) для интерактивного тестирования моделей быстрых решений.",
             "Редактор контекста State: Удобный ввод контекста (профиль пользователя, лог аудита, диффы кода, транзакции или текст политик).",
-            "Визуальный конструктор вопросов: Добавление вопросов, выбор примитивов (choice, score, noul) и настройка опций с мгновенной валидацией или переключением в JSON.",
-            "4 встроенных пресета: Готовые сценарии для эскалации поддержки, модерации контента, ревью кода в PR и оценки финансовых рисков.",
-            "Аналитика и экспорт: Наглядные гистограммы распределения вероятностей, датчики уверенности и экспорт готового кода для cURL, Python и Node.js."
+            "Визуальный конструктор вопросов: Добавление вопросов, выбор примитивов (choice, score, noul) и настройка опций с мгновенной валидацией или переключением в JSON."
           ]
         }
       ],
       "badge": "⚡ Решения System One",
       "highlights": [
-        "Движок решений System One: Мгновенная классификация и оценка по рубрикам с калиброванными вероятностями",
-        "3 примитива решений: Choice (категориальный выбор), Score (числовой балл) и Noul (булево утверждение)",
-        "Выделенные эндпоинты: POST /v1/systemone, POST /v1/decisions и прозрачная поддержка POST /v1/chat/completions",
-        "Нативный роутинг без задержек для Jev-провайдеров + структурированная JSON-эмуляция для любых LLM",
-        "Интерактивная студия в Playground: контекст State, Visual Builder, 4 пресета, графики вероятностей и экспорт кода"
+        "3 примитива решений: Choice (категориальный выбор), Score (числовой балл) и Noul (булево утверждение)"
       ]
     },
     {
       "id": "providers",
-      "title": "Поддерживаемые провайдеры и Keyless-режим",
+      "title": "Провайдеры и локальные подключения",
       "group": "management",
-      "description": "Нативная интеграция с 12+ облачными провайдерами и локальными средами исполнения, включая Keyless-режим для собственного инстанса Ollama.",
+      "description": "Проверьте адрес API в настройках провайдера. Для локального сервера с поддержкой OpenAI API укажите его базовый URL.",
       "subsections": [
         {
           "title": "Матрица возможностей провайдеров",
@@ -530,7 +522,7 @@ export const ru: DocContent = {
               ],
               [
                 "Google Gemini",
-                "gemini",
+                "google",
                 "https://generativelanguage.googleapis.com",
                 "Нет",
                 "Да (SSE)"
@@ -538,7 +530,7 @@ export const ru: DocContent = {
               [
                 "Anthropic",
                 "anthropic",
-                "https://api.anthropic.com/v1",
+                "https://api.anthropic.com",
                 "Нет",
                 "Да (SSE)"
               ],
@@ -550,23 +542,9 @@ export const ru: DocContent = {
                 "Да (SSE)"
               ],
               [
-                "Ollama (локально)",
-                "ollama",
-                "http://localhost:11434",
-                "Да",
-                "Да (SSE/NDJSON)"
-              ],
-              [
                 "DeepSeek",
                 "deepseek",
                 "https://api.deepseek.com",
-                "Нет",
-                "Да (SSE)"
-              ],
-              [
-                "Cerebras",
-                "cerebras",
-                "https://api.cerebras.ai/v1",
                 "Нет",
                 "Да (SSE)"
               ],
@@ -595,42 +573,41 @@ export const ru: DocContent = {
           }
         },
         {
-          "title": "Настройка Keyless-режима для Ollama",
+          "title": "Провайдеры",
           "code": {
-            "title": "Добавление Ollama через API или интерфейс",
+            "title": "GET /api/admin/providers",
             "lang": "bash",
-            "content": "curl \"{{origin}}/api/admin/providers\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Replace 123 with the ID of an existing Ollama provider configured with No Auth.\ncurl -X POST \"{{origin}}/api/admin/credentials\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"provider_id\":123,\"name\":\"Local Ollama\",\"api_key\":\"\"}'"
+            "content": examples.providers
           }
         }
       ],
       "badge": "Несколько провайдеров",
       "highlights": [
-        "Поддержка OpenAI, Anthropic, Gemini, Groq, DeepSeek, Cerebras, Mistral, xAI, OpenRouter",
-        "Keyless-режим: подключение локальной Ollama (http://localhost:11434) без фиктивных API-ключей",
-        "Пользовательский Base URL для vLLM, LM Studio и корпоративных OpenAI-совместимых шлюзов",
+        "Для локальной Ollama можно выбрать режим без авторизации и оставить ключ пустым.",
         "Привязка выделенных HTTP/SOCKS5 прокси к учетным записям провайдеров"
       ]
     },
     {
       "id": "credentials",
-      "title": "Управление ключами провайдеров (Vault)",
+      "title": "Ключи провайдеров",
       "group": "management",
-      "description": "Хранилище API-ключей с шифрованием банковского уровня, автоматической проверкой работоспособности и группировкой по папкам.",
+      "description": "Ключи провайдеров зашифрованы с помощью ROUTER_MASTER_KEY. Проверка профиля может отправить запрос провайдеру.",
       "subsections": [
         {
-          "title": "Ручной запуск проверки ключа",
+          "title": "Учетные данные",
           "code": {
-            "title": "Эндпоинт проверки состояния",
+            "title": "GET /api/admin/credentials",
             "lang": "bash",
-            "content": "# Replace 123 with the credential ID.\ncurl -X POST \"{{origin}}/api/admin/credentials/123/test\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Example response:\n# {\"success\":true,\"latency_ms\":142.5,\"message\":\"OK\",\"models_found\":1,\"error_category\":null}"
-          }
+            "content": examples.credentials
+          },
+          "bullets": [
+            "POST /api/admin/credentials/{credential_id}/test",
+            "Успешная проверка профиля снимает статус INVALID. Ограничения частоты сохраняются."
+          ]
         }
       ],
       "badge": "Зашифрованное хранилище",
       "highlights": [
-        "Симметричное шифрование AES-128-CBC Fernet: ключи шифруются перед записью в SQLite",
-        "Маскирование ключей: исходные секреты никогда не передаются в интерфейс (например, sk-ant...7a9f)",
-        "Автоматические Health-чеки: регулярная проверка валидности ключей и квот провайдера",
         "Группы учетных записей: разделение ключей по папкам (Production, Staging, Backup, Team)"
       ]
     },
@@ -671,14 +648,32 @@ export const ru: DocContent = {
               [
                 "allowed_models",
                 "string[]",
-                "null (все модели)",
+                "[\"*\"]",
                 "Массив идентификаторов моделей, разрешённых для генерации"
               ],
               [
-                "expires_at",
-                "Строка ISO",
+                "expiration_date",
+                "Дата и время ISO 8601",
                 "null (бессрочно)",
                 "Метка времени UTC, после которой запросы возвращают HTTP 401"
+              ],
+              [
+                "allowed_routes",
+                "string[]",
+                "[\"*\"]",
+                "Приоритетное резервирование"
+              ],
+              [
+                "allowed_fusions",
+                "string[]",
+                "[\"*\"]",
+                "Model Fusion"
+              ],
+              [
+                "allowed_judges",
+                "string[]",
+                "[\"*\"]",
+                "Судья-маршрутизатор"
               ]
             ]
           }
@@ -686,47 +681,43 @@ export const ru: DocContent = {
       ],
       "badge": "Управление доступом",
       "highlights": [
-        "Необратимое хеширование SHA-256: секретные ключи не хранятся в открытом виде в БД",
         "Квоты и лимиты: раздельный контроль запросов в минуту (RPM) и токенов в минуту (TPM)",
-        "Белые списки моделей: ограничение доступа только к разрешенным моделям и профилям",
         "Срок действия (TTL): автоматическое отключение ключей по истечении заданной даты"
       ]
     },
     {
       "id": "proxies",
-      "title": "Прокси-серверы и гео-маршрутизация",
+      "title": "Настройка прокси",
       "group": "management",
-      "description": "Маршрутизация запросов к провайдерам через HTTP и SOCKS5 прокси с измерением задержки и обходом региональных блокировок.",
+      "description": "Привязка выделенных HTTP/SOCKS5 прокси к учетным записям провайдеров",
       "subsections": [
         {
           "title": "Форматы URI прокси-серверов",
           "code": {
             "title": "Поддерживаемые форматы URI прокси",
-            "lang": "bash",
-            "content": "# Standard HTTP proxy:\nhttp://proxy.corporate.internal:8080\n\n# Authenticated HTTP proxy:\nhttp://username:<PROXY_PASSWORD>@us-east.proxy-vendor.com:3128\n\n# Authenticated SOCKS5 proxy:\nsocks5://proxyuser:<PROXY_PASSWORD>@sg-node.vpn-provider.net:1080"
+            "lang": "text",
+            "content": examples.proxies
           }
         }
       ],
       "badge": "Исходящий трафик и география",
       "highlights": [
         "Поддержка протоколов: HTTP, HTTPS и SOCKS5 (socks5://user:pass@host:port)",
-        "Гео-метки стран: привязка ISO-кодов (US, DE, SG, JP) для обхода ограничений провайдеров",
-        "Замер пинга и задержки: автоматический тест RTT при добавлении и плановой проверке",
-        "Изоляция на уровне ключа: привязка выделенного прокси к конкретному ключу или провайдеру"
+        "Гео-метки стран: привязка ISO-кодов (US, DE, SG, JP) для обхода ограничений провайдеров"
       ]
     },
     {
       "id": "backup-restore",
-      "title": "Резервное копирование и восстановление",
+      "title": "Экспорт и импорт настроек",
       "group": "system",
-      "description": "Экспорт и импорт провайдеров, их учётных данных и опционально прокси в зашифрованном JSON.",
+      "description": "Зашифрованный файл JSON содержит настройки провайдеров и их ключи. При экспорте можно включить прокси.",
       "subsections": [
         {
           "title": "Экспорт резервной копии через API",
           "code": {
-            "title": "Эндпоинт зашифрованного бэкапа",
+            "title": "Зашифрованный экспорт",
             "lang": "bash",
-            "content": "curl --fail -X POST \"{{origin}}/api/admin/backup/export\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\":\"<PASSPHRASE_MIN_12_CHARACTERS>\"}' \\\n  -o myairouter-backup.json"
+            "content": examples.backup
           }
         }
       ],
@@ -734,139 +725,98 @@ export const ru: DocContent = {
       "highlights": [
         "Шифрование Fernet с ключом PBKDF2-HMAC-SHA256 и случайной 16-байтной солью.",
         "Профили маршрутизации и ключи API роутера не входят в резервную копию.",
-        "Просмотрите изменения перед импортом на целевой сервер.",
-        "Отсутствие привязки к инфраструктуре: мгновенный перенос между серверами, VPS и Docker-контейнерами"
+        "Просмотрите изменения перед импортом на целевой сервер."
       ]
     },
     {
       "id": "analytics",
-      "title": "Аналитика, логи и Waterfall-трассировка",
       "group": "system",
-      "description": "Сквозная телеметрия трафика с учетом токенов, расчетом затрат, графиками задержек и интерактивной Waterfall-трассировкой.",
+      "title": "Аналитика",
+      "description": "В аналитике выберите провайдера, модель и режим ответа. Откройте отфильтрованный журнал и разверните запись, чтобы увидеть каждую попытку.",
       "subsections": [
         {
-          "title": "Схема записи лога",
+          "title": "GET /api/admin/logs",
+          "description": "Сверяйте статус, задержку и расход токенов по идентификатору запроса. Стоимость приблизительная. По умолчанию запись содержимого отключена.",
           "table": {
             "headers": [
               "Поле",
-              "Тип",
-              "Описание"
+              "Значение"
             ],
             "rows": [
               [
-                "id",
-                "string (UUID)",
-                "Уникальный идентификатор операции запроса генерации"
+                "request_id",
+                "Идентификатор запроса"
               ],
               [
-                "timestamp",
-                "ISO 8601",
-                "Время получения запроса клиента в UTC"
+                "requested_model",
+                "Запрошенная модель"
               ],
               [
-                "client_key_id",
-                "string",
-                "ID ключа API клиента, давшего доступ, либо 'master' / 'anon'"
-              ],
-              [
-                "model_requested",
-                "string",
-                "Исходный параметр model из запроса клиента"
-              ],
-              [
-                "model_resolved",
-                "string",
-                "Канонический идентификатор модели и провайдер, выполнивший запрос"
+                "status",
+                "Статус запроса"
               ],
               [
                 "status_code",
-                "integer",
-                "Итоговый HTTP-статус ответа клиенту, например 200, 429, 502"
+                "HTTP"
               ],
               [
                 "latency_ms",
-                "float",
-                "Полное время ответа в миллисекундах"
+                "Задержка в миллисекундах"
               ],
               [
-                "prompt_tokens",
-                "integer",
-                "Число токенов входных сообщений"
+                "input_tokens + output_tokens",
+                "Общее число токенов"
               ],
               [
-                "completion_tokens",
-                "integer",
-                "Число токенов ответа, включая рассуждения"
-              ],
-              [
-                "cost_usd",
-                "float",
-                "Рассчитанная стоимость по тарифам провайдера за токены"
+                "estimated_cost_usd",
+                "Расчётная стоимость в USD"
               ]
             ]
           }
         }
-      ],
-      "badge": "Наблюдаемость",
-      "highlights": [
-        "Трехмерный учет токенов: раздельный подсчет prompt-, completion- и reasoning-токенов",
-        "Waterfall-трассировка: пошаговая визуализация каждой попытки, таймаута и переключения на fallback",
-        "Финансовый учет: расчет оценочной стоимости в USD на основе тарифов провайдеров",
-        "Экспорт аудита: фильтрация и выгрузка логов по статусам ответов, клиентам, моделям и датам"
       ]
     },
     {
       "id": "circuit-breaker",
-      "title": "Circuit Breaker и изоляция сбоев",
       "group": "system",
-      "description": "Автомат состояний, изолирующий сбоящих или перегруженных провайдеров, защищая клиентские приложения от каскадных таймаутов.",
+      "title": "Временная блокировка при сбоях (Circuit Breaker)",
+      "description": "Доступность зависит от лимитов учётных данных, модели, проекта и прокси.",
       "subsections": [
         {
-          "title": "Жизненный цикл состояний автомата",
+          "title": "GET /api/admin/credentials",
+          "description": "По умолчанию после трёх подряд ошибок, допускающих повтор, профиль временно исключается на 60 секунд. Затем его можно использовать снова.",
           "table": {
             "headers": [
-              "Переход",
-              "Условие",
-              "Выполняемое действие"
+              "Состояние",
+              "Значение"
             ],
             "rows": [
               [
-                "CLOSED -> OPEN",
-                "5 сбоев подряд (5xx / тайм-аут)",
-                "Открыть автомат защиты; пометить ключ недоступным; запустить таймер на 30 с"
+                "HEALTHY",
+                "Профиль доступен"
               ],
               [
-                "OPEN -> HALF-OPEN",
-                "Истёк период ожидания (30 с)",
-                "Разрешить один пробный запрос для проверки провайдера"
+                "DEGRADED",
+                "Обнаружены ошибки"
               ],
               [
-                "HALF-OPEN -> CLOSED",
-                "Проверка успешна с HTTP 200",
-                "Обнулить счётчик сбоев; вернуть ключ в активный пул"
+                "COOLDOWN / RATE_LIMITED",
+                "Временная пауза или ограничение частоты"
               ],
               [
-                "HALF-OPEN -> OPEN",
-                "Проверка завершилась сбоем или тайм-аутом",
-                "Заново запустить ожидание 30 с; оставить ключ изолированным"
+                "INVALID",
+                "Ошибка авторизации. Проверьте учётные данные."
               ]
             ]
           }
         }
-      ],
-      "badge": "Механизм отказоустойчивости",
-      "highlights": [
-        "3 рабочих состояния: CLOSED (норма, трафик идет), OPEN (изолирован, перенаправление), HALF-OPEN (проверка)",
-        "Порог срабатывания: автоматическое размыкание цепи после 5 подряд ошибок 5xx или таймаутов",
-        "Период охлаждения: 30 секунд удержания перед отправкой пробного запроса для проверки доступности",
-        "Незаметно для клиентов: следующий кандидат в профиле Fallback мгновенно обрабатывает запрос без ошибок"
       ]
     },
     {
       "id": "api-reference",
-      "title": "Полный справочник REST API",
+      "title": "Справочник API",
       "group": "system",
-      "description": "Полный каталог всех публичных эндпоинтов инференса и административных интерфейсов управления шлюзом MyAIrouter.",
+      "description": "Полную схему HTTP API этого сервера можно открыть по адресу /openapi.json.",
       "subsections": [
         {
           "title": "Таблица публичных и административных эндпоинтов",
@@ -881,50 +831,86 @@ export const ru: DocContent = {
               [
                 "POST",
                 "/v1/chat/completions",
-                "Bearer sk-router-...",
+                "Ключ роутера или сессия администратора",
                 "Текстовые и визуальные ответы чата, совместимые с OpenAI, с поддержкой потока"
               ],
               [
                 "POST",
                 "/v1/audio/speech",
-                "Bearer sk-router-...",
-                "Передайте model и input в JSON. Ответ содержит аудио."
+                "Ключ роутера или сессия администратора",
+                "Передайте model и input в JSON. В ответе придёт аудиофайл."
               ],
               [
                 "POST",
                 "/v1/audio/transcriptions",
-                "Bearer sk-router-...",
+                "Ключ роутера или сессия администратора",
                 "Передайте model и file в multipart-форме. По умолчанию ответ в JSON."
               ],
               [
                 "POST",
                 "/v1/systemone",
-                "Bearer sk-router-...",
+                "Ключ роутера или сессия администратора",
                 "Движок решений Jev System One: оценка состояния по дискретным критериям (choice, score, noul)"
               ],
               [
                 "POST",
                 "/v1/decisions",
-                "Bearer sk-router-...",
+                "Ключ роутера или сессия администратора",
                 "Псевдоним эндпоинта оценки решений /v1/systemone"
               ],
               [
                 "GET",
                 "/v1/models",
-                "Bearer sk-router-...",
+                "Ключ роутера или сессия администратора",
                 "Список всех активных моделей, псевдонимов, резервных маршрутов и ансамблей"
               ],
               [
+                "POST",
+                "/v1/messages",
+                "Ключ роутера или сессия администратора",
+                "Anthropic Messages"
+              ],
+              [
+                "POST",
+                "/v1/embeddings",
+                "Ключ роутера или сессия администратора",
+                "При неверном вводе или неподдерживаемой модели — 400; векторы не записываются в лог."
+              ],
+              [
+                "POST",
+                "/v1/messages/count_tokens",
+                "Ключ роутера или сессия администратора",
+                "Возвращает оценку input_tokens без вызова провайдера."
+              ],
+              [
                 "GET",
+                "/v1/usage",
+                "Требуется ключ роутера",
+                "Только итоги этого ключа; нужен часовой пояс, максимум 366 дней."
+              ],
+              [
+                "POST",
+                "/v1/responses",
+                "Ключ роутера или сессия администратора",
+                "Параметры с сохранением состояния отклоняются; передавайте весь ввод заново."
+              ],
+              [
+                "WebSocket",
+                "/v1/responses",
+                "Требуется Bearer-ключ роутера",
+                "Неверный ключ закрывает соединение с кодом 4401; разрыв не повторяет генерацию."
+              ],
+              [
+                "GET / POST",
                 "/api/tags",
-                "Необязательно / нет",
-                "Протокол Ollama: список локальных и маршрутизируемых моделей"
+                "Ключ роутера или сессия администратора",
+                "Возвращает доступные клиенту модели и профили в формате Ollama."
               ],
               [
                 "POST",
                 "/api/show",
-                "Необязательно / нет",
-                "Протокол Ollama: просмотр архитектуры, параметров и лицензии модели"
+                "Ключ роутера или сессия администратора",
+                "Возвращает подробные параметры модели, сведения о шаблоне и длину контекста"
               ],
               [
                 "GET",
@@ -961,6 +947,12 @@ export const ru: DocContent = {
                 "/api/admin/backup/export",
                 "Сессия администратора / токен",
                 "Создание зашифрованного JSON-архива резервной копии с паролем"
+              ],
+              [
+                "GET",
+                "/api/health/ready",
+                "Нет",
+                "{\"ready\":true}"
               ]
             ]
           }
@@ -970,7 +962,7 @@ export const ru: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
+            "content": speechExample
           }
         },
         {
@@ -978,13 +970,12 @@ export const ru: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
+            "content": transcriptionExample
           }
         }
       ],
       "badge": "Справочник REST",
       "highlights": [
-        "Совместимость с OpenAI: /v1/chat/completions, /v1/models (прямая замена в любых SDK)",
         "Решения Jev System One: /v1/systemone, /v1/decisions (быстрая дискретная классификация)",
         "Протокол Ollama: /api/tags, /api/show, /api/version",
         "Управление конфигурацией: /api/admin/credentials, /api/admin/models, /api/admin/routes, /api/admin/fusion",
@@ -995,7 +986,7 @@ export const ru: DocContent = {
       "id": "errors",
       "title": "Коды ошибок HTTP и диагностика",
       "group": "system",
-      "description": "Подробный разбор кодов состояния HTTP, возвращаемых шлюзом, спецификация формата ошибок JSON и инструкции по их устранению.",
+      "description": "Найдите код ответа и проверьте возможные причины ошибки в журнале запросов.",
       "subsections": [
         {
           "title": "Каталог кодов состояния HTTP",
@@ -1050,6 +1041,12 @@ export const ru: DocContent = {
                 "Проверьте ключи API провайдеров, сеть и настройки прокси маршрутизатора"
               ],
               [
+                "503",
+                "Сервис недоступен",
+                "Нет доступных кандидатов",
+                "Проверьте доступность профилей и повторите запрос после окончания паузы."
+              ],
+              [
                 "504",
                 "Истекло время ожидания шлюза",
                 "Провайдер не ответил до истечения времени ожидания",
@@ -1061,192 +1058,141 @@ export const ru: DocContent = {
       ],
       "badge": "Устранение неполадок",
       "highlights": [
-        "Стандартная схема ошибок OpenAI: {\"error\": {\"message\": \"...\", \"type\": \"...\", \"code\": \"...\"}}",
-        "Четкое разделение: разграничение ошибок клиента (4xx) и сбоев вышестоящих провайдеров (502/504)",
-        "Информативные описания: сообщения указывают конкретную причину (неверный ключ, исчерпан лимит или модель не найдена)",
-        "Обработка Rate Limit: ответы 429 содержат информацию о превышении лимитов RPM или TPM"
+        "Информативные описания: сообщения указывают конкретную причину (неверный ключ, исчерпан лимит или модель не найдена)"
       ]
     },
     {
       "id": "env-config",
-      "title": "Переменные окружения и деплой",
       "group": "system",
-      "description": "Полный перечень параметров конфигурации для промышленного развертывания MyAIrouter с Docker, PostgreSQL и systemd.",
+      "title": "Переменные окружения",
+      "description": "Настройте .env в корне проекта и храните секреты отдельно.",
       "subsections": [
         {
-          "title": "Основные переменные окружения",
+          "title": ".env",
           "table": {
             "headers": [
               "Переменная",
-              "По умолчанию",
-              "Обязательно",
-              "Описание"
+              "Назначение"
             ],
             "rows": [
               [
                 "ROUTER_MASTER_KEY",
-                "(создаётся при первом запуске)",
-                "Рекомендуется",
-                "32-байтовый ключ Base64 для симметричного шифрования Fernet всех секретов API"
+                "Ключ шифрования Fernet. Храните резервную копию в защищённом месте."
+              ],
+              [
+                "ADMIN_PASSWORD",
+                "Пароль администратора (от 12 символов)"
+              ],
+              [
+                "JWT_SECRET",
+                "Секрет JWT (от 32 символов)"
+              ],
+              [
+                "FINGERPRINT_SALT",
+                "Уникальная соль для вычисления отпечатков ключей, от 16 символов"
               ],
               [
                 "DATABASE_URL",
-                "sqlite+aiosqlite:///./router.db",
-                "Нет",
-                "Асинхронная строка подключения SQLAlchemy, например postgresql+asyncpg://user:pass@host/db"
+                "URL БД; относительный путь SQLite зависит от рабочей директории процесса"
               ],
               [
-                "ROUTER_HOST",
-                "0.0.0.0",
-                "Нет",
-                "IP сетевого интерфейса для привязки HTTP-сервера"
-              ],
-              [
-                "ROUTER_PORT",
-                "8000",
-                "Нет",
-                "TCP-порт запросов генерации и административного трафика"
-              ],
-              [
-                "LOG_LEVEL",
-                "INFO",
-                "Нет",
-                "Подробность журналов: DEBUG, INFO, WARNING, ERROR, CRITICAL"
-              ],
-              [
-                "DEFAULT_TIMEOUT",
-                "60.0",
-                "Нет",
-                "Время ожидания провайдера в секундах перед резервным переходом"
-              ],
-              [
-                "CORS_ORIGINS",
-                "*",
-                "Нет",
-                "Разрешённые источники для заголовков CORS"
-              ],
-              [
-                "OLLAMA_BASE_URL",
-                "http://localhost:11434",
-                "Нет",
-                "URL хоста для поиска локальных моделей Ollama и маршрутизации к ним"
+                "COOKIE_SECURE",
+                "Защищённые cookie; false только для локального HTTP"
               ]
             ]
           }
-        },
-        {
-          "title": "Пример Docker Compose для продакшена",
-          "code": {
-            "title": "docker-compose.prod.yml",
-            "lang": "yaml",
-            "content": "version: \"3.8\"\n\nservices:\n  myairouter:\n    image: myairouter:latest\n    restart: always\n    ports:\n      - \"8000:8000\"\n    environment:\n      - ROUTER_MASTER_KEY=<GENERATED_ROUTER_MASTER_KEY>\n      - DATABASE_URL=postgresql+asyncpg://router:<POSTGRES_PASSWORD>@postgres:5432/routerdb\n      - ROUTER_PORT=8000\n      - ROUTER_HOST=0.0.0.0\n      - LOG_LEVEL=INFO\n      - DEFAULT_TIMEOUT=45.0\n      - CORS_ORIGINS=https://ai.yourcompany.internal\n    depends_on:\n      - postgres\n\n  postgres:\n    image: postgres:16-alpine\n    restart: always\n    environment:\n      POSTGRES_USER: router\n      POSTGRES_PASSWORD: <POSTGRES_PASSWORD>\n      POSTGRES_DB: routerdb\n    volumes:\n      - pgdata:/var/lib/postgresql/data\n\nvolumes:\n  pgdata:"
-          }
         }
-      ],
-      "badge": "Развёртывание",
-      "highlights": [
-        "ROUTER_MASTER_KEY: критически важный 32-байтный base64 ключ для шифрования всех секретов в БД",
-        "DATABASE_URL: переключение со стандартной SQLite на высоконагруженную PostgreSQL",
-        "CORS_ORIGINS: разделенный запятыми список разрешенных доменов для безопасного доступа веб-интерфейса",
-        "OLLAMA_BASE_URL: базовый адрес демона Ollama для автоматического обнаружения моделей (по умолч. http://localhost:11434)"
       ]
     },
     {
       "id": "extended-endpoints",
-      "title": "Расширенные API и админ-эндпоинты",
-      "group": "models",
-      "description": "Новые эндпоинты генерации, учёта и администрирования из плана интеграции Sub2API. Неподдерживаемые операции отклоняются явно до обращения к провайдеру.",
-      "badge": "Расширенные API и админ-эндпоинты",
-      "highlights": [
-        "Новые эндпоинты генерации, учёта и администрирования из плана интеграции Sub2API. Неподдерживаемые операции отклоняются явно до обращения к провайдеру.",
-        "Расширенные API и админ-эндпоинты (1)",
-        "Расширенные API и админ-эндпоинты (2)",
-        "Расширенные API и админ-эндпоинты (3)"
-      ],
+      "title": "Расширенные методы API",
+      "group": "system",
+      "description": "Генерация ответов, учёт расхода и диагностика маршрутов.",
       "subsections": [
         {
-          "title": "Расширенные API и админ-эндпоинты",
+          "title": "Запросы клиентов",
           "table": {
             "headers": [
               "Эндпоинт",
-              "Доступ",
-              "Поддерживаемые поля",
-              "Ошибки и примечания"
+              "Авторизация",
+              "Поля",
+              "Примечания"
             ],
             "rows": [
               [
                 "POST /v1/embeddings",
-                "Router API key",
-                "model, input, encoding_format='float', dimensions",
-                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+                "Ключ роутера или сессия администратора",
+                "model, input, encoding_format=float, dimensions, user",
+                "При неверном вводе или неподдерживаемой модели — 400; векторы не записываются в лог."
               ],
               [
                 "POST /v1/messages/count_tokens",
-                "Router API key",
-                "model, messages, system, tools",
-                "Подробное описание условий ответа и действующих ограничений интерфейса"
+                "Ключ роутера или сессия администратора",
+                "model, max_tokens, messages, system, tools",
+                "Возвращает оценку input_tokens без вызова провайдера."
               ],
               [
                 "GET /v1/usage",
-                "Router API key required",
-                "start, end (ISO-8601 with timezone)",
-                "Подробное описание условий ответа и действующих ограничений интерфейса"
+                "Требуется ключ роутера",
+                "start, end (ISO-8601)",
+                "Только итоги этого ключа; нужен часовой пояс, максимум 366 дней."
               ],
               [
                 "POST /v1/responses",
-                "Router API key",
+                "Ключ роутера или сессия администратора",
                 "model, input, tools, store=false, stream",
-                "Подробное описание условий ответа и действующих ограничений интерфейса"
+                "Параметры с сохранением состояния отклоняются; передавайте весь ввод заново."
               ],
               [
                 "WebSocket /v1/responses",
-                "Bearer router key required",
-                "ResponsesRequest frames or response.cancel",
-                "Подробное описание условий ответа и действующих ограничений интерфейса"
+                "Требуется Bearer-ключ роутера",
+                "ResponsesRequest, response.cancel",
+                "Неверный ключ закрывает соединение с кодом 4401; разрыв не повторяет генерацию."
               ]
             ]
           }
         },
         {
-          "title": "Расширенные API и админ-эндпоинты",
+          "title": "Диагностика администратора",
           "table": {
             "headers": [
               "Эндпоинт",
-              "Поддерживаемые поля",
-              "Ошибки и примечания"
+              "Назначение",
+              "Действие"
             ],
             "rows": [
               [
                 "POST /api/admin/models/{model_id}/probe",
-                "Подробное описание условий ответа и действующих ограничений интерфейса",
-                "Подробное описание условий ответа и действующих ограничений интерфейса"
+                "Проверить возможности одного профиля",
+                "Расходует квоту провайдера; не меняет доступ к модели"
               ],
               [
                 "POST /api/admin/routes/preview",
-                "Подробное описание условий ответа и действующих ограничений интерфейса",
-                "Подробное описание условий ответа и действующих ограничений интерфейса"
+                "Показать кандидатов и причины пропуска",
+                "Снимок только для чтения; без вызовов и резервирования"
               ],
               [
                 "GET /api/admin/logs/provider-health",
-                "Подробное описание условий ответа и действующих ограничений интерфейса",
-                "Подробное описание условий ответа и действующих ограничений интерфейса"
+                "Состояние провайдеров и TTFT",
+                "Читает только сохранённые логи"
               ],
               [
                 "GET /api/admin/proxies/cooldowns",
-                "Transport route cooldowns",
-                "Подробное описание условий ответа и действующих ограничений интерфейса"
+                "Временные ограничения прокси",
+                "Только чтение"
               ]
             ]
           }
         },
         {
-          "title": "Расширенные API и админ-эндпоинты",
+          "title": "Маршрутизация",
           "bullets": [
-            "Новые эндпоинты генерации, учёта и администрирования из плана интеграции Sub2API. Неподдерживаемые операции отклоняются явно до обращения к провайдеру.",
-            "Расширенные API и админ-эндпоинты — Подробное описание условий ответа и действующих ограничений интерфейса (1).",
-            "Расширенные API и админ-эндпоинты — Подробное описание условий ответа и действующих ограничений интерфейса (2).",
-            "Расширенные API и админ-эндпоинты — Подробное описание условий ответа и действующих ограничений интерфейса (3).",
-            "Расширенные API и админ-эндпоинты — Подробное описание условий ответа и действующих ограничений интерфейса (4)."
+            "Успешная проверка профиля снимает статус INVALID. Ограничения частоты сохраняются.",
+            "Действующие ограничения сохраняются при перезапуске.",
+            "Стратегия adaptive предпочитает менее загруженный профиль среди вариантов с равным приоритетом.",
+            "С ключом prompt_cache_key роутер предпочитает ранее выбранный профиль, пока тот доступен.",
+            "Длительность ожидания свободного слота задаёт MYAIROUTER_ADMISSION_QUEUE_SECONDS. При значении 0 очередь отключена."
           ]
         }
       ]

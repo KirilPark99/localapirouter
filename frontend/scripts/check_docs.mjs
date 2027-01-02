@@ -46,14 +46,39 @@ const { docsTranslations } = load('../src/i18n/docs/index.ts');
 assert.equal(Object.keys(docsTranslations).length, 13);
 for (const [locale, docs] of Object.entries(docsTranslations)) {
   const data = JSON.stringify(docs);
-  const stale = data.match(/localhost:8000|\/api\/v1\/(?:credentials|models|routes|fusion|system)|\/api\/chat\b/);
+  const stale = data.match(/localhost:8000|\/api\/v1\/(?:credentials|models|routes|fusion|system)|\/api\/chat\b|ROUTER_(?:HOST|PORT)|OLLAMA_BASE_URL|myairouter:latest/);
   assert.ok(!stale, `${locale}: stale ${stale?.[0]}`);
+  const sections = new Map(docs.sections.map(s => [s.id, s]));
+  assert.equal(sections.size, docs.sections.length, `${locale}: duplicate section`);
+  for (const section of docs.sections) {
+    for (const { table } of section.subsections) {
+      for (const row of table?.rows ?? []) assert.equal(row.length, table.headers.length, `${locale}: ${section.id} column count`);
+    }
+  }
+  const extended = sections.get('extended-endpoints');
+  for (const part of extended.subsections) {
+    const messages = part.bullets ?? part.table.rows.map(row => row.at(-1));
+    assert.equal(new Set(messages).size, messages.length, `${locale}: repeated endpoint filler`);
+    assert.ok(messages.every(text => !/\(\d+\)\.?$/.test(text)), `${locale}: numbered placeholder`);
+  }
+  const jev = sections.get('jev-systemone').subsections.find(s => s.code).code.content;
+  const { questions } = JSON.parse(jev.match(/-d '([^']+)'/)[1]);
+  assert.ok(!Array.isArray(questions) && Object.keys(questions).length, `${locale}: Jev questions must be keyed by ID`);
+  assert.ok(sections.get('api-keys').subsections[0].table.rows.some(row => row[0] === 'expiration_date'));
   const reference = docs.sections.find(({ id }) => id === 'api-reference');
   const paths = reference.subsections[0].table.rows.map((row) => row[1]);
-  for (const endpoint of ['/v1/audio/speech', '/v1/audio/transcriptions', '/api/admin/credentials', '/api/admin/backup/export']) {
+  for (const endpoint of ['/v1/audio/speech', '/v1/audio/transcriptions', '/api/admin/credentials', '/api/admin/backup/export', '/v1/usage', '/v1/responses', '/v1/messages/count_tokens', '/v1/embeddings']) {
     assert.ok(paths.includes(endpoint), `${locale}: missing ${endpoint}`);
   }
+  language = locale;
+  for (const [query, id] of [['  expiration_DATE ', 'api-keys'], ['/api/admin/routes/preview', 'extended-endpoints'], ['prompt_cache_key', 'extended-endpoints']]) {
+    state = ['overview', query];
+    const buttons = render(DocsPage).filter(el => el.type === 'button');
+    assert.ok(buttons.some(({ children }) => JSON.stringify(children).includes(sections.get(id).title)), `${locale}: search ${query}`);
+    assert.ok(buttons.length < docs.sections.length, `${locale}: search should filter results`);
+  }
 }
+state = [];
 language = 'ar';
 const search = render(DocsPage).find(({ type }) => type === 'input');
 assert.match(search.className, /\bps-9\b/);

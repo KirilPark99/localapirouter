@@ -207,7 +207,7 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
-                  aria-label={language === "ru" ? "Очистить поиск" : "Clear search"}
+                  aria-label={tr("Clear search")}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-0.5 cursor-pointer"
                 >
                   <X size={12} />

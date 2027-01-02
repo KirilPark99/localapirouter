@@ -51,7 +51,13 @@ try {
   const form = html.slice(html.indexOf('<form'), html.indexOf('</form>'));
   const quotaStart = form.indexOf(`aria-label="${translateUi('ru', 'Period quotas')}"`);
   assert.ok(quotaStart >= 0 && quotaStart < form.indexOf('<select disabled=""'), 'Localized quota block must be first, before locked provider');
-  assert.equal((html.match(/aria-label="Quota \d (requests|tokens|usd)"/g) || []).length, 9);
+  const { credentialQuotaTranslations } = await server.ssrLoadModule('/src/i18n/quotaTranslations.ts');
+  for (let i = 1; i <= 3; i++) {
+    for (const field of ['requests', 'tokens', 'usd']) {
+      const copy = credentialQuotaTranslations.ru;
+      assert.ok(html.includes(`aria-label="${copy.rule} ${i} · ${copy[field]}"`), field);
+    }
+  }
   assert.ok(!form.includes('value="profile"') && !form.includes('quota-profile-options'), 'No virtual-profile credential scopes');
   const catalog = form.match(/<datalist id="quota-model-options">(.*?)<\/datalist>/)[1];
   assert.equal((catalog.match(/<option/g) || []).length, 1, 'Catalog deduped and provider-filtered');
@@ -60,14 +66,21 @@ try {
   assert.equal((form.match(/<select[^>]*disabled=""/g) || []).length, 7, 'Provider and saved rule identities locked');
   for (const button of form.match(/<button[^>]*>/g)) assert.ok(button.includes('type="button"') || button.includes('type="submit"'), button);
   language = 'en'; html = render(); assert.ok(html.includes('Entire provider credential') && html.includes('Every actual upstream dispatch'));
-  language = 'de'; html = render(); assert.ok(html.includes('Every actual upstream dispatch'), 'Untranslated locale defaults to English');
+  for (const [locale, text] of Object.entries(credentialQuotaTranslations)) {
+    language = locale;
+    html = render();
+    assert.ok(html.includes(renderToStaticMarkup(text.title)), locale);
+    assert.ok(html.includes(renderToStaticMarkup(text.counting)), locale);
+  }
+  language = 'unknown-locale';
+  assert.ok(render().includes('Every actual upstream dispatch'), 'Unknown locale falls back to English');
   empty = true; server.moduleGraph.invalidateAll();
   const { CredentialsPage: EmptyPage } = await server.ssrLoadModule('/src/pages/CredentialsPage.tsx');
   const { I18nProvider: FreshProvider } = await server.ssrLoadModule('/src/i18n/context.tsx');
   html = renderToStaticMarkup(React.createElement(FreshProvider, null, React.createElement(EmptyPage)));
   assert.ok(html.includes('Add limit') && html.includes('No period limits'));
   assert.equal(fetches, 0);
-  console.log('PASS: credential RU/EN/fallback, quota-first actual modal, empty state, native provider-filtered catalog, no profiles, locked identities, usage and visible table summary; zero network.');
+  console.log('PASS: credential 13 locales and fallback, quota-first actual modal, empty state, native provider-filtered catalog, no profiles, locked identities, usage and visible table summary; zero network.');
 } finally { await server.close(); fs.rmSync(scratch, { recursive: true, force: true }); }
 
 function extract(file, wanted) {

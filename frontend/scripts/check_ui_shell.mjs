@@ -156,6 +156,15 @@ check('notes key entity and Russian plural forms', () => {
     assert.ok(tree.props.title, 'modal name missing');
   }
 });
+check('note word counts use the selected locale', () => {
+  for (const [language, count, word] of [['uk', 2, 'слова'], ['uk', 5, 'слів'], ['be', 22, 'словы'], ['be', 11, 'слоў'], ['ar', 3, 'كلمات'], ['ar', 12, 'كلمة']]) {
+    const { NotesModal } = load('components/NotesModal.tsx', {
+      imports: { '../i18n/context': { useI18n: () => ({ language, tr: source => source }) } },
+    });
+    const tree = NotesModal({ isOpen: true, title: 'N', initialNotes: Array(count).fill('x').join(' ') });
+    assert.ok(text(tree).includes(`${count} ${word}`), language);
+  }
+});
 check('keyboard backup picker uses native button', () => {
   let clicks = 0;
   const { BackupImportModal } = load('components/BackupModals.tsx', { refs: [{ click: () => clicks++ }] });
@@ -188,7 +197,7 @@ for (const inDialog of [false, true]) check(`subscription popup ${inDialog ? 'na
   const { SubscriptionLimitsBadge } = load('components/SubscriptionLimitsBadge.tsx', {
     states: [{ status: 'unsupported', limits: [] }, false, false, '', false, { left: 310, bottom: 220 }],
     refs: [false, trigger, popup, null, 0], effects, changes,
-    imports: { 'react-dom': { createPortal(node, host) { portaled = { node, host }; return node; } } },
+    imports: { '../i18n/subscriptionTranslations': load('i18n/subscriptionTranslations.ts'), 'react-dom': { createPortal(node, host) { portaled = { node, host }; return node; } } },
     globals: {
       document: { body, addEventListener() {}, removeEventListener() {} },
       window: { innerWidth: 360, innerHeight: 800, addEventListener: (name, fn) => { events[name] = fn; }, removeEventListener() {} },

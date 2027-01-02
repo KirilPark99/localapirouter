@@ -44,7 +44,7 @@ import { credentialQuotaTranslations } from "../i18n/quotaTranslations";
 
 export const CredentialsPage: React.FC = () => {
   const { t, language , tr } = useI18n();
-  const q = credentialQuotaTranslations[language === "ru" ? "ru" : "en"];
+  const q = credentialQuotaTranslations[language];
   const [credentials, setCredentials] = useState<Credential[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [proxies, setProxies] = useState<Proxy[]>([]);

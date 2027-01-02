@@ -213,7 +213,7 @@ const TablePagination: React.FC<{
         </div>
 
         <div className="flex items-center gap-1.5 text-slate-400 pl-3 border-l border-slate-800">
-          <span>Per page:</span>
+          <span>{tr("Per page")}</span>
           <select
             value={pageSize}
             onChange={(e) => {
@@ -238,7 +238,7 @@ const TablePagination: React.FC<{
           onClick={() => onPageChange(1)}
           disabled={currentPage <= 1}
           className="p-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 rounded-lg border border-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
-          title="First page"
+          title={tr("First page")}
         >
           <ChevronsLeft size={14} />
         </button>
@@ -246,7 +246,7 @@ const TablePagination: React.FC<{
           onClick={() => onPageChange(Math.max(1, currentPage - 1))}
           disabled={currentPage <= 1}
           className="p-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 rounded-lg border border-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
-          title="Previous page"
+          title={tr("Previous page")}
         >
           <ChevronLeft size={14} />
         </button>
@@ -294,7 +294,7 @@ const TablePagination: React.FC<{
           onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
           disabled={currentPage >= totalPages}
           className="p-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 rounded-lg border border-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
-          title="Next page"
+          title={tr("Next page")}
         >
           <ChevronRight size={14} />
         </button>
@@ -302,7 +302,7 @@ const TablePagination: React.FC<{
           onClick={() => onPageChange(totalPages)}
           disabled={currentPage >= totalPages}
           className="p-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 rounded-lg border border-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
-          title="Last page"
+          title={tr("Last page")}
         >
           <ChevronsRight size={14} />
         </button>
@@ -318,40 +318,42 @@ const TableSortRibbon: React.FC<{
   totalCount: number;
   totalLabel: string;
   onToggleOrder: () => void;
-}> = ({ currentSortLabel, sortOrder, totalCount, totalLabel, onToggleOrder }) => (
-  <div className="px-4 py-2.5 bg-slate-950/50 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
-    <div className="flex items-center flex-wrap gap-2">
-      <span className="text-slate-400">Sort:</span>
-      <button
-        onClick={onToggleOrder}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-950/70 border border-indigo-700/60 rounded-lg text-indigo-300 font-medium hover:bg-indigo-900/60 transition-colors shadow-xs"
-        title="Click to toggle sort direction (ascending / descending)"
-      >
-        <span>{currentSortLabel}</span>
-        {sortOrder === "desc" ? (
-          <ArrowDown size={12} className="text-indigo-400" />
-        ) : (
-          <ArrowUp size={12} className="text-indigo-400" />
-        )}
-        <span className="text-[10px] text-indigo-400/80 uppercase tracking-wider">
-          {sortOrder === "desc" ? "descending" : "ascending"}
+}> = ({ currentSortLabel, sortOrder, totalCount, totalLabel, onToggleOrder }) => {
+  const { tr } = useI18n();
+  return (
+    <div className="px-4 py-2.5 bg-slate-950/50 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className="flex items-center flex-wrap gap-2">
+        <span className="text-slate-400">{tr("Sort:")}</span>
+        <button
+          onClick={onToggleOrder}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-950/70 border border-indigo-700/60 rounded-lg text-indigo-300 font-medium hover:bg-indigo-900/60 transition-colors shadow-xs"
+          title={tr("Change sort direction")}
+        >
+          <span>{currentSortLabel}</span>
+          {sortOrder === "desc" ? (
+            <ArrowDown size={12} className="text-indigo-400" />
+          ) : (
+            <ArrowUp size={12} className="text-indigo-400" />
+          )}
+          <span className="text-[10px] text-indigo-400/80 uppercase tracking-wider">
+            {sortOrder === "desc" ? tr("Descending") : tr("Ascending")}
+          </span>
+        </button>
+        <span className="text-slate-500 text-[11px] hidden md:inline">
+          {tr("Click a column heading to sort the table.")}
         </span>
-      </button>
-      <span className="text-slate-500 text-[11px] hidden md:inline">
-        • Click any table cell or column header to re-sort
-      </span>
-    </div>
-    <div className="text-slate-400 text-xs flex items-center gap-2">
-      <span>
-        {totalLabel}:{" "}
-        <span className="font-semibold text-slate-200 font-mono">
-          {totalCount}
+      </div>
+      <div className="text-slate-400 text-xs flex items-center gap-2">
+        <span>
+          {totalLabel}:{" "}
+          <span className="font-semibold text-slate-200 font-mono">
+            {totalCount}
+          </span>
         </span>
-      </span>
+      </div>
     </div>
-  </div>
-);
-
+  );
+};
 // Generic Sortable Header helper
 function renderSortHeader<T extends string>(
   field: T,
@@ -1419,7 +1421,7 @@ export const AnalyticsPage: React.FC = () => {
             className="flex items-center gap-1 text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700/80 px-2.5 py-1 rounded-lg transition-colors border border-slate-700 text-xs shrink-0"
           >
             <X size={13} />
-            <span>Reset</span>
+            <span>{tr("Reset")}</span>
           </button>
         </div>
       )}
@@ -1947,7 +1949,7 @@ export const AnalyticsPage: React.FC = () => {
                 <button
                   onClick={() => setModelSortOrder((prev) => (prev === "desc" ? "asc" : "desc"))}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-950/70 border border-indigo-700/60 rounded-lg text-indigo-300 font-medium hover:bg-indigo-900/60 transition-colors shadow-xs"
-                  title="Click to toggle sort direction (ascending / descending)"
+                  title={tr("Change sort direction")}
                 >
                   <span>{MODEL_SORT_LABELS[modelSortField]}</span>
                   {modelSortOrder === "desc" ? (
@@ -1956,11 +1958,11 @@ export const AnalyticsPage: React.FC = () => {
                     <ArrowUp size={12} className="text-indigo-400" />
                   )}
                   <span className="text-[10px] text-indigo-400/80 uppercase tracking-wider">
-                    {modelSortOrder === "desc" ? "descending" : "ascending"}
+                    {modelSortOrder === "desc" ? tr("Descending") : tr("Ascending")}
                   </span>
                 </button>
                 <span className="text-slate-500 text-[11px] hidden md:inline">
-                  • Click any table cell or column header to re-sort
+                  {tr("Click a column heading to sort the table.")}
                 </span>
               </div>
               <div className="text-slate-400 text-xs flex items-center gap-2">

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { apiRequest } from "../api/client";
 import { SubscriptionLimit, SubscriptionLimits, SubscriptionResetResult } from "../types";
 import { useI18n } from "../i18n";
+import { subscriptionTranslations } from "../i18n/subscriptionTranslations";
 
 const supportedModules = ["codex_cli", "agy_cli", "grok_builder_cli"];
 let session: string | null = null;
@@ -52,31 +53,7 @@ export function subscriptionRemaining(limit: SubscriptionLimit, labels: { unknow
 
 export const SubscriptionLimitsBadge: React.FC<{ credentialId: number; moduleId?: string; name?: string }> = ({ credentialId, moduleId = "", name = "" }) => {
   const { language } = useI18n();
-  const s = language === "ru" ? {
-    title: "Лимиты подписки", week: "Неделя", month: "Месяц", included: "Кредиты подписки", prepaid: "Купленные кредиты", onDemand: "Дополнительный лимит", unknown: "Неизвестно",
-    remaining: "Осталось", used: "Использовано", limit: "Лимит", reset: "Сброс", window: "Окно",
-    loading: "Загрузка…", unavailable: "Недоступно", unsupported: "Не поддерживается", refresh: "Обновить",
-    plan: "Подписка", checked: "Проверено", limitsNotLoaded: "Лимиты не загружены", pressRefresh: "Нажмите «Обновить» для запроса лимитов у провайдера", snapshotSaved: "Снимок лимитов сохранён", observed: "Данные актуальны на", seconds: "сек.", hours: "ч", close: "Закрыть",
-    note: "Лимиты провайдера, не квоты роутера. Отсутствующие периоды не рассчитываются.",
-    resets: "Сбросы", actions: "Действия ключа", applyReset: "Использовать сброс лимитов", retryReset: "Повторить предыдущую попытку", resetting: "Сброс…",
-    confirmReset: "Использовать один сохранённый сброс для этого аккаунта Codex? Он восстановит доступные окна 5 часов и недели и изменит дату недельного сброса. Локальные квоты роутера не изменятся.",
-    confirmRetry: "Повторить предыдущую попытку с тем же идентификатором? Уже выполненный сброс не будет списан повторно.",
-    resetDone: "Лимиты сброшены. Сохранённый сброс использован.", nothing_to_reset: "Сбрасывать нечего — сброс не потрачен.",
-    no_credit: "Доступных сохранённых сбросов нет.", already_redeemed: "Эта попытка уже выполнена; повторного списания нет.",
-    resetError: "Результат сброса не подтверждён. Обновлены лимиты; повторное нажатие использует тот же идентификатор попытки.",
-  } : {
-    title: "Subscription limits", week: "Week", month: "Month", included: "Subscription credits", prepaid: "Purchased credits", onDemand: "On-demand", unknown: "Unknown",
-    remaining: "Remaining", used: "Used", limit: "Limit", reset: "Reset", window: "Window",
-    loading: "Loading…", unavailable: "Unavailable", unsupported: "Unsupported", refresh: "Refresh",
-    plan: "Plan", checked: "Checked", limitsNotLoaded: "Limits not loaded", pressRefresh: "Press Refresh to query provider limits", snapshotSaved: "Limit snapshot saved", observed: "Observed", seconds: "sec.", hours: "h", close: "Close",
-    note: "Provider limits, not router quotas. Missing periods are not calculated.",
-    resets: "Resets", actions: "Credential actions", applyReset: "Use a banked limit reset", retryReset: "Retry the previous attempt", resetting: "Resetting…",
-    confirmReset: "Use one banked reset for this Codex account? It refreshes eligible 5-hour and weekly windows and changes the weekly reset date. Local router quotas are unchanged.",
-    confirmRetry: "Retry the previous attempt with the same ID? A completed reset will not be charged again.",
-    resetDone: "Limits reset. One banked reset was used.", nothing_to_reset: "Nothing to reset — no banked reset was used.",
-    no_credit: "No banked resets are available.", already_redeemed: "This attempt already completed; no additional reset was used.",
-    resetError: "Reset result is unconfirmed. Usage was refreshed; retrying reuses the same attempt ID.",
-  };
+  const s = subscriptionTranslations[language];
   const enabled = supportedModules.includes(moduleId);
   const [data, setData] = useState<SubscriptionLimits | undefined>(() => {
     return session === localStorage.getItem("myairouter_token") ? cache.get(`${moduleId}:${credentialId}`)?.data : undefined;
@@ -169,7 +146,7 @@ ${previous ? s.confirmRetry : s.confirmReset}`)) return;
   if (!enabled) return null;
   const open = () => { keep(); setRect(trigger.current!.getBoundingClientRect()); if (!resetInFlight.current) void load(); };
   const time = (value?: string | null) => value && Number.isFinite(Date.parse(value))
-    ? new Date(value).toLocaleString(language === "ru" ? "ru-RU" : "en-US") : s.unknown;
+    ? new Date(value).toLocaleString(language) : s.unknown;
   const limits = data?.status === "ok" ? data.limits : [];
   const label = (limit: SubscriptionLimit) => {
     if (moduleId === "grok_builder_cli") {
@@ -255,7 +232,7 @@ ${previous ? s.confirmRetry : s.confirmReset}`)) return;
       <p className="text-slate-400 text-[11px]">
         {s.checked}: {time(data?.checked_at)}
         {data?.source && <span className="ml-2">· {data.source === "passive_headers" ? "passive" : "usage API"}</span>}
-        {data?.limits?.[0]?.observed_at && <span className="ml-2">· {s.observed ?? "Observed"}: {time(data.limits[0].observed_at)}</span>}
+        {data?.limits?.[0]?.observed_at && <span className="ml-2">· {s.observed}: {time(data.limits[0].observed_at)}</span>}
       </p>
     </div>, portalHost!)}
   </>;

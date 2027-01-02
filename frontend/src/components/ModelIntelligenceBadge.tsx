@@ -229,10 +229,10 @@ export const ModelIntelligenceBadge: React.FC<ModelIntelligenceBadgeProps> = ({
       return (
         <span
           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono bg-amber-950/40 text-amber-300 border border-amber-500/30"
-          title="Reasoning / Thinking Model"
+          title={tr("Reasoning")}
         >
           <Sparkles size={11} className="text-amber-400" />
-          <span>Reasoning</span>
+          <span>{tr("Reasoning")}</span>
         </span>
       );
     }

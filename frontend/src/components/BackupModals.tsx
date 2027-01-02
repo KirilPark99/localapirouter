@@ -138,10 +138,7 @@ export const BackupExportModal: React.FC<BackupExportModalProps> = ({
         <div className="p-3 bg-indigo-950/40 border border-indigo-800/60 rounded-xl text-indigo-200 flex items-start gap-2.5">
           <FileDown size={18} className="text-indigo-400 shrink-0 mt-0.5" />
           <div className="leading-relaxed">
-            <span className="font-semibold text-indigo-100">Migration to another server: </span>
-            Downloads an encrypted configuration backup of the selected providers, credentials and optional proxies, protected by your passphrase.
-            On import, secrets are re-encrypted with the destination server's master key.
-            This is not a full SQLite snapshot and does not restore every database table. Module-profile JSON exports are separate server-side files containing unencrypted secrets.
+            {tr("The encrypted backup contains selected providers, their credentials and optional proxies. Import re-encrypts secrets with the destination server's master key. It is not a full SQLite snapshot. Module-profile JSON exports are separate server-side files containing unencrypted secrets.")}
           </div>
         </div>
 
@@ -510,7 +507,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
             {importResult.discovery_triggered && (
               <div className="p-2.5 bg-indigo-950/40 border border-indigo-800/60 rounded-lg text-indigo-300 flex items-center gap-2">
                 <RefreshCw size={14} className="text-indigo-400 shrink-0" />
-                <span>Model discovery started for new keys (model catalog updated).</span>
+                <span>{tr("Model discovery was attempted for new keys. Check warnings for failures.")}</span>
               </div>
             )}
 
@@ -518,7 +515,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
               <div className="p-3 bg-amber-950/40 border border-amber-800/60 rounded-lg space-y-1">
                 <div className="font-semibold text-amber-300 flex items-center gap-1.5">
                   <AlertTriangle size={14} />
-                  Import Warnings:
+                  {tr("Import warnings")}
                 </div>
                 <ul className="list-disc list-inside text-[11px] text-amber-200/80 space-y-0.5">
                   {importResult.errors.map((err, idx) => (
@@ -560,7 +557,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                       {file ? file.name : tr("Select or drag & drop backup file")}
                     </div>
                     <div className="text-slate-400 text-xs mt-0.5">
-                      Supports encrypted MyAIrouter configuration backups (.json), not module-profile JSON or full SQLite snapshots
+                      {tr("Choose an encrypted MyAIrouter configuration backup (.json). Module profile exports and SQLite snapshots cannot be imported here.")}
                     </div>
                   </div>
                 </button>
@@ -716,7 +713,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                         {tr("Update existing provider settings")}
                       </span>
                       <p className="text-[10px] text-slate-400">
-                        Updates base_url, endpoints and merges group folders
+                        {tr("Updates provider settings and merges group folders. Matching proxies are updated regardless of this option.")}
                       </p>
                     </div>
                   </label>
@@ -733,7 +730,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                         {tr("Skip duplicate credentials")}
                       </span>
                       <p className="text-[10px] text-slate-400">
-                        Prevents creating identical API keys for the same provider
+                        {tr("Skips matching credentials. Otherwise their settings are updated.")}
                       </p>
                     </div>
                   </label>
@@ -750,7 +747,7 @@ export const BackupImportModal: React.FC<BackupImportModalProps> = ({
                         {tr("Automatically run Model Discovery")}
                       </span>
                       <p className="text-[10px] text-slate-400">
-                        Immediately fetches available models for new keys into the catalog
+                        {tr("After import, contacts providers to discover models for new keys. Discovery failures do not roll back the import.")}
                       </p>
                     </div>
                   </label>

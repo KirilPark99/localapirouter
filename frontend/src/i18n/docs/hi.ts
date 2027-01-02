@@ -1,3 +1,4 @@
+import { examples } from "./examples";
 import { speechExample, transcriptionExample } from "./audio";
 import { DocContent } from "./types";
 
@@ -17,46 +18,46 @@ export const hi: DocContent = {
       "id": "overview",
       "title": "सिस्टम अवलोकन",
       "group": "intro",
-      "description": "यूनिवर्सल सेल्फ-होस्टेड एलएलएम गेटवे: डायरेक्ट, प्रायोरिटी फॉलबैक, मॉडल फ्यूजन और जेव (Jev) सिस्टम वन डिसीजन इंजन, मल्टी-प्रोवाइडर की-पूलिंग और ओलामा कम्पैटिबिलिटी।",
+      "description": "मॉडल या रूटिंग प्रोफ़ाइल चुनें। उपलब्धता प्रदाताओं और API कुंजी की अनुमतियों पर निर्भर है।",
       "subsections": [
         {
           "title": "रूटिंग मोड की तुलना",
           "table": {
             "headers": [
               "मोड",
-              "स्लग उपसर्ग",
-              "लक्ष्य",
-              "रणनीति",
-              "विलंबता"
+              "model / API",
+              "लक्ष्य"
             ],
             "rows": [
               [
                 "प्रत्यक्ष रूटिंग",
-                "बिना उपसर्ग या provider/",
-                "एक प्रदाता का मॉडल",
-                "वैध क्रेडेंशियल में क्रमिक चक्र",
-                "न्यूनतम (एक चरण)"
+                "provider/model",
+                "एक प्रदाता का मॉडल"
               ],
               [
                 "प्राथमिकता फ़ॉलबैक",
                 "route/*",
-                "मॉडल और प्रोफ़ाइल की क्रमबद्ध शृंखला",
-                "429 / 5xx पर क्रम से अगला विकल्प आज़माता है",
-                "पहले प्रयास में तेज़, विफलता पर मज़बूत"
+                "मॉडल और प्रोफ़ाइल की क्रमबद्ध शृंखला"
               ],
               [
                 "मॉडल फ़्यूज़न",
                 "fusion/*",
-                "मॉडल समूह और निर्णायक",
-                "समानांतर निष्पादन और सहमति संयोजन",
-                "अधिक (कई मॉडल और निर्णायक तर्क)"
+                "मॉडल समूह और निर्णायक"
               ],
               [
                 "Jev System One",
-                "direct, /v1/systemone, jev/*",
-                "असतत निर्णय मूलतत्व",
-                "अंशांकित संभावनाओं के साथ मानदंडों और विकल्पों का तेज़ मूल्यांकन",
-                "अत्यंत कम / तत्काल"
+                "POST /v1/systemone",
+                "असतत निर्णय मूलतत्व"
+              ],
+              [
+                "निर्णायक राउटर",
+                "judge/*",
+                "उत्तर बनाने से पहले निर्णायक मॉडल एक विकल्प चुनता है।"
+              ],
+              [
+                "सहेजा गया प्रॉम्प्ट",
+                "prompt/*",
+                "कॉन्फ़िगर किए गए लक्ष्य पर सहेजा गया प्रॉम्प्ट लागू होता है।"
               ]
             ]
           }
@@ -64,24 +65,21 @@ export const hi: DocContent = {
       ],
       "badge": "मुख्य संरचना",
       "highlights": [
-        "4 रूटिंग इंजन: डायरेक्ट, प्रायोरिटी फॉलबैक (नेस्टेड), मॉडल फ्यूजन और जेव (Jev) सिस्टम वन डिसीजन",
-        "ओपनएआई एपीआई (/v1/chat/completions) और ओलामा (/api/tags) के साथ पूर्ण कम्पैटिबिलिटी",
-        "एंटरप्राइज सुरक्षा: ROUTER_MASTER_KEY द्वारा प्रबंधित AES-128-CBC फ़र्नेट एन्क्रिप्शन",
-        "सर्किट ब्रेकर द्वारा स्वचालित विफलता अलगाव और प्रॉक्सी कनेक्टिविटी"
+        "एंटरप्राइज सुरक्षा: ROUTER_MASTER_KEY द्वारा प्रबंधित AES-128-CBC फ़र्नेट एन्क्रिप्शन"
       ]
     },
     {
       "id": "quickstart",
       "title": "क्विकस्टार्ट गाइड",
       "group": "intro",
-      "description": "कुछ ही सेकंड में किसी भी ओपनएआई लाइब्रेरी, cURL, या ओलामा क्लाइंट को MyAIrouter से कनेक्ट करें।",
+      "description": "राउटर की API कुंजी बनाएँ। <ROUTER_API_KEY> की जगह यह कुंजी और <MODEL_ID> की जगह GET /v1/models से मिली आईडी डालें। अनुरोध से प्रदाता का कोटा खर्च हो सकता है।",
       "subsections": [
         {
           "title": "1. cURL क्विकस्टार्ट",
           "code": {
             "title": "cURL से चैट उत्तर",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
+            "content": examples.chat
           }
         },
         {
@@ -89,7 +87,7 @@ export const hi: DocContent = {
           "code": {
             "title": "Python क्लाइंट (स्ट्रीमिंग)",
             "lang": "python",
-            "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"{{origin}}/v1\",\n    api_key=\"<ROUTER_API_KEY>\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
+            "content": examples.python
           }
         },
         {
@@ -97,11 +95,10 @@ export const hi: DocContent = {
           "code": {
             "title": "TypeScript में OpenAI क्लाइंट",
             "lang": "typescript",
-            "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"{{origin}}/v1\",\n  apiKey: \"<ROUTER_API_KEY>\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
+            "content": examples.typescript
           }
         }
-      ],
-      "badge": "2 मिनट में सेटअप"
+      ]
     },
     {
       "id": "models",
@@ -119,13 +116,13 @@ export const hi: DocContent = {
             ],
             "rows": [
               [
-                "मानक स्लग",
-                "gemini-2.5-flash",
-                "वैध क्रेडेंशियल वाला सर्वोच्च प्राथमिकता प्रदाता चुनता है"
+                "मॉडल आईडी",
+                "openai/gpt-oss-20b",
+                "किसी खास प्रदाता के लिए /v1/models की पूरी आईडी दें। एक ही छोटी मॉडल आईडी कई प्रदाताओं की हो सकती है।"
               ],
               [
                 "प्रदाता सहित",
-                "openrouter/meta-llama/llama-3.3-70b",
+                "groq/openai/gpt-oss-20b",
                 "केवल निर्दिष्ट प्रदाता से निष्पादन कराता है"
               ],
               [
@@ -137,19 +134,28 @@ export const hi: DocContent = {
                 "फ़्यूज़न प्रोफ़ाइल",
                 "fusion/code-jury",
                 "कई मॉडल समानांतर चलते हैं और निर्णायक मॉडल उत्तर संयोजित करता है"
+              ],
+              [
+                "निर्णायक राउटर",
+                "judge/<slug>",
+                "उत्तर बनाने से पहले निर्णायक मॉडल एक विकल्प चुनता है।"
+              ],
+              [
+                "सहेजा गया प्रॉम्प्ट",
+                "prompt/<slug>",
+                "कॉन्फ़िगर किए गए लक्ष्य पर सहेजा गया प्रॉम्प्ट लागू होता है।"
               ]
             ]
           }
         },
         {
-          "title": "मॉडल प्रकार: ओपनएआई (OpenAI) संगत बनाम ⚡ जेव (Jev System One)",
-          "description": "MyAIrouter कैटलॉग में प्रत्येक मॉडल के लिए निष्पादन मोड कॉन्फ़िगर करने की अनुमति देता है: डिफ़ॉल्ट ओपनएआई कम्पैटिबल या हाई-स्पीड जेव (Jev) सिस्टम वन डिसीजन इंजन।",
+          "title": "मॉडल के प्रकार",
+          "description": "GET /v1/models → data[].model_type",
           "bullets": [
-            "डिफ़ॉल्ट मॉडल प्रकार ('openai'): मानक टेक्स्ट जनरेशन, रीज़निंग टोकन और स्ट्रीमिंग (OpenAI, Gemini, Anthropic, Ollama आदि)।",
-            "जेव मोड ('jev'): कैलिब्रेटेड प्रायिकताओं के साथ असतत मानदंडों (choice, score, noul) पर त्वरित सिस्टम वन निर्णय मूल्यांकन।",
-            "नेटिव बनाम एमुलेशन: नेटिव प्रदाताओं (drex.nace, experientiallabs) को शून्य विलंबता के साथ सीधे पेलोड मिलते हैं; सामान्य LLM (GPT, Claude, Gemini, Groq) स्वचालित संरचित JSON द्वारा एमुलेट होते हैं।",
-            "कैटलॉग प्रबंधन: क्विक फिल्टर ('All Types', 'OpenAI', '⚡ Jev'), एकल मॉडल संपादन, और वेब यूआई में बैच अपडेट ('Set Model Type')।",
-            "एपीआई समर्थन: model_type फ़ील्ड ('openai' | 'jev') GET /v1/models और GET /v1/models/{id} में लौटाया जाता है।"
+            "openai → /v1/chat/completions",
+            "jev → /v1/systemone",
+            "audio → /v1/audio/transcriptions",
+            "tts → /v1/audio/speech"
           ]
         }
       ],
@@ -162,11 +168,11 @@ export const hi: DocContent = {
       "description": "Ollama-संगत एंडपॉइंट से मॉडल की सूची और विवरण देखें। इन्फ़रेंस के लिए OpenAI-संगत API इस्तेमाल करें।",
       "subsections": [
         {
-          "title": "ओलामा सीएलआई इंटीग्रेशन",
+          "title": "cURL · राउटर कुंजी या व्यवस्थापक सत्र",
           "code": {
-            "title": "Bash / टर्मिनल",
+            "title": "GET /api/tags · POST /api/show",
             "lang": "bash",
-            "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST={{origin}}\n\n# View all registered models, route profiles, and fusion profiles\nollama list"
+            "content": examples.ollama
           }
         },
         {
@@ -196,43 +202,42 @@ export const hi: DocContent = {
             ]
           }
         }
-      ],
-      "badge": "सीधी Ollama संगतता"
+      ]
     },
     {
       "id": "intelligence-ratings",
       "title": "रेटिंग्स और बेंचमार्क्स",
       "group": "models",
-      "description": "आर्टिफिशियल एनालिसिस बेंचमार्क इंटीग्रेशन: क्वालिटी इंडेक्स (0-100), जेनरेशन स्पीड (टोकन/सेकंड), मूल्य और संदर्भ विंडो।",
+      "description": "रेटिंग और कीमतें उपलब्ध डेटा पर निर्भर हैं। अनुपलब्ध मान को शून्य न मानें।",
       "subsections": [
         {
           "title": "बेंचमार्क मेट्रिक्स",
           "table": {
             "headers": [
               "मेट्रिक",
-              "सीमा",
+              "फ़ील्ड",
               "अर्थ"
             ],
             "rows": [
               [
                 "गुणवत्ता सूचकांक",
-                "0 — 100",
+                "intelligence_index",
                 "कोडिंग, गणित, तर्क और निर्देश पालन पर आधारित संयुक्त बुद्धिमत्ता सूचकांक"
               ],
               [
                 "आउटपुट गति",
-                "10 — 300+ tok/s",
+                "speed_tokens_per_sec",
                 "वास्तविक कार्यभार पर मापी गई स्ट्रीमिंग गति का मध्यक"
               ],
               [
                 "संदर्भ विंडो",
-                "4K — 2M+ टोकन",
+                "context_length",
                 "मॉडल संरचना द्वारा समर्थित अधिकतम इनपुट संदर्भ"
               ],
               [
                 "प्रति दस लाख टोकन मूल्य",
-                "$0.05 — $60.00",
-                "प्रति दस लाख इनपुट और आउटपुट टोकन की अनुमानित संयुक्त लागत"
+                "input_price_per_1m / output_price_per_1m",
+                "USD / 1M"
               ]
             ]
           }
@@ -278,49 +283,51 @@ export const hi: DocContent = {
       "id": "thinking-cot",
       "title": "रीजनिंग लेवल्स (CoT)",
       "group": "routing",
-      "description": "ओपनएआई, एंथ्रोपिक, गूगल जेमिनी और ग्रोक के लिए स्वचालित अनुवाद के साथ यूनिवर्सल reasoning_effort पैरामीटर।",
+      "description": "एडैप्टर को टोकन बजट चाहिए तो राउटर reasoning_effort से इसकी गणना करता है। समर्थन मॉडल पर निर्भर है।",
       "subsections": [
         {
-          "title": "रीजनिंग पैरामीटर का उदाहरण",
+          "title": "reasoning_effort",
           "code": {
             "title": "cURL से तर्क अनुरोध",
             "lang": "bash",
-            "content": "# Send standard reasoning_effort to any provider\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
+            "content": examples.reasoning
           }
         },
         {
-          "title": "प्रोवाइडर ट्रांसलेशन मैट्रिक्स",
+          "title": "reasoning_effort → budget_tokens",
           "table": {
             "headers": [
-              "मानक पैरामीटर",
-              "Anthropic Claude",
-              "Google Gemini",
-              "Groq / DeepSeek"
+              "reasoning_effort",
+              "budget_tokens"
             ],
             "rows": [
               [
+                "none",
+                "0"
+              ],
+              [
+                "minimal",
+                "1024"
+              ],
+              [
                 "low",
-                "thinking: { budget_tokens: 1024 }",
-                "thinkingBudget: 1024",
-                "reasoning_effort: low"
+                "1024"
               ],
               [
                 "medium",
-                "thinking: { budget_tokens: 4096 }",
-                "thinkingBudget: 4096",
-                "reasoning_effort: medium"
+                "4096"
               ],
               [
                 "high",
-                "thinking: { budget_tokens: 8192 }",
-                "thinkingBudget: 8192",
-                "reasoning_effort: high"
+                "16384"
               ],
               [
-                "none",
-                "thinking: disabled",
-                "thinkingBudget: 0",
-                "reasoning_format: none"
+                "xhigh",
+                "24576"
+              ],
+              [
+                "max",
+                "32000"
               ]
             ]
           }
@@ -332,18 +339,17 @@ export const hi: DocContent = {
       "id": "direct-routing",
       "title": "डायरेक्ट रूटिंग इंजन",
       "group": "routing",
-      "description": "अल्ट्रा-फास्ट डायरेक्ट रूटिंग: राउंड-रॉबिन लोड बैलेंसिंग और की-फॉलबैक के साथ विशिष्ट मॉडल तक सीधी पहुंच।",
+      "description": "किसी खास प्रदाता के लिए /v1/models की पूरी आईडी दें। एक ही छोटी मॉडल आईडी कई प्रदाताओं की हो सकती है।",
       "subsections": [
         {
           "title": "डायरेक्ट रूटिंग कोड उदाहरण",
           "code": {
             "title": "प्रत्यक्ष रूटिंग अनुरोध",
             "lang": "bash",
-            "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
+            "content": examples.direct
           }
         }
-      ],
-      "badge": "कम विलंबता"
+      ]
     },
     {
       "id": "priority-fallback",
@@ -362,26 +368,27 @@ export const hi: DocContent = {
             "rows": [
               [
                 "विकल्प क्रम",
-                "क्रमबद्ध सूची (विकल्प 1 -> 2 -> 3)",
-                "महँगे विकल्पों से पहले सस्ते मुख्य मॉडल आज़माता है"
+                "priority_order",
+                "Adaptive समान प्राथमिकता में सबसे कम व्यस्त प्रोफ़ाइल चुनता है।"
               ],
               [
                 "नेस्टेड प्रोफ़ाइल",
-                "candidate_type: 'profile'",
+                "candidate_type=\"profile\", target_profile_id",
                 "मूल कतार साझा करता है, जैसे route/premium में route/standard"
               ],
               [
                 "क्रेडेंशियल समूह",
-                "credential_group: 'folder_name' or 'all'",
+                "credential_group=\"team\"",
                 "फ़ॉलबैक को टीम कुंजियों तक सीमित करता है या पूरा प्रदाता पूल चुनता है"
               ],
               [
                 "ओवरराइड",
-                "temperature, context_length, reasoning",
+                "temperature, thinking_effort",
                 "अनुरोध से स्वतंत्र हर फ़ॉलबैक चरण का व्यवहार समायोजित करता है"
               ]
             ]
-          }
+          },
+          "description": "रूटिंग रणनीतियाँ (strategy) → priority, cache-optimized, round_robin, least_latency, adaptive"
         }
       ],
       "badge": "नेस्टेड शृंखलाएँ"
@@ -390,14 +397,14 @@ export const hi: DocContent = {
       "id": "fusion",
       "title": "मॉडल फ्यूजन (AI एन्सेम्बल)",
       "group": "routing",
-      "description": "समानांतर में कई एलएलएम निष्पादित करें और रीयल-टाइम रीजनिंग स्ट्रीमिंग के साथ एक जज मॉडल द्वारा अंतिम उत्तर तैयार करें।",
+      "description": "निर्णायक मॉडल उत्तरों को मिलाता या चुनता है। एक अनुरोध से प्रदाताओं को कई कॉल हो सकती हैं।",
       "subsections": [
         {
           "title": "स्ट्रीमिंग डेलिबरेशन का उदाहरण",
           "code": {
-            "title": "SSE फ़्यूज़न स्ट्रीम",
+            "title": "SSE · fusion/<slug>",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
+            "content": examples.fusion
           }
         },
         {
@@ -409,6 +416,11 @@ export const hi: DocContent = {
               "कार्यप्रणाली"
             ],
             "rows": [
+              [
+                "मॉडल फ़्यूज़न",
+                "synthesize",
+                "निर्णायक मॉडल उत्तरों को मिलाता या चुनता है। एक अनुरोध से प्रदाताओं को कई कॉल हो सकती हैं।"
+              ],
               [
                 "N में सर्वश्रेष्ठ",
                 "best_of_n",
@@ -434,7 +446,7 @@ export const hi: DocContent = {
       "id": "jev-systemone",
       "title": "जेव (Jev) सिस्टम वन डिसीजन इंजन",
       "group": "routing",
-      "description": "स्वायत्त एजेंटों, वर्गीकरण, सुरक्षा गार्डरेल्स और कैलिब्रेटेड प्रायिकता वितरण के साथ त्वरित सिस्टम वन डिसीजन इंजन।",
+      "description": "state और प्रश्न आईडी को कुंजी बनाकर questions ऑब्जेक्ट भेजें। उन्हीं आईडी से answers में परिणाम देखें। निष्पादन मूल या अनुकरण आधारित हो सकता है।",
       "subsections": [
         {
           "title": "निर्णय प्रिमिटिव और मूल्यांकन रूब्रिक्स",
@@ -442,27 +454,23 @@ export const hi: DocContent = {
             "headers": [
               "मूलतत्व",
               "प्रकार",
-              "आउटपुट संरचना",
-              "विवरण और उपयोग"
+              "आउटपुट संरचना"
             ],
             "rows": [
               [
                 "choice",
                 "श्रेणीबद्ध",
-                "probabilities: {option: float}, choice: string",
-                "मंशा, प्राथमिकता और भावना जैसे अलग विकल्पों की अंशांकित संभावनाएँ निकालता है।"
+                "choice, probabilities"
               ],
               [
                 "score",
                 "संख्यात्मक",
-                "score: float, confidence: float",
-                "तय सीमा में संख्यात्मक अंक निकालता है, जैसे जोखिम 0.0-1.0 और गुणवत्ता 1-5।"
+                "score, probabilities"
               ],
               [
                 "noul",
                 "बूलियन",
-                "value: bool, confidence: float",
-                "बूलियन कथन या सुरक्षा शर्त को विश्वास स्तर के साथ जाँचता है।"
+                "answer, probability"
               ]
             ]
           }
@@ -472,43 +480,27 @@ export const hi: DocContent = {
           "code": {
             "title": "System One निर्णय अनुरोध",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
+            "content": examples.jev
           }
-        },
-        {
-          "title": "नेटिव निष्पादन बनाम इंटेलिजेंट एमुलेशन",
-          "bullets": [
-            "नेटिव जीरो-डिले रूटिंग: सिस्टम वन में विशेषज्ञता रखने वाले प्रदाता (drex.nace, experientiallabs, typesafe.ai) बिना किसी विलंबता के सीधे अनुरोध प्राप्त करते हैं।",
-            "सार्वभौमिक एलएलएम स्ट्रक्चर्ड एमुलेशन: यदि किसी सामान्य मॉडल (उदा. gemini-2.5-flash, gpt-4o-mini, claude-3-5-haiku, ollama) में model_type='jev' सेट है, तो MyAIrouter स्वचालित रूप से एक सख्त JSON प्रॉम्प्ट बनाकर आउटपुट को सामान्य करता है।",
-            "पारदर्शी चैट कम्पैटिबिलिटी: मानक POST /v1/chat/completions जेव पेलोड को पारदर्शी रूप से स्वीकार करता है और निर्णय परिणाम देता है।",
-            "उपनाम (Alias) समर्थन: POST /v1/systemone और POST /v1/decisions दोनों समान कार्यक्षमता प्रदान करते हैं।"
-          ]
         },
         {
           "title": "प्लेग्राउंड स्टूडियो और विज़ुअल प्रीसेट",
           "bullets": [
-            "समर्पित स्टूडियो मोड: त्वरित निर्णय मॉडल का परीक्षण करने के लिए वेब कंसोल (/playground) में '⚡ Jev (System One)' टैब।",
             "State संदर्भ संपादक: मूल्यांकन के लिए समृद्ध संदर्भ (उपयोगकर्ता प्रोफ़ाइल, ऑडिट लॉग, कोड डिफ, वित्तीय लेनदेन) दर्ज करें।",
-            "विज़ुअल प्रश्न निर्माता: प्रश्न जोड़ें, प्रिमिटिव प्रकार (choice, score, noul) चुनें और सीधे JSON में टॉगल करें।",
-            "4 अंतर्निहित प्रीसेट: ग्राहक सहायता एस्केलेशन, सामग्री मॉडरेशन, पीआर कोड समीक्षा, और वित्तीय धोखाधड़ी जोखिम के लिए रेडीमेड टेम्पलेट।",
-            "लाइव एनालिटिक्स और कोड निर्यात: वास्तविक समय प्रायिकता बार चार्ट, विश्वास गेज और cURL, Python, Node.js के लिए त्वरित कोड जनरेशन।"
+            "विज़ुअल प्रश्न निर्माता: प्रश्न जोड़ें, प्रिमिटिव प्रकार (choice, score, noul) चुनें और सीधे JSON में टॉगल करें।"
           ]
         }
       ],
       "badge": "⚡ System One निर्णय",
       "highlights": [
-        "सिस्टम वन डिसीजन इंजन: कैलिब्रेटेड प्रायिकताओं के साथ त्वरित वर्गीकरण और मानक मूल्यांकन",
-        "3 निर्णय प्रिमिटिव: Choice (श्रेणीबद्ध वितरण), Score (मात्रात्मक स्कोर) और Noul (बूलियन निर्णय)",
-        "समर्पित एंडपॉइंट्स: POST /v1/systemone, POST /v1/decisions और POST /v1/chat/completions के साथ पारदर्शी कम्पैटिबिलिटी",
-        "जेव प्रदाताओं के लिए नेटिव जीरो-डिले रूटिंग + किसी भी एलएलएम के लिए इंटेलिजेंट स्ट्रक्चर्ड JSON एमुलेशन फॉलबैक",
-        "इंटरएक्टिव प्लेग्राउंड स्टूडियो: State संदर्भ संपादक, विज़ुअल बिल्डर, 4 प्रीसेट, प्रायिकता चार्ट और कोड निर्यात"
+        "3 निर्णय प्रिमिटिव: Choice (श्रेणीबद्ध वितरण), Score (मात्रात्मक स्कोर) और Noul (बूलियन निर्णय)"
       ]
     },
     {
       "id": "providers",
       "title": "समर्थित प्रदाता और की-लेस मोड",
       "group": "management",
-      "description": "12+ क्लाउड एलएलएम प्रदाताओं और स्थानीय रनटाइम के साथ मूल एकीकरण, ओलामा इंस्टेंस के लिए की-लेस मोड के साथ।",
+      "description": "vLLM, LM Studio और ओपनएआई-संगत कॉर्पोरेट गेटवे के लिए कस्टम बेस यूआरएल समर्थन",
       "subsections": [
         {
           "title": "प्रदाता क्षमता मैट्रिक्स",
@@ -530,7 +522,7 @@ export const hi: DocContent = {
               ],
               [
                 "Google Gemini",
-                "gemini",
+                "google",
                 "https://generativelanguage.googleapis.com",
                 "नहीं",
                 "हाँ (SSE)"
@@ -538,7 +530,7 @@ export const hi: DocContent = {
               [
                 "Anthropic",
                 "anthropic",
-                "https://api.anthropic.com/v1",
+                "https://api.anthropic.com",
                 "नहीं",
                 "हाँ (SSE)"
               ],
@@ -550,23 +542,9 @@ export const hi: DocContent = {
                 "हाँ (SSE)"
               ],
               [
-                "Ollama (स्थानीय)",
-                "ollama",
-                "http://localhost:11434",
-                "हाँ",
-                "हाँ (SSE/NDJSON)"
-              ],
-              [
                 "DeepSeek",
                 "deepseek",
                 "https://api.deepseek.com",
-                "नहीं",
-                "हाँ (SSE)"
-              ],
-              [
-                "Cerebras",
-                "cerebras",
-                "https://api.cerebras.ai/v1",
                 "नहीं",
                 "हाँ (SSE)"
               ],
@@ -595,19 +573,17 @@ export const hi: DocContent = {
           }
         },
         {
-          "title": "स्थानीय ओलामा की-लेस मोड को कॉन्फ़िगर करना",
+          "title": "प्रदाता",
           "code": {
-            "title": "API या इंटरफ़ेस से Ollama जोड़ें",
+            "title": "GET /api/admin/providers",
             "lang": "bash",
-            "content": "curl \"{{origin}}/api/admin/providers\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Replace 123 with the ID of an existing Ollama provider configured with No Auth.\ncurl -X POST \"{{origin}}/api/admin/credentials\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"provider_id\":123,\"name\":\"Local Ollama\",\"api_key\":\"\"}'"
+            "content": examples.providers
           }
         }
       ],
       "badge": "कई प्रदाता",
       "highlights": [
-        "OpenAI, Anthropic, Gemini, Groq, DeepSeek, Cerebras, Mistral, xAI, OpenRouter का पूर्ण समर्थन",
         "की-लेस मोड: फर्जी एपीआई की के बिना स्थानीय ओलामा (http://localhost:11434) को कनेक्ट करें",
-        "vLLM, LM Studio और ओपनएआई-संगत कॉर्पोरेट गेटवे के लिए कस्टम बेस यूआरएल समर्थन",
         "प्रति प्रदाता क्रेडेंशियल के लिए समर्पित HTTP/SOCKS5 प्रॉक्सी बाइंडिंग"
       ]
     },
@@ -615,22 +591,23 @@ export const hi: DocContent = {
       "id": "credentials",
       "title": "अपस्ट्रीम क्रेडेंशियल और की-वॉल्ट",
       "group": "management",
-      "description": "अपस्ट्रीम एपीआई कुंजियों के लिए बैंक-ग्रेड एन्क्रिप्टेड स्टोरेज, स्वचालित स्वास्थ्य जांच और ग्रुप वर्गीकरण के साथ।",
+      "description": "प्रदाता की कुंजियाँ ROUTER_MASTER_KEY से एन्क्रिप्ट होती हैं। प्रोफ़ाइल जाँच से प्रदाता को अनुरोध भेजा जा सकता है।",
       "subsections": [
         {
-          "title": "स्वास्थ्य सत्यापन शुरू करना",
+          "title": "क्रेडेंशियल कुंजियाँ",
           "code": {
-            "title": "स्वास्थ्य जाँच एंडपॉइंट",
+            "title": "GET /api/admin/credentials",
             "lang": "bash",
-            "content": "# Replace 123 with the credential ID.\ncurl -X POST \"{{origin}}/api/admin/credentials/123/test\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Example response:\n# {\"success\":true,\"latency_ms\":142.5,\"message\":\"OK\",\"models_found\":1,\"error_category\":null}"
-          }
+            "content": examples.credentials
+          },
+          "bullets": [
+            "POST /api/admin/credentials/{credential_id}/test",
+            "प्रोफ़ाइल जाँच केवल INVALID हटाती है; दर सीमाएँ बनी रहती हैं।"
+          ]
         }
       ],
       "badge": "एन्क्रिप्टेड भंडार",
       "highlights": [
-        "AES-128-CBC फ़र्नेट एन्क्रिप्शन: SQLite में सहेजने से पहले कुंजियों को एन्क्रिप्ट किया जाता है",
-        "की मास्किंग: मूल रहस्य कभी भी UI या लॉग में प्रदर्शित नहीं होते (उदा. sk-ant...7a9f)",
-        "सक्रिय स्वास्थ्य जांच: प्रदाता सत्यापन एंडपॉइंट्स पर नियमित जांच",
         "क्रेडेंशियल समूह: कुंजियों को फ़ोल्डरों में व्यवस्थित करें (प्रोडक्शन, स्टेजिंग, बैकअप)"
       ]
     },
@@ -671,14 +648,32 @@ export const hi: DocContent = {
               [
                 "allowed_models",
                 "string[]",
-                "null (सभी मॉडल)",
+                "[\"*\"]",
                 "अनुमान के लिए अनुमत मॉडल स्लग की सूची"
               ],
               [
-                "expires_at",
+                "expiration_date",
                 "ISO स्ट्रिंग",
                 "null (कभी नहीं)",
                 "UTC समय जिसके बाद अनुरोध HTTP 401 लौटाते हैं"
+              ],
+              [
+                "allowed_routes",
+                "string[]",
+                "[\"*\"]",
+                "प्राथमिकता फ़ॉलबैक"
+              ],
+              [
+                "allowed_fusions",
+                "string[]",
+                "[\"*\"]",
+                "मॉडल फ़्यूज़न"
+              ],
+              [
+                "allowed_judges",
+                "string[]",
+                "[\"*\"]",
+                "निर्णायक राउटर"
               ]
             ]
           }
@@ -686,9 +681,7 @@ export const hi: DocContent = {
       ],
       "badge": "पहुँच प्रबंधन",
       "highlights": [
-        "SHA-256 वन-वे हैश: गुप्त कुंजियों को डेटाबेस में कभी भी सादे पाठ में संग्रहीत नहीं किया जाता",
         "दर सीमा: प्रति मिनट अनुरोध (RPM) और प्रति मिनट टोकन (TPM) पर बारीक नियंत्रण",
-        "मॉडल श्वेतसूची: विशिष्ट मॉडलों तक सीमित पहुंच की अनुमति दें",
         "स्वचालित समाप्ति: अस्थायी एक्सेस के लिए समाप्ति तिथियां निर्धारित करें"
       ]
     },
@@ -696,23 +689,21 @@ export const hi: DocContent = {
       "id": "proxies",
       "title": "प्रॉक्सी प्रबंधन और भू-टैगिंग",
       "group": "management",
-      "description": "प्रमाणीकृत HTTP और SOCKS5 प्रॉक्सी के माध्यम से अपस्ट्रीम ट्रैफ़िक को रूट करें, विलंबता बेंचमार्किंग और क्षेत्रीय टैग के साथ।",
+      "description": "प्रति प्रदाता क्रेडेंशियल के लिए समर्पित HTTP/SOCKS5 प्रॉक्सी बाइंडिंग",
       "subsections": [
         {
           "title": "प्रॉक्सी प्रारूप उदाहरण",
           "code": {
             "title": "समर्थित प्रॉक्सी URI प्रारूप",
-            "lang": "bash",
-            "content": "# Standard HTTP proxy:\nhttp://proxy.corporate.internal:8080\n\n# Authenticated HTTP proxy:\nhttp://username:<PROXY_PASSWORD>@us-east.proxy-vendor.com:3128\n\n# Authenticated SOCKS5 proxy:\nsocks5://proxyuser:<PROXY_PASSWORD>@sg-node.vpn-provider.net:1080"
+            "lang": "text",
+            "content": examples.proxies
           }
         }
       ],
       "badge": "आउटबाउंड और भूगोल",
       "highlights": [
         "पूर्ण प्रोटोकॉल समर्थन: HTTP, HTTPS, और SOCKS5 (socks5://user:pass@host:port)",
-        "देश / भू-टैग: क्षेत्रीय आवश्यकताओं को पूरा करने के लिए ISO कोड (US, DE, SG) निर्दिष्ट करें",
-        "विलंबता बेंचमार्किंग: प्रत्येक प्रॉक्सी सहेजने पर रीयल-टाइम RTT राउंड-ट्रिप परीक्षण",
-        "क्रेडेंशियल स्तर पर अलगाव: व्यक्तिगत एपीआई कुंजियों को समर्पित प्रॉक्सी असाइन करें"
+        "देश / भू-टैग: क्षेत्रीय आवश्यकताओं को पूरा करने के लिए ISO कोड (US, DE, SG) निर्दिष्ट करें"
       ]
     },
     {
@@ -726,7 +717,7 @@ export const hi: DocContent = {
           "code": {
             "title": "एन्क्रिप्टेड बैकअप एंडपॉइंट",
             "lang": "bash",
-            "content": "curl --fail -X POST \"{{origin}}/api/admin/backup/export\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\":\"<PASSPHRASE_MIN_12_CHARACTERS>\"}' \\\n  -o myairouter-backup.json"
+            "content": examples.backup
           }
         }
       ],
@@ -734,139 +725,98 @@ export const hi: DocContent = {
       "highlights": [
         "Fernet एन्क्रिप्शन, PBKDF2-HMAC-SHA256 से बनी कुंजी और यादृच्छिक 16-बाइट सॉल्ट का इस्तेमाल करता है।",
         "बैकअप में रूटिंग प्रोफ़ाइल या राउटर की API कुंजियाँ शामिल नहीं हैं।",
-        "लक्ष्य सर्वर पर डेटा मिलाने से पहले आयात का पूर्वावलोकन करें।",
-        "आसान माइग्रेशन: VPS नोड्स, डॉकर कंटेनरों के बीच त्वरित स्थानांतरण"
+        "लक्ष्य सर्वर पर डेटा मिलाने से पहले आयात का पूर्वावलोकन करें।"
       ]
     },
     {
       "id": "analytics",
-      "title": "एनालिटिक्स, लॉग और ट्रेस इंस्पेक्टर",
       "group": "system",
-      "description": "टोकन लेखांकन, लागत अनुमान, विलंबता चार्ट और इंटरैक्टिव वॉटरफॉल ट्रेस के साथ एंड-टू-एंड टेलीमेट्री।",
+      "title": "विश्लेषण",
+      "description": "विश्लेषण में प्रदाता, मॉडल और स्ट्रीमिंग मोड के अनुसार फ़िल्टर करें। हर प्रयास को देखने के लिए फ़िल्टर किए हुए लॉग खोलें।",
       "subsections": [
         {
-          "title": "लॉग प्रविष्टि स्कीमा",
+          "title": "GET /api/admin/logs",
+          "description": "कंसोल में त्रुटियाँ और उपयोग देखें। अनुमान बिल नहीं हैं; सामग्री लॉगिंग डिफ़ॉल्ट रूप से बंद है।",
           "table": {
             "headers": [
               "फ़ील्ड",
-              "प्रकार",
-              "विवरण"
+              "अर्थ"
             ],
             "rows": [
               [
-                "id",
-                "string (UUID)",
-                "अनुमान अनुरोध का अद्वितीय पहचानकर्ता"
+                "request_id",
+                "अनुरोध आईडी"
               ],
               [
-                "timestamp",
-                "ISO 8601",
-                "क्लाइंट अनुरोध मिलने का UTC समय"
+                "requested_model",
+                "अनुरोधित मॉडल"
               ],
               [
-                "client_key_id",
-                "string",
-                "अनुमति देने वाली क्लाइंट API कुंजी का ID या 'master' / 'anon'"
-              ],
-              [
-                "model_requested",
-                "string",
-                "क्लाइंट पेलोड में मिला मूल model पैरामीटर"
-              ],
-              [
-                "model_resolved",
-                "string",
-                "अनुरोध पूरा करने वाले मॉडल का मानक स्लग और प्रदाता"
+                "status",
+                "परिणाम स्थिति"
               ],
               [
                 "status_code",
-                "integer",
-                "क्लाइंट को लौटाया अंतिम HTTP स्टेटस, जैसे 200, 429, 502"
+                "HTTP"
               ],
               [
                 "latency_ms",
-                "float",
-                "कुल आरंभ से अंत तक उत्तर समय, मिलीसेकंड में"
+                "विलंब (मिलीसेकंड)"
               ],
               [
-                "prompt_tokens",
-                "integer",
-                "इनपुट संदेशों में टोकन की संख्या"
+                "input_tokens + output_tokens",
+                "कुल टोकन"
               ],
               [
-                "completion_tokens",
-                "integer",
-                "उत्तर के टोकन की संख्या, तर्क सहित"
-              ],
-              [
-                "cost_usd",
-                "float",
-                "प्रदाता की टोकन दरों पर आधारित गणना की गई लागत"
+                "estimated_cost_usd",
+                "अनुमानित लागत USD में"
               ]
             ]
           }
         }
-      ],
-      "badge": "अवलोकनीयता",
-      "highlights": [
-        "तीन-स्तरीय टोकन लेखांकन: प्रॉम्प्ट, पूर्णता और तर्क टोकन स्वतंत्र रूप से ट्रैक किए गए",
-        "वॉटरफॉल फेलओवर इंस्पेक्टर: प्रत्येक हॉप, टाइमआउट और पुनः प्रयास का दृश्य विवरण",
-        "लागत मीटर: प्रदाता मूल्य निर्धारण के आधार पर रीयल-टाइम अमरीकी डालर लागत अनुमान",
-        "निर्यात योग्य ऑडिट ट्रेल: स्थिति कोड, क्लाइंट कुंजी या मॉडल द्वारा लॉग फ़िल्टर करें"
       ]
     },
     {
       "id": "circuit-breaker",
-      "title": "सर्किट ब्रेकर और विफलता अलगाव",
       "group": "system",
-      "description": "परिमित-स्थिति मशीन जो विफल या ओवरलोड प्रदाताओं को ट्रैफ़िक रोकती है, जिससे कैस्केडिंग टाइमआउट को रोका जा सके।",
+      "title": "सर्किट ब्रेकर",
+      "description": "उपलब्धता क्रेडेंशियल, मॉडल, प्रोजेक्ट और प्रॉक्सी की सीमाओं पर निर्भर करती है।",
       "subsections": [
         {
-          "title": "FSM स्थिति जीवनचक्र",
+          "title": "GET /api/admin/credentials",
+          "description": "प्रतीक्षा के बाद पुनः प्रयास संभव है; सफलता सामान्य स्थिति लौटाती है। डिफ़ॉल्ट सीमा 3 पुनः प्रयास योग्य त्रुटियाँ और 60 सेकंड है।",
           "table": {
             "headers": [
-              "परिवर्तन",
-              "शर्त",
-              "की गई कार्रवाई"
+              "स्थिति",
+              "अर्थ"
             ],
             "rows": [
               [
-                "CLOSED -> OPEN",
-                "लगातार 5 विफलताएँ (5xx / समय समाप्त)",
-                "सर्किट ब्रेकर खोलें, क्रेडेंशियल अनुपलब्ध करें, 30 सेकंड का टाइमर शुरू करें"
+                "HEALTHY",
+                "सफल अनुरोधों के बाद उपलब्ध"
               ],
               [
-                "OPEN -> HALF-OPEN",
-                "प्रतीक्षा अवधि (30 सेकंड) समाप्त",
-                "प्रदाता की उपलब्धता जाँचने के लिए एक परीक्षण अनुरोध दें"
+                "DEGRADED",
+                "त्रुटियाँ मिलीं"
               ],
               [
-                "HALF-OPEN -> CLOSED",
-                "परीक्षण HTTP 200 के साथ सफल",
-                "विफलता गिनती 0 करें और क्रेडेंशियल सक्रिय पूल में लौटाएँ"
+                "COOLDOWN / RATE_LIMITED",
+                "अस्थायी प्रतीक्षा या दर सीमा"
               ],
               [
-                "HALF-OPEN -> OPEN",
-                "परीक्षण विफल या समय समाप्त",
-                "30 सेकंड प्रतीक्षा फिर शुरू करें और क्रेडेंशियल अलग रखें"
+                "INVALID",
+                "प्रमाणीकरण विफल; क्रेडेंशियल ठीक करें"
               ]
             ]
           }
         }
-      ],
-      "badge": "लचीलापन इंजन",
-      "highlights": [
-        "3 परिचालन अवस्थाएँ: CLOSED (स्वस्थ), OPEN (विफल, ट्रैफ़िक डायवर्ट), HALF-OPEN (पुनर्प्राप्ति परीक्षण)",
-        "ट्रिप शर्त: लगातार 5 बार 5xx त्रुटियों या नेटवर्क टाइमआउट के बाद स्वचालित रूप से ट्रिप होता है",
-        "कूलिंग डाउन अवधि: एकल परीक्षण अनुरोध भेजने से पहले 30 सेकंड के लिए ट्रैफ़िक को अलग रखता है",
-        "क्लाइंट के लिए पारदर्शी: प्रायोरिटी फॉलबैक में अगला उम्मीदवार बिना किसी रुकावट के कार्यभार संभालता है"
       ]
     },
     {
       "id": "api-reference",
-      "title": "पूर्ण एपीआई एंडपॉइंट संदर्भ",
+      "title": "API संदर्भ",
       "group": "system",
-      "description": "MyAIrouter सर्वर द्वारा प्रदान किए गए सभी सार्वजनिक अनुमान और प्रशासनिक REST एंडपॉइंट्स की विस्तृत सूची।",
+      "description": "इस सर्वर पर पूरा HTTP स्कीमा देखने के लिए /openapi.json खोलें।",
       "subsections": [
         {
           "title": "सार्वजनिक और व्यवस्थापक एंडपॉइंट्स तालिका",
@@ -881,50 +831,86 @@ export const hi: DocContent = {
               [
                 "POST",
                 "/v1/chat/completions",
-                "Bearer sk-router-...",
+                "राउटर कुंजी या व्यवस्थापक सत्र",
                 "OpenAI-संगत टेक्स्ट और विज़न चैट उत्तर, स्ट्रीमिंग सहित"
               ],
               [
                 "POST",
                 "/v1/audio/speech",
-                "Bearer sk-router-...",
+                "राउटर कुंजी या व्यवस्थापक सत्र",
                 "model और input को JSON में भेजें। जवाब में ऑडियो मिलता है।"
               ],
               [
                 "POST",
                 "/v1/audio/transcriptions",
-                "Bearer sk-router-...",
+                "राउटर कुंजी या व्यवस्थापक सत्र",
                 "model और file को multipart फ़ॉर्म में अपलोड करें। डिफ़ॉल्ट जवाब JSON में मिलता है।"
               ],
               [
                 "POST",
                 "/v1/systemone",
-                "Bearer sk-router-...",
+                "राउटर कुंजी या व्यवस्थापक सत्र",
                 "Jev System One निर्णय इंजन: अलग मानदंडों पर स्थिति का मूल्यांकन (choice, score, noul)"
               ],
               [
                 "POST",
                 "/v1/decisions",
-                "Bearer sk-router-...",
+                "राउटर कुंजी या व्यवस्थापक सत्र",
                 "निर्णय मूल्यांकन endpoint /v1/systemone का उपनाम"
               ],
               [
                 "GET",
                 "/v1/models",
-                "Bearer sk-router-...",
+                "राउटर कुंजी या व्यवस्थापक सत्र",
                 "सभी सक्रिय मॉडल, उपनाम, फ़ॉलबैक रूट और फ़्यूज़न समूह सूचीबद्ध करें"
               ],
               [
+                "POST",
+                "/v1/messages",
+                "राउटर कुंजी या व्यवस्थापक सत्र",
+                "Anthropic Messages"
+              ],
+              [
+                "POST",
+                "/v1/embeddings",
+                "राउटर कुंजी या व्यवस्थापक सत्र",
+                "अमान्य इनपुट या असमर्थित मॉडल पर 400; वेक्टर लॉग नहीं होते।"
+              ],
+              [
+                "POST",
+                "/v1/messages/count_tokens",
+                "राउटर कुंजी या व्यवस्थापक सत्र",
+                "प्रदाता को कॉल किए बिना अनुमानित input_tokens लौटाता है।"
+              ],
+              [
                 "GET",
+                "/v1/usage",
+                "राउटर कुंजी आवश्यक",
+                "केवल इस कुंजी का कुल; समय क्षेत्र आवश्यक, अधिकतम 366 दिन।"
+              ],
+              [
+                "POST",
+                "/v1/responses",
+                "राउटर कुंजी या व्यवस्थापक सत्र",
+                "स्थिति सहेजने वाले विकल्प अस्वीकार होते हैं; पूरा इनपुट फिर भेजें।"
+              ],
+              [
+                "WebSocket",
+                "/v1/responses",
+                "Bearer राउटर कुंजी आवश्यक",
+                "अमान्य कुंजी पर 4401 से कनेक्शन बंद; डिस्कनेक्ट पर जनरेशन दोबारा नहीं चलता।"
+              ],
+              [
+                "GET / POST",
                 "/api/tags",
-                "वैकल्पिक / कोई नहीं",
-                "Ollama प्रोटोकॉल: स्थानीय और रूट किए गए मॉडल दिखाता है"
+                "राउटर कुंजी या व्यवस्थापक सत्र",
+                "सभी सक्रिय मॉडल और रूट प्रोफ़ाइल Ollama टैग प्रारूप में लौटाता है"
               ],
               [
                 "POST",
                 "/api/show",
-                "वैकल्पिक / कोई नहीं",
-                "Ollama प्रोटोकॉल: मॉडल संरचना, पैरामीटर और लाइसेंस जाँचता है"
+                "राउटर कुंजी या व्यवस्थापक सत्र",
+                "मॉडल के विस्तृत पैरामीटर, टेम्पलेट जानकारी और संदर्भ लंबाई लौटाता है"
               ],
               [
                 "GET",
@@ -961,6 +947,12 @@ export const hi: DocContent = {
                 "/api/admin/backup/export",
                 "व्यवस्थापक सत्र / टोकन",
                 "पासफ़्रेज़ से सुरक्षित एन्क्रिप्टेड JSON बैकअप बनाएँ"
+              ],
+              [
+                "GET",
+                "/api/health/ready",
+                "कोई नहीं",
+                "{\"ready\":true}"
               ]
             ]
           }
@@ -970,7 +962,7 @@ export const hi: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
+            "content": speechExample
           }
         },
         {
@@ -978,13 +970,12 @@ export const hi: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
+            "content": transcriptionExample
           }
         }
       ],
       "badge": "REST संदर्भ",
       "highlights": [
-        "OpenAI इनपुट: /v1/chat/completions, /v1/models (पूर्ण क्लाइंट संगतता)",
         "Jev System One डिसीजन: /v1/systemone, /v1/decisions (असतत निर्णय मूल्यांकन)",
         "Ollama प्रोटोकॉल: /api/tags, /api/show, /api/version",
         "कोर प्रबंधन: /api/admin/credentials, /api/admin/models, /api/admin/routes, /api/admin/fusion",
@@ -1050,6 +1041,12 @@ export const hi: DocContent = {
                 "प्रदाता API कुंजियाँ, नेटवर्क और राउटर प्रॉक्सी सेटिंग जाँचें"
               ],
               [
+                "503",
+                "सेवा उपलब्ध नहीं है",
+                "कोई विकल्प उपलब्ध नहीं है",
+                "प्रोफ़ाइल की उपलब्धता जाँचें और प्रतीक्षा अवधि के बाद फिर कोशिश करें।"
+              ],
+              [
                 "504",
                 "गेटवे समय समाप्त",
                 "प्रदाता ने समय सीमा के भीतर उत्तर नहीं दिया",
@@ -1061,192 +1058,141 @@ export const hi: DocContent = {
       ],
       "badge": "समस्या निवारण",
       "highlights": [
-        "मानक OpenAI त्रुटि स्कीमा: {\"error\": {\"message\": \"...\", \"type\": \"...\", \"code\": \"...\"}}",
-        "स्पष्ट अंतर: क्लाइंट त्रुटियों (4xx) को अपस्ट्रीम प्रदाता विफलताओं (502/504) से अलग करता है",
-        "सटीक निदान: विशिष्ट त्रुटि संदेश बताते हैं कि विफलता कोटा, प्रमाणीकरण या मॉडल के कारण हुई",
-        "दर सीमा प्रबंधन: 429 प्रतिक्रियाएं RPM और TPM के लिए पुनः प्रयास के स्पष्ट संकेत देती हैं"
+        "सटीक निदान: विशिष्ट त्रुटि संदेश बताते हैं कि विफलता कोटा, प्रमाणीकरण या मॉडल के कारण हुई"
       ]
     },
     {
       "id": "env-config",
-      "title": "पर्यावरण चर और परिनियोजन",
       "group": "system",
-      "description": "Docker, PostgreSQL, systemd और कस्टम सुरक्षा सेटिंग्स के साथ MyAIrouter को उत्पादन में होस्ट करने के लिए कॉन्फ़िगरेशन विकल्प।",
+      "title": "पर्यावरण",
+      "description": "प्रोजेक्ट के मूल में .env सेट करें और रहस्य सुरक्षित रखें।",
       "subsections": [
         {
-          "title": "मुख्य पर्यावरण चर",
+          "title": ".env",
           "table": {
             "headers": [
               "चर",
-              "डिफ़ॉल्ट",
-              "आवश्यक",
-              "विवरण"
+              "उद्देश्य"
             ],
             "rows": [
               [
                 "ROUTER_MASTER_KEY",
-                "(पहली बार चलाने पर बनता है)",
-                "अनुशंसित",
-                "सभी API सीक्रेट के Fernet सममित एन्क्रिप्शन की 32-बाइट Base64 कुंजी"
+                "एन्क्रिप्शन कुंजी; बैकअप रखें"
+              ],
+              [
+                "ADMIN_PASSWORD",
+                "व्यवस्थापक पासवर्ड (कम से कम 12 अक्षर)"
+              ],
+              [
+                "JWT_SECRET",
+                "JWT रहस्य (कम से कम 32 अक्षर)"
+              ],
+              [
+                "FINGERPRINT_SALT",
+                "अद्वितीय फिंगरप्रिंट साल्ट (कम से कम 16 अक्षर)"
               ],
               [
                 "DATABASE_URL",
-                "sqlite+aiosqlite:///./router.db",
-                "नहीं",
-                "असिंक्रोनस SQLAlchemy कनेक्शन स्ट्रिंग, जैसे postgresql+asyncpg://user:pass@host/db"
+                "डेटाबेस URL; सापेक्ष SQLite पथ प्रक्रिया की कार्य निर्देशिका पर निर्भर है"
               ],
               [
-                "ROUTER_HOST",
-                "0.0.0.0",
-                "नहीं",
-                "HTTP सर्वर सुनने के लिए नेटवर्क इंटरफ़ेस IP"
-              ],
-              [
-                "ROUTER_PORT",
-                "8000",
-                "नहीं",
-                "अनुमान और व्यवस्थापन ट्रैफ़िक का TCP पोर्ट"
-              ],
-              [
-                "LOG_LEVEL",
-                "INFO",
-                "नहीं",
-                "लॉग विवरण स्तर: DEBUG, INFO, WARNING, ERROR, CRITICAL"
-              ],
-              [
-                "DEFAULT_TIMEOUT",
-                "60.0",
-                "नहीं",
-                "फ़ॉलबैक से पहले प्रदाता की डिफ़ॉल्ट प्रतीक्षा, सेकंड में"
-              ],
-              [
-                "CORS_ORIGINS",
-                "*",
-                "नहीं",
-                "CORS हेडर के लिए अनुमत मूल"
-              ],
-              [
-                "OLLAMA_BASE_URL",
-                "http://localhost:11434",
-                "नहीं",
-                "स्थानीय Ollama मॉडल खोजने और रूट करने के लिए होस्ट URL"
+                "COOKIE_SECURE",
+                "सुरक्षित कुकी; false केवल स्थानीय HTTP के लिए"
               ]
             ]
           }
-        },
-        {
-          "title": "उत्पादन डॉकर कम्पोज़ उदाहरण",
-          "code": {
-            "title": "docker-compose.prod.yml",
-            "lang": "yaml",
-            "content": "version: \"3.8\"\n\nservices:\n  myairouter:\n    image: myairouter:latest\n    restart: always\n    ports:\n      - \"8000:8000\"\n    environment:\n      - ROUTER_MASTER_KEY=<GENERATED_ROUTER_MASTER_KEY>\n      - DATABASE_URL=postgresql+asyncpg://router:<POSTGRES_PASSWORD>@postgres:5432/routerdb\n      - ROUTER_PORT=8000\n      - ROUTER_HOST=0.0.0.0\n      - LOG_LEVEL=INFO\n      - DEFAULT_TIMEOUT=45.0\n      - CORS_ORIGINS=https://ai.yourcompany.internal\n    depends_on:\n      - postgres\n\n  postgres:\n    image: postgres:16-alpine\n    restart: always\n    environment:\n      POSTGRES_USER: router\n      POSTGRES_PASSWORD: <POSTGRES_PASSWORD>\n      POSTGRES_DB: routerdb\n    volumes:\n      - pgdata:/var/lib/postgresql/data\n\nvolumes:\n  pgdata:"
-          }
         }
-      ],
-      "badge": "परिनियोजन",
-      "highlights": [
-        "ROUTER_MASTER_KEY: डेटाबेस में सभी क्रेडेंशियल को एन्क्रिप्ट करने के लिए महत्वपूर्ण 32-बाइट कुंजी",
-        "DATABASE_URL: डिफ़ॉल्ट SQLite से उच्च-समवर्ती PostgreSQL पर स्विच करें",
-        "CORS_ORIGINS: सुरक्षित वेब क्लाइंट एक्सेस के लिए अनुमत ऑरिजिन की सूची",
-        "OLLAMA_BASE_URL: स्थानीय या दूरस्थ ओलामा डेमॉन के लिए डिफ़ॉल्ट खोज यूआरएल"
       ]
     },
     {
       "id": "extended-endpoints",
-      "title": "विस्तारित API और एडमिन एंडपॉइंट",
-      "group": "models",
-      "description": "Sub2API एकीकरण योजना से जोड़े गए नए अनुमान, लेखांकन और प्रशासन एंडपॉइंट। असमर्थित संचालन प्रदाता तक पहुँचने से पहले स्पष्ट रूप से अस्वीकार कर दिए जाते हैं।",
-      "badge": "विस्तारित API और एडमिन एंडपॉइंट",
-      "highlights": [
-        "Sub2API एकीकरण योजना से जोड़े गए नए अनुमान, लेखांकन और प्रशासन एंडपॉइंट। असमर्थित संचालन प्रदाता तक पहुँचने से पहले स्पष्ट रूप से अस्वीकार कर दिए जाते हैं।",
-        "विस्तारित API और एडमिन एंडपॉइंट (1)",
-        "विस्तारित API और एडमिन एंडपॉइंट (2)",
-        "विस्तारित API और एडमिन एंडपॉइंट (3)"
-      ],
+      "title": "विस्तारित एंडपॉइंट",
+      "group": "system",
+      "description": "इनफ़रेंस, उपयोग और प्रशासनिक निदान।",
       "subsections": [
         {
-          "title": "विस्तारित API और एडमिन एंडपॉइंट",
+          "title": "इनफ़रेंस",
           "table": {
             "headers": [
               "एंडपॉइंट",
-              "पहुँच",
-              "समर्थित फ़ील्ड",
-              "त्रुटियाँ / नोट्स"
+              "प्रमाणीकरण",
+              "फ़ील्ड",
+              "टिप्पणी"
             ],
             "rows": [
               [
                 "POST /v1/embeddings",
-                "Router API key",
-                "model, input, encoding_format='float', dimensions",
-                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+                "राउटर कुंजी या व्यवस्थापक सत्र",
+                "model, input, encoding_format=float, dimensions, user",
+                "अमान्य इनपुट या असमर्थित मॉडल पर 400; वेक्टर लॉग नहीं होते।"
               ],
               [
                 "POST /v1/messages/count_tokens",
-                "Router API key",
-                "model, messages, system, tools",
-                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+                "राउटर कुंजी या व्यवस्थापक सत्र",
+                "model, max_tokens, messages, system, tools",
+                "प्रदाता को कॉल किए बिना अनुमानित input_tokens लौटाता है।"
               ],
               [
                 "GET /v1/usage",
-                "Router API key required",
-                "start, end (ISO-8601 with timezone)",
-                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+                "राउटर कुंजी आवश्यक",
+                "start, end (ISO-8601)",
+                "केवल इस कुंजी का कुल; समय क्षेत्र आवश्यक, अधिकतम 366 दिन।"
               ],
               [
                 "POST /v1/responses",
-                "Router API key",
+                "राउटर कुंजी या व्यवस्थापक सत्र",
                 "model, input, tools, store=false, stream",
-                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+                "स्थिति सहेजने वाले विकल्प अस्वीकार होते हैं; पूरा इनपुट फिर भेजें।"
               ],
               [
                 "WebSocket /v1/responses",
-                "Bearer router key required",
-                "ResponsesRequest frames or response.cancel",
-                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+                "Bearer राउटर कुंजी आवश्यक",
+                "ResponsesRequest, response.cancel",
+                "अमान्य कुंजी पर 4401 से कनेक्शन बंद; डिस्कनेक्ट पर जनरेशन दोबारा नहीं चलता।"
               ]
             ]
           }
         },
         {
-          "title": "विस्तारित API और एडमिन एंडपॉइंट",
+          "title": "प्रशासनिक निदान",
           "table": {
             "headers": [
               "एंडपॉइंट",
-              "समर्थित फ़ील्ड",
-              "त्रुटियाँ / नोट्स"
+              "उद्देश्य",
+              "प्रभाव"
             ],
             "rows": [
               [
                 "POST /api/admin/models/{model_id}/probe",
-                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण",
-                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+                "एक प्रोफ़ाइल की क्षमताएँ जाँचें",
+                "प्रदाता का कोटा खर्च होता है; मॉडल की पहुँच नहीं बदलती"
               ],
               [
                 "POST /api/admin/routes/preview",
-                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण",
-                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+                "उम्मीदवार और छोड़ने के कारण देखें",
+                "केवल पढ़ने योग्य स्नैपशॉट; कोई कॉल या आरक्षण नहीं"
               ],
               [
                 "GET /api/admin/logs/provider-health",
-                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण",
-                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+                "प्रदाता स्थिति और TTFT",
+                "केवल सहेजे लॉग पढ़ता है"
               ],
               [
                 "GET /api/admin/proxies/cooldowns",
-                "Transport route cooldowns",
-                "प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण"
+                "प्रॉक्सी कूलडाउन",
+                "केवल पढ़ने योग्य दृश्य"
               ]
             ]
           }
         },
         {
-          "title": "विस्तारित API और एडमिन एंडपॉइंट",
+          "title": "रूटिंग",
           "bullets": [
-            "Sub2API एकीकरण योजना से जोड़े गए नए अनुमान, लेखांकन और प्रशासन एंडपॉइंट। असमर्थित संचालन प्रदाता तक पहुँचने से पहले स्पष्ट रूप से अस्वीकार कर दिए जाते हैं।",
-            "विस्तारित API और एडमिन एंडपॉइंट — प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण (1).",
-            "विस्तारित API और एडमिन एंडपॉइंट — प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण (2).",
-            "विस्तारित API और एडमिन एंडपॉइंट — प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण (3).",
-            "विस्तारित API और एडमिन एंडपॉइंट — प्रतिक्रिया की शर्तों और लागू सीमाओं का विस्तृत स्थानीयकृत विवरण (4)."
+            "प्रोफ़ाइल जाँच केवल INVALID हटाती है; दर सीमाएँ बनी रहती हैं।",
+            "सक्रिय circuit breaker सीमाएँ रीस्टार्ट के बाद रहती हैं।",
+            "Adaptive समान प्राथमिकता में सबसे कम व्यस्त प्रोफ़ाइल चुनता है।",
+            "prompt_cache_key आधारित affinity उपलब्धता को नहीं बदलती।",
+            "प्रवेश कतार वैकल्पिक है; MYAIROUTER_ADMISSION_QUEUE_SECONDS का डिफ़ॉल्ट 0 है।"
           ]
         }
       ]

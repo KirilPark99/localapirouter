@@ -46,13 +46,25 @@ try {
   const quotaStart = html.indexOf(`aria-label="${translateUi('ru', 'Period quotas')}"`);
   assert.ok(quotaStart >= 0 && quotaStart < html.indexOf('name="key-name"'), 'Localized quota section must precede secondary fields');
   for (const label of ['Добавить лимит', 'Запросы', 'Токены', 'USD', 'Своя длительность', 'Интервал дат', 'Израсходовано', 'Осталось']) assert.ok(html.includes(label), label);
-  assert.equal((html.match(/aria-label="Quota \d (requests|tokens|usd)"/g) || []).length, 9);
+  const { quotaTranslations } = await server.ssrLoadModule('/src/i18n/quotaTranslations.ts');
+  for (let i = 1; i <= 3; i++) {
+    for (const field of ['requests', 'tokens', 'usd']) {
+      const copy = quotaTranslations.ru;
+      assert.ok(html.includes(`aria-label="${copy.rule} ${i} · ${copy[field]}"`), field);
+    }
+  }
   assert.ok(html.includes('list="quota-model-options"'), 'Native model catalog picker');
   assert.ok(html.includes('fixture/model') && html.includes('1000') && html.includes('$1'), 'Table shows limits, not just count');
   language = 'en'; html = render();
   assert.ok(html.includes('Request, token and spending limits'));
-  language = 'de'; html = render();
-  assert.ok(html.includes('Request, token and spending limits'), 'Other locales fall back safely');
+  for (const [locale, text] of Object.entries(quotaTranslations)) {
+    language = locale;
+    html = render();
+    assert.ok(html.includes(renderToStaticMarkup(text.title)), locale);
+    assert.ok(html.includes(renderToStaticMarkup(text.counting)), locale);
+  }
+  language = 'unknown-locale';
+  assert.ok(render().includes('Request, token and spending limits'), 'Unknown locale falls back to English');
   empty = true;
   await server.moduleGraph.invalidateAll();
   const { ApiKeysPage: EmptyPage } = await server.ssrLoadModule('/src/pages/ApiKeysPage.tsx');
@@ -61,7 +73,7 @@ try {
   html = renderToStaticMarkup(React.createElement(FreshI18nProvider, null, React.createElement(EmptyPage)));
   assert.ok(html.includes('Добавить лимит') && html.includes('Без периодических лимитов'));
   assert.equal(fetches, 0);
-  console.log('PASS: RU/EN/fallback, quota-first layout, empty state, all limits/windows, usage and table summary; zero network.');
+  console.log('PASS: 13 locales and fallback, quota-first layout, empty state, all limits/windows, usage and table summary; zero network.');
 } finally {
   await server.close();
   fs.rmSync(scratch, { recursive: true, force: true });

@@ -474,7 +474,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
 
             {/* Error Rate */}
             <div className="flex items-center gap-1.5 pl-4">
-              <span className="text-slate-400">Errors:</span>
+              <span className="text-slate-400">{tr("Errors")}:</span>
               <span
                 className={`font-bold font-mono ${
                   summary.total_errors > 0 ? "text-rose-400" : "text-emerald-400"
@@ -496,14 +496,14 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
             {/* Avg Latency */}
             <div className="flex items-center gap-1.5 pl-4">
               <Clock size={13} className="text-sky-400" />
-              <span className="text-slate-400">Avg Latency:</span>
+              <span className="text-slate-400">{t.analytics.avgLatency}:</span>
               <span className="font-bold font-mono text-sky-300">{summary.avg_latency_ms} ms</span>
             </div>
 
             {/* Total Tokens */}
             <div className="flex items-center gap-1.5 pl-4">
               <Zap size={13} className="text-amber-400" />
-              <span className="text-slate-400">Tokens:</span>
+              <span className="text-slate-400">{t.common.tokens}:</span>
               <span className="font-bold font-mono text-amber-300" title={`In: ${summary.total_prompt_tokens.toLocaleString(language)} • Out: ${summary.total_completion_tokens.toLocaleString(language)} • Cache: ${summary.total_cached_tokens.toLocaleString(language)}`}>
                 {summary.total_tokens.toLocaleString(language)}
               </span>
@@ -623,10 +623,10 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
           <div className="p-2.5 bg-slate-950 rounded-lg border border-indigo-900/50 flex flex-wrap items-center gap-3 text-xs">
             <span className="text-slate-400 font-medium flex items-center gap-1.5">
               <Calendar size={13} className="text-indigo-400" />
-              Date Range:
+              {tr("Date range")}
             </span>
             <div className="flex items-center gap-1.5">
-              <span className="text-slate-500">From:</span>
+              <span className="text-slate-500">{tr("From")}:</span>
               <input
                 type="date"
                 value={startDate}
@@ -635,7 +635,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
               />
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="text-slate-500">To:</span>
+              <span className="text-slate-500">{tr("To")}:</span>
               <input
                 type="date"
                 value={endDate}
@@ -700,7 +700,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
 
           {/* Sort Selector */}
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-400">Sort by:</span>
+            <span className="text-slate-400">{tr("Sort by")}:</span>
             <select
               value={sortBy}
               onChange={(e) => {
@@ -709,10 +709,10 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
               }}
               className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-slate-200 text-xs focus:border-indigo-500 focus:outline-none"
             >
-              <option value="created_at">Time (Created)</option>
-              <option value="latency_ms">Latency (ms)</option>
+              <option value="created_at">{tr("Time (Created)")}</option>
+              <option value="latency_ms">{tr("Latency")} (ms)</option>
               <option value="total_tokens">{tr("Tokens")}</option>
-              <option value="estimated_cost_usd">Cost ($)</option>
+              <option value="estimated_cost_usd">{tr("Cost")} ($)</option>
             </select>
 
             <button
@@ -721,7 +721,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                 setPage(1);
               }}
               className="p-1.5 bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-lg text-slate-400 hover:text-white transition-colors"
-              title={sortOrder === "desc" ? "Descending (Highest first)" : "Ascending (Lowest first)"}
+              title={sortOrder === "desc" ? tr("Descending") : tr("Ascending")}
             >
               <ArrowUpDown size={14} className={sortOrder === "asc" ? "rotate-180 text-indigo-400" : ""} />
             </button>
@@ -773,7 +773,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
 
             {/* Status Code Select */}
             <div>
-              <label className="text-[10px] uppercase text-slate-400 block mb-1">HTTP Status Code</label>
+              <label className="text-[10px] uppercase text-slate-400 block mb-1">{tr("HTTP Status Code")}</label>
               <select
                 value={statusCodeFilter}
                 onChange={(e) => {
@@ -782,7 +782,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                 }}
                 className="w-full px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:border-indigo-500 focus:outline-none"
               >
-                <option value="">All Codes</option>
+                <option value="">{t.common.all}</option>
                 <option value="200">200 OK</option>
                 <option value="429">429 Too Many Requests</option>
                 <option value="500">500 Internal Error</option>
@@ -804,7 +804,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                 }}
                 className="w-full px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:border-indigo-500 focus:outline-none"
               >
-                <option value="">All Providers</option>
+                <option value="">{t.common.all}</option>
                 {providers.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -815,7 +815,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
 
             {/* Client Key Select */}
             <div>
-              <label className="text-[10px] uppercase text-slate-400 block mb-1">Router API Key</label>
+              <label className="text-[10px] uppercase text-slate-400 block mb-1">{tr("Router API Key")}</label>
               <select
                 value={keyFilter}
                 onChange={(e) => {
@@ -824,7 +824,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                 }}
                 className="w-full px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:border-indigo-500 focus:outline-none"
               >
-                <option value="">All Keys</option>
+                <option value="">{t.common.all}</option>
                 {routerKeys.map((k) => (
                   <option key={k.id} value={k.id}>
                     {k.name} ({k.key_prefix}••••)
@@ -835,7 +835,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
 
             {/* Model Text Filter */}
             <div>
-              <label className="text-[10px] uppercase text-slate-400 block mb-1">Model Name</label>
+              <label className="text-[10px] uppercase text-slate-400 block mb-1">{t.common.model}</label>
               <input
                 type="text"
                 value={modelFilter}
@@ -843,7 +843,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                   setModelFilter(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Filter by model..."
+                placeholder={tr("Filter by model...")}
                 className="w-full px-2.5 py-1 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:border-indigo-500 focus:outline-none"
               />
             </div>
@@ -917,7 +917,7 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                   className="py-2.5 px-3 text-right cursor-pointer select-none group/th hover:text-slate-200 transition-colors w-20"
                 >
                   <div className="flex items-center justify-end gap-1">
-                    <span>Cost ($)</span>
+                    <span>{tr("Cost")} ($)</span>
                     <ArrowUpDown
                       size={11}
                       className={
@@ -928,14 +928,14 @@ export const LogsPage: React.FC<{ onReplay: () => void }> = ({ onReplay }) => {
                     />
                   </div>
                 </th>
-                <th className="py-2.5 px-2 w-8 text-center">Inspect</th>
+                <th className="py-2.5 px-2 w-8 text-center">{t.common.details}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 text-slate-300">
               {logs.length === 0 ? (
                 <tr>
                   <td colSpan={12} className="text-center py-12 text-slate-400">
-                    {loading ? "Loading request logs..." : t.logs.noLogsFound}
+                    {loading ? t.common.loading : t.logs.noLogsFound}
                   </td>
                 </tr>
               ) : (

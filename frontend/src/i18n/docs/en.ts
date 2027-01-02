@@ -1,3 +1,4 @@
+import { examples } from "./examples";
 import { speechExample, transcriptionExample } from "./audio";
 import { DocContent } from "./types";
 
@@ -17,46 +18,46 @@ export const en: DocContent = {
       "id": "overview",
       "title": "System Overview",
       "group": "intro",
-      "description": "Universal self-hosted LLM gateway with Direct, Priority Fallback, Model Fusion, and Jev System One decision engines, multi-provider key pooling, and Ollama compatibility.",
+      "description": "Choose a model or a routing profile. Availability depends on your providers and API key permissions.",
       "subsections": [
         {
           "title": "Routing Modes Comparison",
           "table": {
             "headers": [
-              "Mode / Мод",
-              "Slug Prefix",
-              "Target / Цель",
-              "Strategy / Стратегия",
-              "Latency / Задержка"
+              "Mode",
+              "model / API",
+              "Target"
             ],
             "rows": [
               [
                 "Direct Routing",
-                "none or provider/",
-                "Single Provider Model",
-                "Round-robin across healthy credentials",
-                "Lowest (single hop)"
+                "provider/model",
+                "Single Provider Model"
               ],
               [
                 "Priority Fallback",
                 "route/*",
-                "Ordered Chain of Models/Profiles",
-                "Sequential try-next on 429 / 5xx error",
-                "Fast on 1st, robust on failure"
+                "Ordered Chain of Models/Profiles"
               ],
               [
                 "Model Fusion",
                 "fusion/*",
-                "Multi-Model Ensemble + Judge",
-                "Parallel execution with consensus synthesis",
-                "Higher (multi-model + judge deliberation)"
+                "Multi-Model Ensemble + Judge"
               ],
               [
                 "Jev System One",
-                "direct, /v1/systemone, jev/*",
-                "Discrete Decision Primitives",
-                "Fast rubric & choice evaluation with calibrated probabilities",
-                "Ultra-low / Instant"
+                "POST /v1/systemone",
+                "Discrete Decision Primitives"
+              ],
+              [
+                "Judge Router",
+                "judge/*",
+                "A judge selects a candidate before generation."
+              ],
+              [
+                "Saved prompt",
+                "prompt/*",
+                "Applies a saved prompt to the configured target."
               ]
             ]
           }
@@ -64,24 +65,21 @@ export const en: DocContent = {
       ],
       "badge": "Core Architecture",
       "highlights": [
-        "4 Routing Engines: Direct, Priority Fallback (nested), Model Fusion (judge ensembles), and Jev System One Decisions",
-        "OpenAI API (/v1/chat/completions) & Ollama (/api/tags, /api/show) drop-in compatibility",
-        "Enterprise Key Security: AES-128-CBC Fernet encryption with ROUTER_MASTER_KEY",
-        "Circuit Breaker fault isolation with automatic recovery & geo-proxy binding"
+        "Provider credentials are encrypted with the installation’s ROUTER_MASTER_KEY."
       ]
     },
     {
       "id": "quickstart",
       "title": "Quickstart Guide",
       "group": "intro",
-      "description": "Connect any OpenAI-compatible library, cURL, or local Ollama client to MyAIrouter gateway in seconds.",
+      "description": "Create a router API key. Replace <ROUTER_API_KEY> with that key and <MODEL_ID> with an ID from GET /v1/models. Sending a request can use provider quota.",
       "subsections": [
         {
           "title": "1. cURL Quickstart",
           "code": {
             "title": "cURL Chat Completion",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Explain quantum computing in one sentence.\"}],\n    \"temperature\": 0.7\n  }'"
+            "content": examples.chat
           }
         },
         {
@@ -89,7 +87,7 @@ export const en: DocContent = {
           "code": {
             "title": "Python Client (Streaming)",
             "lang": "python",
-            "content": "from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"{{origin}}/v1\",\n    api_key=\"<ROUTER_API_KEY>\"\n)\n\nresponse = client.chat.completions.create(\n    model=\"route/coding-fallback\",\n    messages=[\n        {\"role\": \"system\", \"content\": \"You are an expert engineer.\"},\n        {\"role\": \"user\", \"content\": \"Write an async Python client for SSE.\"}\n    ],\n    temperature=0.2,\n    stream=True\n)\n\nfor chunk in response:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end=\"\", flush=True)"
+            "content": examples.python
           }
         },
         {
@@ -97,11 +95,10 @@ export const en: DocContent = {
           "code": {
             "title": "TypeScript OpenAI Client",
             "lang": "typescript",
-            "content": "import OpenAI from \"openai\";\n\nconst client = new OpenAI({\n  baseURL: \"{{origin}}/v1\",\n  apiKey: \"<ROUTER_API_KEY>\",\n});\n\nasync function main() {\n  const completion = await client.chat.completions.create({\n    model: \"fusion/code-jury\",\n    messages: [{ role: \"user\", content: \"Compare Rust and Go for API gateways.\" }],\n  });\n  console.log(completion.choices[0].message.content);\n}\n\nmain();"
+            "content": examples.typescript
           }
         }
-      ],
-      "badge": "2-Minute Setup"
+      ]
     },
     {
       "id": "models",
@@ -113,43 +110,52 @@ export const en: DocContent = {
           "title": "Addressing Hierarchy",
           "table": {
             "headers": [
-              "Addressing Type / Тип",
-              "Example Request / Пример",
-              "Routing Behavior / Поведение"
+              "Addressing Type",
+              "Example Request",
+              "Routing Behavior"
             ],
             "rows": [
               [
-                "Canonical Slug",
-                "gemini-2.5-flash",
-                "Resolves to highest priority provider with healthy credentials"
+                "Model ID",
+                "openai/gpt-oss-20b",
+                "Use the full ID from /v1/models to select a specific provider. A raw model ID can match multiple providers."
               ],
               [
                 "Provider-Qualified",
-                "openrouter/meta-llama/llama-3.3-70b",
+                "groq/openai/gpt-oss-20b",
                 "Forces execution strictly via specified upstream provider"
               ],
               [
                 "Route Profile",
                 "route/coding-fallback",
-                "Executes multi-tier priority fallback chain on 429/5xx errors"
+                "Uses the configured candidate order and retries only when the error policy allows it."
               ],
               [
                 "Fusion Profile",
                 "fusion/code-jury",
                 "Parallel multi-model execution synthesized by a Judge LLM"
+              ],
+              [
+                "Judge Router",
+                "judge/<slug>",
+                "A judge selects a candidate before generation."
+              ],
+              [
+                "Saved prompt",
+                "prompt/<slug>",
+                "Applies a saved prompt to the configured target."
               ]
             ]
           }
         },
         {
-          "title": "Model Types: OpenAI Compatible vs ⚡ Jev (System One)",
-          "description": "MyAIrouter allows configuring the execution mode for every model in the catalog: default OpenAI compatible or high-speed Jev System One decision engine.",
+          "title": "Model types",
+          "description": "GET /v1/models → data[].model_type",
           "bullets": [
-            "Default Model Type ('openai'): Standard conversational generation, reasoning tokens, and streaming across OpenAI, Gemini, Anthropic, Ollama, etc.",
-            "Jev Mode ('jev'): Fast System One decision evaluation against discrete criteria (choice, score, noul) with calibrated probabilities.",
-            "Native Execution vs Emulation: Native providers (drex.nace, experientiallabs) receive zero-overhead direct payloads; general LLMs (GPT, Claude, Gemini, Groq) run via automatic structured JSON emulation.",
-            "Catalog Management: Filter models with quick chips ('All Types', 'OpenAI', '⚡ Jev'), edit single models, or use the batch modal ('Set Model Type') in the UI.",
-            "API Exposure: The model_type field ('openai' | 'jev') is exposed in GET /v1/models and GET /v1/models/{id}."
+            "openai → /v1/chat/completions",
+            "jev → /v1/systemone",
+            "audio → /v1/audio/transcriptions",
+            "tts → /v1/audio/speech"
           ]
         }
       ],
@@ -162,26 +168,26 @@ export const en: DocContent = {
       "description": "List and inspect models using Ollama-compatible endpoints. For inference, use the OpenAI-compatible API.",
       "subsections": [
         {
-          "title": "Ollama CLI Integration",
+          "title": "cURL · Router key or admin session",
           "code": {
-            "title": "Bash / Terminal",
+            "title": "GET /api/tags · POST /api/show",
             "lang": "bash",
-            "content": "# Point your local Ollama client or IDE extension to MyAIrouter\nexport OLLAMA_HOST={{origin}}\n\n# View all registered models, route profiles, and fusion profiles\nollama list"
+            "content": examples.ollama
           }
         },
         {
           "title": "Supported Ollama Endpoints",
           "table": {
             "headers": [
-              "Endpoint / Эндпоинт",
-              "Method / Метод",
-              "Description / Описание"
+              "Endpoint",
+              "Method",
+              "Description"
             ],
             "rows": [
               [
                 "/api/tags",
                 "GET",
-                "Returns list of all active models and route profiles formatted as Ollama tags"
+                "Lists models and profiles visible to this caller in Ollama format."
               ],
               [
                 "/api/show",
@@ -196,43 +202,42 @@ export const en: DocContent = {
             ]
           }
         }
-      ],
-      "badge": "Drop-in Ollama"
+      ]
     },
     {
       "id": "intelligence-ratings",
       "title": "Ratings & Benchmarks",
       "group": "models",
-      "description": "Automated Artificial Analysis metrics: Quality Index (0-100), generation speed (tok/s), token pricing, and context limits.",
+      "description": "Ratings and prices depend on available data. Missing values do not mean zero.",
       "subsections": [
         {
           "title": "Benchmark Metrics",
           "table": {
             "headers": [
-              "Metric / Показатель",
-              "Range / Диапазон",
-              "Description / Значение"
+              "Metric",
+              "Field",
+              "Description"
             ],
             "rows": [
               [
                 "Quality Index",
-                "0 — 100",
+                "intelligence_index",
                 "Composite intelligence index based on coding, math, reasoning, and instruction following"
               ],
               [
                 "Output Speed",
-                "10 — 300+ tok/s",
+                "speed_tokens_per_sec",
                 "Median streaming completion velocity measured on real workloads"
               ],
               [
                 "Context Window",
-                "4K — 2M+ tokens",
+                "context_length",
                 "Maximum active input context supported by the model architecture"
               ],
               [
                 "Pricing (1M tokens)",
-                "$0.05 — $60.00",
-                "Estimated blended cost per million prompt and completion tokens"
+                "input_price_per_1m / output_price_per_1m",
+                "USD / 1M"
               ]
             ]
           }
@@ -250,8 +255,8 @@ export const en: DocContent = {
           "title": "Dual-Layer Enforcement",
           "table": {
             "headers": [
-              "Layer / Уровень",
-              "Target / Объект",
+              "Layer",
+              "Target",
               "Configurable Parameters",
               "Behavior on Limit"
             ],
@@ -278,49 +283,51 @@ export const en: DocContent = {
       "id": "thinking-cot",
       "title": "Reasoning Levels (CoT)",
       "group": "routing",
-      "description": "Universal reasoning_effort parameter with automatic cross-provider translation for OpenAI, Anthropic, Google Gemini, and Groq.",
+      "description": "The router converts reasoning_effort to a token budget when an adapter needs one. Model support varies.",
       "subsections": [
         {
-          "title": "Universal Reasoning Example",
+          "title": "reasoning_effort",
           "code": {
             "title": "cURL Reasoning Request",
             "lang": "bash",
-            "content": "# Send standard reasoning_effort to any provider\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"gemini-2.5-flash\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Prove that the square root of 2 is irrational.\"}],\n    \"reasoning_effort\": \"high\"\n  }'"
+            "content": examples.reasoning
           }
         },
         {
-          "title": "Provider Translation Matrix",
+          "title": "reasoning_effort → budget_tokens",
           "table": {
             "headers": [
-              "Standard Parameter",
-              "Anthropic Claude",
-              "Google Gemini",
-              "Groq / DeepSeek"
+              "reasoning_effort",
+              "budget_tokens"
             ],
             "rows": [
               [
+                "none",
+                "0"
+              ],
+              [
+                "minimal",
+                "1024"
+              ],
+              [
                 "low",
-                "thinking: { budget_tokens: 1024 }",
-                "thinkingBudget: 1024",
-                "reasoning_effort: low"
+                "1024"
               ],
               [
                 "medium",
-                "thinking: { budget_tokens: 4096 }",
-                "thinkingBudget: 4096",
-                "reasoning_effort: medium"
+                "4096"
               ],
               [
                 "high",
-                "thinking: { budget_tokens: 8192 }",
-                "thinkingBudget: 8192",
-                "reasoning_effort: high"
+                "16384"
               ],
               [
-                "none",
-                "thinking: disabled",
-                "thinkingBudget: 0",
-                "reasoning_format: none"
+                "xhigh",
+                "24576"
+              ],
+              [
+                "max",
+                "32000"
               ]
             ]
           }
@@ -330,58 +337,58 @@ export const en: DocContent = {
     },
     {
       "id": "direct-routing",
-      "title": "Direct Routing Engine",
+      "title": "Direct routing",
       "group": "routing",
-      "description": "Ultra-fast direct routing targeting a specific upstream model with round-robin key balancing and intra-provider failover.",
+      "description": "Use the full ID from /v1/models to select a specific provider. A raw model ID can match multiple providers.",
       "subsections": [
         {
           "title": "Addressing Code Sample",
           "code": {
             "title": "Direct Routing Requests",
             "lang": "bash",
-            "content": "# 1. Canonical slug (auto-resolves primary provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"gemini-2.5-flash\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'\n\n# 2. Provider-qualified addressing (forces specific provider)\ncurl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\"model\": \"openrouter/meta-llama/llama-3.3-70b-instruct\", \"messages\": [{\"role\":\"user\",\"content\":\"Hello!\"}]}'"
+            "content": examples.direct
           }
         }
-      ],
-      "badge": "Low Latency"
+      ]
     },
     {
       "id": "priority-fallback",
       "title": "Priority & Fallback Chains",
       "group": "routing",
-      "description": "Multi-tier fallback queues across models and providers on 429 quota exhaustion or 5xx server outages, with nested profiles and key groups.",
+      "description": "Route profiles can reference other profiles. Candidate selection and retry policies determine whether a failed request may be tried again.",
       "subsections": [
         {
           "title": "Fallback Mechanics",
           "table": {
             "headers": [
-              "Feature / Возможность",
-              "Configuration / Настройка",
-              "Benefit / Преимущество"
+              "Feature",
+              "Configuration",
+              "Benefit"
             ],
             "rows": [
               [
                 "Candidate Sequence",
-                "Ordered list (Candidate 1 -> 2 -> 3)",
-                "Ensures primary low-cost models are tried first before expensive fallbacks"
+                "priority_order",
+                "Sets the order for priority routing. Adaptive routing also considers load within a priority."
               ],
               [
                 "Nested Profiles",
-                "candidate_type: 'profile'",
+                "candidate_type=\"profile\", target_profile_id",
                 "Allows sharing base queues (e.g. embed route/standard inside route/premium)"
               ],
               [
                 "Credential Groups",
-                "credential_group: 'folder_name' or 'all'",
-                "Restricts fallback candidate to team keys or enables full provider pool"
+                "credential_group=\"team\"",
+                "Matches a named group. Omit the field to use the provider pool."
               ],
               [
                 "Overrides",
-                "temperature, context_length, reasoning",
+                "temperature, thinking_effort",
                 "Fine-tunes behavior per fallback step independently of request"
               ]
             ]
-          }
+          },
+          "description": "Routing strategies (strategy) → priority, cache-optimized, round_robin, least_latency, adaptive"
         }
       ],
       "badge": "Nested Chains"
@@ -390,25 +397,30 @@ export const en: DocContent = {
       "id": "fusion",
       "title": "Model Fusion (Ensembles)",
       "group": "routing",
-      "description": "Execute multiple LLMs in parallel and synthesize the definitive response using a Judge model with real-time reasoning streaming.",
+      "description": "The judge combines or selects drafts. A single request can trigger multiple provider calls.",
       "subsections": [
         {
           "title": "Streaming Deliberation Example",
           "code": {
-            "title": "SSE Fusion Stream",
+            "title": "SSE · fusion/<slug>",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/chat/completions \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"fusion/code-jury\",\n    \"messages\": [{\"role\": \"user\", \"content\": \"Analyze time complexity of quicksort\"}],\n    \"stream\": true\n  }'\n\n# Streamed SSE chunks contain real-time deliberation in reasoning_content:\n# data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"### 🧬 Fusion Ensemble Deliberation\\n...\"}}]}\n# ...\n# data: {\"choices\":[{\"delta\":{\"content\":\"Final evaluated answer...\"}}]}"
+            "content": examples.fusion
           }
         },
         {
           "title": "Judge Strategies",
           "table": {
             "headers": [
-              "Strategy / Стратегия",
+              "Strategy",
               "ID",
-              "Operation / Принцип работы"
+              "Operation"
             ],
             "rows": [
+              [
+                "Model Fusion",
+                "synthesize",
+                "The judge combines or selects drafts. A single request can trigger multiple provider calls."
+              ],
               [
                 "Best-of-N",
                 "best_of_n",
@@ -434,35 +446,31 @@ export const en: DocContent = {
       "id": "jev-systemone",
       "title": "Jev (System One) Decision Engine",
       "group": "routing",
-      "description": "Ultra-fast System One decision engine for autonomous agents, classification, guardrails, and structured scoring against discrete rubrics with calibrated probability distributions.",
+      "description": "Send state and a questions object keyed by question ID. Read results by the same ID in answers. Providers may use native execution or structured emulation.",
       "subsections": [
         {
           "title": "Decision Primitives & Rubrics",
           "table": {
             "headers": [
-              "Primitive / Примитив",
-              "Type / Тип",
-              "Output Structure",
-              "Description & Usage / Назначение"
+              "Primitive",
+              "Type",
+              "Output Structure"
             ],
             "rows": [
               [
                 "choice",
-                "Categorical / Категориальный",
-                "probabilities: {option: float}, choice: string",
-                "Calculates calibrated probability distribution across discrete options (e.g. intent routing, priority triage, sentiment)."
+                "Categorical",
+                "choice, probabilities"
               ],
               [
                 "score",
-                "Quantitative / Числовой",
-                "score: float, confidence: float",
-                "Computes a numerical score within a defined rubric range (e.g. risk score 0.0-1.0, quality rating 1-5)."
+                "Quantitative",
+                "score, probabilities"
               ],
               [
                 "noul",
-                "Binary / Булево",
-                "value: bool, confidence: float",
-                "Evaluates a strict boolean assertion or safety guardrail condition with associated confidence."
+                "Binary",
+                "answer, probability"
               ]
             ]
           }
@@ -472,43 +480,27 @@ export const en: DocContent = {
           "code": {
             "title": "System One Decision Request",
             "lang": "bash",
-            "content": "curl {{origin}}/v1/systemone \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer sk-router-YOUR_KEY\" \\\n  -d '{\n    \"model\": \"experientiallabs/jev-latest\",\n    \"state\": \"User transaction: $4,990 from IP 198.51.100.4 (New Device, Location: Kyiv, Previous: New York 10m ago).\",\n    \"questions\": [\n      {\n        \"id\": \"fraud_risk\",\n        \"text\": \"What is the fraud probability category?\",\n        \"type\": \"choice\",\n        \"options\": [\"low\", \"suspicious\", \"critical_fraud\"]\n      },\n      {\n        \"id\": \"require_2fa\",\n        \"text\": \"Should step-up 2FA verification be enforced immediately?\",\n        \"type\": \"noul\"\n      }\n    ]\n  }'\n\n# Response format:\n# {\n#   \"id\": \"jev-9b2f4c1e\",\n#   \"model\": \"experientiallabs/jev-latest\",\n#   \"decisions\": {\n#     \"fraud_risk\": {\n#       \"choice\": \"critical_fraud\",\n#       \"probabilities\": {\"low\": 0.02, \"suspicious\": 0.11, \"critical_fraud\": 0.87},\n#       \"confidence\": 0.87\n#     },\n#     \"require_2fa\": {\n#       \"value\": true,\n#       \"confidence\": 0.96\n#     }\n#   }\n# }"
+            "content": examples.jev
           }
-        },
-        {
-          "title": "Native Execution vs Intelligent Emulation",
-          "bullets": [
-            "Native Zero-Delay Routing: Providers specializing in System One decisions (such as drex.nace, experientiallabs, typesafe.ai) receive pass-through requests with minimal latency overhead.",
-            "Universal LLM Structured Emulation: If a general conversational model (e.g. gemini-2.5-flash, gpt-4o-mini, claude-3-5-haiku, or local ollama) has model_type='jev', MyAIrouter automatically converts the state and questions into a strict structured JSON schema prompt, validates probability constraints, and normalizes output into the compliant Jev envelope.",
-            "Transparent Chat Compatibility: Standard POST /v1/chat/completions accepts Jev-style requests and automatically returns decision payloads, enabling drop-in integration with existing SDKs.",
-            "Alias Support: Both POST /v1/systemone and POST /v1/decisions are public and serve identical functionality."
-          ]
         },
         {
           "title": "Playground Studio & Visual Presets",
           "bullets": [
-            "Dedicated Studio Mode: Access the '⚡ Jev (System One)' tab in the web console (/playground) to test discrete decision models interactively.",
             "State Context Editor: Provide rich context (user profiles, audit logs, code diffs, financial transactions, or policy documents) for the decision engine.",
-            "Visual Question Builder: Add questions, configure primitive types (choice, score, noul), and specify discrete options with live validation or toggle to raw JSON.",
-            "4 Built-in Presets: Instant one-click templates for Customer Support Escalation, Content Moderation Guardrails, PR Code Review, and Financial Fraud Risk.",
-            "Live Analytics & Export: Real-time calibrated probability distribution bar charts, confidence gauges, and instant code export for cURL, Python SDK, and Node.js."
+            "Visual Question Builder: Add questions, configure primitive types (choice, score, noul), and specify discrete options with live validation or toggle to raw JSON."
           ]
         }
       ],
       "badge": "⚡ System One Decisions",
       "highlights": [
-        "System One Decision Engine: Sub-second rubric & classification evaluation with calibrated probabilities",
-        "3 Decision Primitives: Choice (categorical distribution), Score (quantitative metric), and Noul (binary assertion)",
-        "Dedicated Endpoints: POST /v1/systemone, POST /v1/decisions, and transparent POST /v1/chat/completions support",
-        "Native Zero-Delay Routing for Jev providers + intelligent structured JSON emulation fallback for any LLM",
-        "Interactive Playground Studio: State Context, Visual Builder, 4 Presets, probability charts, and multi-language code export"
+        "3 Decision Primitives: Choice (categorical distribution), Score (quantitative metric), and Noul (binary assertion)"
       ]
     },
     {
       "id": "providers",
-      "title": "Supported Providers & Keyless Mode",
+      "title": "Provider presets and local connections",
       "group": "management",
-      "description": "Native integration with 12+ cloud LLM providers and local inference runtimes, featuring Keyless Mode for self-hosted Ollama instances.",
+      "description": "Custom Base URL support for vLLM, LM Studio, and OpenAI-compatible corporate gateways",
       "subsections": [
         {
           "title": "Provider Capabilities Matrix",
@@ -530,7 +522,7 @@ export const en: DocContent = {
               ],
               [
                 "Google Gemini",
-                "gemini",
+                "google",
                 "https://generativelanguage.googleapis.com",
                 "No",
                 "Yes (SSE)"
@@ -538,7 +530,7 @@ export const en: DocContent = {
               [
                 "Anthropic",
                 "anthropic",
-                "https://api.anthropic.com/v1",
+                "https://api.anthropic.com",
                 "No",
                 "Yes (SSE)"
               ],
@@ -550,23 +542,9 @@ export const en: DocContent = {
                 "Yes (SSE)"
               ],
               [
-                "Ollama (Local)",
-                "ollama",
-                "http://localhost:11434",
-                "Yes",
-                "Yes (SSE/NDJSON)"
-              ],
-              [
                 "DeepSeek",
                 "deepseek",
                 "https://api.deepseek.com",
-                "No",
-                "Yes (SSE)"
-              ],
-              [
-                "Cerebras",
-                "cerebras",
-                "https://api.cerebras.ai/v1",
                 "No",
                 "Yes (SSE)"
               ],
@@ -595,19 +573,17 @@ export const en: DocContent = {
           }
         },
         {
-          "title": "Configuring Local Ollama Keyless Mode",
+          "title": "Providers",
           "code": {
-            "title": "Add Ollama via API or UI",
+            "title": "GET /api/admin/providers",
             "lang": "bash",
-            "content": "curl \"{{origin}}/api/admin/providers\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Replace 123 with the ID of an existing Ollama provider configured with No Auth.\ncurl -X POST \"{{origin}}/api/admin/credentials\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"provider_id\":123,\"name\":\"Local Ollama\",\"api_key\":\"\"}'"
+            "content": examples.providers
           }
         }
       ],
       "badge": "Multi-Provider",
       "highlights": [
-        "Full support for OpenAI, Anthropic, Gemini, Groq, DeepSeek, Cerebras, Mistral, xAI, OpenRouter",
         "Keyless Mode: Connect local Ollama (http://localhost:11434) without requiring mock API keys",
-        "Custom Base URL support for vLLM, LM Studio, and OpenAI-compatible corporate gateways",
         "Dedicated HTTP/SOCKS5 proxy binding per provider credential"
       ]
     },
@@ -615,22 +591,23 @@ export const en: DocContent = {
       "id": "credentials",
       "title": "Upstream Credentials & Key Vault",
       "group": "management",
-      "description": "Bank-grade encrypted storage for upstream LLM provider API keys, featuring health checks, auto-disable, and group tagging.",
+      "description": "Provider credentials are encrypted with ROUTER_MASTER_KEY. Profile tests can contact the provider.",
       "subsections": [
         {
-          "title": "Triggering Health Verification",
+          "title": "Credentials",
           "code": {
-            "title": "Health Check Endpoint",
+            "title": "GET /api/admin/credentials",
             "lang": "bash",
-            "content": "# Replace 123 with the credential ID.\ncurl -X POST \"{{origin}}/api/admin/credentials/123/test\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\"\n\n# Example response:\n# {\"success\":true,\"latency_ms\":142.5,\"message\":\"OK\",\"models_found\":1,\"error_category\":null}"
-          }
+            "content": examples.credentials
+          },
+          "bullets": [
+            "POST /api/admin/credentials/{credential_id}/test",
+            "Profile checks clear INVALID authorization only; rate limits remain."
+          ]
         }
       ],
       "badge": "Encrypted Vault",
       "highlights": [
-        "AES-128-CBC Fernet symmetric encryption: keys are encrypted before SQLite insertion",
-        "Key Masking: Raw secrets are never exposed in UI or logs (displays e.g. sk-ant...7a9f)",
-        "Proactive Health Checks: Automatic ping testing against provider validation endpoints",
         "Credential Groups: Organize keys into logical folders (Production, Staging, Backup, Team)"
       ]
     },
@@ -671,14 +648,32 @@ export const en: DocContent = {
               [
                 "allowed_models",
                 "string[]",
-                "null (all models)",
+                "[\"*\"]",
                 "Array of model slugs permitted for inference"
               ],
               [
-                "expires_at",
+                "expiration_date",
                 "ISO string",
                 "null (never)",
                 "UTC timestamp after which requests return HTTP 401"
+              ],
+              [
+                "allowed_routes",
+                "string[]",
+                "[\"*\"]",
+                "Priority Fallback"
+              ],
+              [
+                "allowed_fusions",
+                "string[]",
+                "[\"*\"]",
+                "Model Fusion"
+              ],
+              [
+                "allowed_judges",
+                "string[]",
+                "[\"*\"]",
+                "Judge Router"
               ]
             ]
           }
@@ -686,9 +681,7 @@ export const en: DocContent = {
       ],
       "badge": "Access Governance",
       "highlights": [
-        "SHA-256 One-Way Hash: Secret keys are never stored in plaintext and cannot be extracted from database",
         "Rate Limiting: Granular limits on Requests Per Minute (RPM) and Tokens Per Minute (TPM)",
-        "Model Whitelisting: Restrict specific keys to defined models (e.g. ['gpt-4o', 'fusion/code-jury'])",
         "Automatic Expiry: Set expiration dates for contract teams, interns, or temporary demo deployments"
       ]
     },
@@ -696,37 +689,35 @@ export const en: DocContent = {
       "id": "proxies",
       "title": "Proxy Management & Geo-Tagging",
       "group": "management",
-      "description": "Route upstream traffic through authenticated HTTP and SOCKS5 proxies with automatic latency benchmarking and regional country tags.",
+      "description": "Dedicated HTTP/SOCKS5 proxy binding per provider credential",
       "subsections": [
         {
           "title": "Proxy Format Examples",
           "code": {
             "title": "Supported Proxy URI Formats",
-            "lang": "bash",
-            "content": "# Standard HTTP proxy:\nhttp://proxy.corporate.internal:8080\n\n# Authenticated HTTP proxy:\nhttp://username:<PROXY_PASSWORD>@us-east.proxy-vendor.com:3128\n\n# Authenticated SOCKS5 proxy:\nsocks5://proxyuser:<PROXY_PASSWORD>@sg-node.vpn-provider.net:1080"
+            "lang": "text",
+            "content": examples.proxies
           }
         }
       ],
       "badge": "Egress & Geo",
       "highlights": [
         "Full Protocol Support: HTTP, HTTPS, and SOCKS5 (socks5://user:pass@host:port)",
-        "Country / Geo Flags: Assign ISO codes (US, DE, SG, JP) to match provider regional requirements",
-        "Latency Benchmarking: Real-time round-trip time (RTT) test on every proxy save and health check",
-        "Per-Credential Isolation: Assign dedicated proxies to individual API keys or entire providers"
+        "Country / Geo Flags: Assign ISO codes (US, DE, SG, JP) to match provider regional requirements"
       ]
     },
     {
       "id": "backup-restore",
-      "title": "Encrypted Backup & Disaster Recovery",
+      "title": "Export and import provider settings",
       "group": "system",
       "description": "Export or import providers, upstream credentials and optional proxies as encrypted JSON.",
       "subsections": [
         {
-          "title": "Export Backup via CLI",
+          "title": "Export via the admin API",
           "code": {
             "title": "Encrypted Backup Endpoint",
             "lang": "bash",
-            "content": "curl --fail -X POST \"{{origin}}/api/admin/backup/export\" \\\n  -H \"Authorization: Bearer <ADMIN_SESSION_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"passphrase\":\"<PASSPHRASE_MIN_12_CHARACTERS>\"}' \\\n  -o myairouter-backup.json"
+            "content": examples.backup
           }
         }
       ],
@@ -734,139 +725,98 @@ export const en: DocContent = {
       "highlights": [
         "Fernet encryption with a PBKDF2-HMAC-SHA256 key and a random 16-byte salt.",
         "The backup does not include routing profiles or router API keys.",
-        "Preview the import before merging it into the target server.",
-        "Zero Vendor Lock-in: Easily migrate routers across VPS nodes, Docker containers, or cloud regions"
+        "Preview the import before merging it into the target server."
       ]
     },
     {
       "id": "analytics",
-      "title": "Analytics, Logs & Trace Inspector",
       "group": "system",
-      "description": "End-to-end traffic telemetry with token accounting, live spend estimation, latency charts, and interactive Waterfall trace inspection.",
+      "title": "Analytics",
+      "description": "In Analytics, filter by provider, model and streaming mode. Open the filtered logs to inspect individual attempts.",
       "subsections": [
         {
-          "title": "Log Entry Schema",
+          "title": "GET /api/admin/logs",
+          "description": "Review errors and usage in the console. Estimates are not billing statements; content logging is disabled by default.",
           "table": {
             "headers": [
               "Field",
-              "Type",
-              "Description"
+              "Meaning"
             ],
             "rows": [
               [
-                "id",
-                "string (UUID)",
-                "Unique identifier for the inference request transaction"
+                "request_id",
+                "Request ID"
               ],
               [
-                "timestamp",
-                "ISO 8601",
-                "UTC start time when client request was received"
+                "requested_model",
+                "Requested model"
               ],
               [
-                "client_key_id",
-                "string",
-                "ID of the authorizing client API key (or 'master' / 'anon')"
-              ],
-              [
-                "model_requested",
-                "string",
-                "Raw model parameter received in the client payload"
-              ],
-              [
-                "model_resolved",
-                "string",
-                "Canonical model slug and provider that fulfilled the request"
+                "status",
+                "Result status"
               ],
               [
                 "status_code",
-                "integer",
-                "Final HTTP response status returned to client (e.g. 200, 429, 502)"
+                "HTTP"
               ],
               [
                 "latency_ms",
-                "float",
-                "Total end-to-end response duration in milliseconds"
+                "Latency in milliseconds"
               ],
               [
-                "prompt_tokens",
-                "integer",
-                "Token count of input messages"
+                "input_tokens + output_tokens",
+                "Total tokens"
               ],
               [
-                "completion_tokens",
-                "integer",
-                "Token count of generated response (including reasoning)"
-              ],
-              [
-                "cost_usd",
-                "float",
-                "Calculated monetary cost based on upstream token tariffs"
+                "estimated_cost_usd",
+                "Estimated cost in USD"
               ]
             ]
           }
         }
-      ],
-      "badge": "Observability",
-      "highlights": [
-        "Three-Fold Token Accounting: Prompt tokens, completion tokens, and reasoning tokens tracked independently",
-        "Waterfall Failover Inspector: Step-by-step visual breakdown of every hop, timeout, and retry attempt",
-        "Financial Spend Meter: Real-time USD cost estimation based on provider input/output pricing",
-        "Exportable Audit Trail: Filter and download request logs by status code, client key, model, or date range"
       ]
     },
     {
       "id": "circuit-breaker",
-      "title": "Circuit Breaker & Fault Isolation",
       "group": "system",
-      "description": "Finite-state machine that stops traffic to failing or overloaded upstream providers, protecting client applications and restoring service seamlessly.",
+      "title": "Circuit breaker",
+      "description": "Availability depends on credential, model, project and proxy limits.",
       "subsections": [
         {
-          "title": "FSM State Lifecycle",
+          "title": "GET /api/admin/credentials",
+          "description": "Three consecutive retryable failures trigger a 60-second cooldown by default. The profile can be tried again after the cooldown.",
           "table": {
             "headers": [
-              "Transition",
-              "Condition",
-              "Action Taken"
+              "State",
+              "Meaning"
             ],
             "rows": [
               [
-                "CLOSED -> OPEN",
-                "5 consecutive failures (5xx / Timeout)",
-                "Trip circuit breaker; mark credential unavailable; start 30s timer"
+                "HEALTHY",
+                "Available after successful requests"
               ],
               [
-                "OPEN -> HALF-OPEN",
-                "Cooldown timer (30s) expires",
-                "Allow 1 probe request through to verify upstream availability"
+                "DEGRADED",
+                "Failures detected"
               ],
               [
-                "HALF-OPEN -> CLOSED",
-                "Probe succeeds with HTTP 200",
-                "Reset failure count to 0; restore credential to active rotation pool"
+                "COOLDOWN / RATE_LIMITED",
+                "Temporary cooldown or rate limit"
               ],
               [
-                "HALF-OPEN -> OPEN",
-                "Probe fails or times out",
-                "Restart 30s cooldown timer; keep credential isolated"
+                "INVALID",
+                "Authentication failed; repair credentials"
               ]
             ]
           }
         }
-      ],
-      "badge": "Resilience Engine",
-      "highlights": [
-        "3 Operational States: CLOSED (healthy, traffic flows), OPEN (broken, traffic diverted), HALF-OPEN (testing recovery)",
-        "Error Trip Condition: Triggers automatically after 5 consecutive 5xx errors or network timeouts",
-        "Cooling Down Period: Holds traffic away from broken endpoints for 30 seconds before sending a single probe",
-        "Transparent Client Experience: Next candidate in Priority Fallback takes over immediately with zero client error"
       ]
     },
     {
       "id": "api-reference",
-      "title": "Complete API Endpoint Reference",
+      "title": "API reference",
       "group": "system",
-      "description": "Comprehensive index of all public inference and administrative REST endpoints provided by the MyAIrouter server.",
+      "description": "For the full HTTP schema, open /openapi.json on this server.",
       "subsections": [
         {
           "title": "Public & Admin Endpoints Table",
@@ -881,50 +831,86 @@ export const en: DocContent = {
               [
                 "POST",
                 "/v1/chat/completions",
-                "Bearer sk-router-...",
+                "Router key or admin session",
                 "OpenAI-compatible text & vision chat completion (streaming supported)"
               ],
               [
                 "POST",
                 "/v1/audio/speech",
-                "Bearer sk-router-...",
+                "Router key or admin session",
                 "Send model and input as JSON. Returns audio."
               ],
               [
                 "POST",
                 "/v1/audio/transcriptions",
-                "Bearer sk-router-...",
+                "Router key or admin session",
                 "Upload model and file as multipart form data. Returns JSON by default."
               ],
               [
                 "POST",
                 "/v1/systemone",
-                "Bearer sk-router-...",
+                "Router key or admin session",
                 "Jev System One decision engine: evaluate state against discrete criteria (choice, score, noul)"
               ],
               [
                 "POST",
                 "/v1/decisions",
-                "Bearer sk-router-...",
+                "Router key or admin session",
                 "Alias for /v1/systemone decision evaluation endpoint"
               ],
               [
                 "GET",
                 "/v1/models",
-                "Bearer sk-router-...",
+                "Router key or admin session",
                 "List all active models, aliases, fallback routes, and fusion juries"
               ],
               [
+                "POST",
+                "/v1/messages",
+                "Router key or admin session",
+                "Anthropic Messages"
+              ],
+              [
+                "POST",
+                "/v1/embeddings",
+                "Router key or admin session",
+                "Invalid input or unsupported models return 400; vectors are not logged."
+              ],
+              [
+                "POST",
+                "/v1/messages/count_tokens",
+                "Router key or admin session",
+                "Returns an estimated input_tokens count without a provider call."
+              ],
+              [
                 "GET",
+                "/v1/usage",
+                "Router key required",
+                "Totals for this key only; timezone required, maximum 366 days."
+              ],
+              [
+                "POST",
+                "/v1/responses",
+                "Router key or admin session",
+                "Stateful options are rejected; resend the full input."
+              ],
+              [
+                "WebSocket",
+                "/v1/responses",
+                "Bearer router key required",
+                "Invalid key closes with 4401; disconnect does not replay generation."
+              ],
+              [
+                "GET / POST",
                 "/api/tags",
-                "Optional / None",
-                "Ollama protocol: enumerate locally installed and routed models"
+                "Router key or admin session",
+                "Lists models and profiles visible to this caller in Ollama format."
               ],
               [
                 "POST",
                 "/api/show",
-                "Optional / None",
-                "Ollama protocol: inspect model architecture, parameters, and license"
+                "Router key or admin session",
+                "Returns detailed model parameters, template info, and context length"
               ],
               [
                 "GET",
@@ -961,6 +947,12 @@ export const en: DocContent = {
                 "/api/admin/backup/export",
                 "Admin Session / Token",
                 "Generate encrypted passphrase-protected JSON backup archive"
+              ],
+              [
+                "GET",
+                "/api/health/ready",
+                "None",
+                "{\"ready\":true}"
               ]
             ]
           }
@@ -970,7 +962,7 @@ export const en: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": "curl \"{{origin}}/v1/audio/speech\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"<TTS_MODEL_ID>\",\"input\":\"Hello!\",\"response_format\":\"mp3\"}' \\\n  -o speech.mp3"
+            "content": speechExample
           }
         },
         {
@@ -978,13 +970,12 @@ export const en: DocContent = {
           "code": {
             "title": "cURL",
             "lang": "bash",
-            "content": "curl \"{{origin}}/v1/audio/transcriptions\" \\\n  -H \"Authorization: Bearer <ROUTER_API_KEY>\" \\\n  -F \"model=<STT_MODEL_ID>\" \\\n  -F \"file=@speech.mp3\""
+            "content": transcriptionExample
           }
         }
       ],
       "badge": "REST Reference",
       "highlights": [
-        "OpenAI Ingest: /v1/chat/completions, /v1/models (full drop-in client compatibility)",
         "Jev System One Decisions: /v1/systemone, /v1/decisions (discrete decision intelligence)",
         "Ollama Protocol: /api/tags, /api/show, /api/version",
         "Core Management: /api/admin/credentials, /api/admin/models, /api/admin/routes, /api/admin/fusion",
@@ -995,7 +986,7 @@ export const en: DocContent = {
       "id": "errors",
       "title": "HTTP Error Codes & Troubleshooting",
       "group": "system",
-      "description": "Detailed breakdown of HTTP status codes returned by the router, JSON error envelope specifications, and actionable troubleshooting steps.",
+      "description": "Use the HTTP status and request log to narrow down a failure.",
       "subsections": [
         {
           "title": "HTTP Status Codes Catalog",
@@ -1050,6 +1041,12 @@ export const en: DocContent = {
                 "Verify upstream API keys, network connectivity, and proxy settings in router"
               ],
               [
+                "503",
+                "Service Unavailable",
+                "No available candidate",
+                "Check profile availability and retry after the cooldown."
+              ],
+              [
                 "504",
                 "Gateway Timeout",
                 "Upstream provider took longer than timeout threshold",
@@ -1061,192 +1058,141 @@ export const en: DocContent = {
       ],
       "badge": "Troubleshooting",
       "highlights": [
-        "Standard OpenAI Error Schema: {\"error\": {\"message\": \"...\", \"type\": \"...\", \"code\": \"...\"}}",
-        "Clear Distinction: Differentiates client misconfigurations (4xx) from upstream provider failures (502/504)",
-        "Actionable Diagnostics: Specific error messages indicate whether failure was caused by quota, auth, or model resolution",
-        "Rate Limit Backoff: 429 responses provide clear retry hints for RPM and TPM rate limit windows"
+        "Actionable Diagnostics: Specific error messages indicate whether failure was caused by quota, auth, or model resolution"
       ]
     },
     {
       "id": "env-config",
-      "title": "Environment Variables & Deployment",
       "group": "system",
-      "description": "Configuration options for hosting MyAIrouter in production with Docker, PostgreSQL, systemd, and custom security settings.",
+      "title": "Environment",
+      "description": "Configure the root .env and keep secrets private.",
       "subsections": [
         {
-          "title": "Key Environment Variables",
+          "title": ".env",
           "table": {
             "headers": [
               "Variable",
-              "Default",
-              "Required",
-              "Description"
+              "Purpose"
             ],
             "rows": [
               [
                 "ROUTER_MASTER_KEY",
-                "(generated on first run)",
-                "Recommended",
-                "32-byte Base64 key for Fernet symmetric encryption of all API secrets"
+                "Fernet encryption key. Keep a secure backup."
+              ],
+              [
+                "ADMIN_PASSWORD",
+                "Admin password (12+ characters)"
+              ],
+              [
+                "JWT_SECRET",
+                "JWT secret (32+ characters)"
+              ],
+              [
+                "FINGERPRINT_SALT",
+                "Unique fingerprint salt (16+ characters)"
               ],
               [
                 "DATABASE_URL",
-                "sqlite+aiosqlite:///./router.db",
-                "No",
-                "Async SQLAlchemy connection string (e.g. postgresql+asyncpg://user:pass@host/db)"
+                "Database URL; relative SQLite paths use the process working directory"
               ],
               [
-                "ROUTER_HOST",
-                "0.0.0.0",
-                "No",
-                "Network interface IP to bind the HTTP server listener"
-              ],
-              [
-                "ROUTER_PORT",
-                "8000",
-                "No",
-                "TCP port on which the router receives inference and admin traffic"
-              ],
-              [
-                "LOG_LEVEL",
-                "INFO",
-                "No",
-                "Logging verbosity: DEBUG, INFO, WARNING, ERROR, CRITICAL"
-              ],
-              [
-                "DEFAULT_TIMEOUT",
-                "60.0",
-                "No",
-                "Default timeout in seconds for upstream provider requests before fallback"
-              ],
-              [
-                "CORS_ORIGINS",
-                "*",
-                "No",
-                "Allowed origins for Cross-Origin Resource Sharing headers"
-              ],
-              [
-                "OLLAMA_BASE_URL",
-                "http://localhost:11434",
-                "No",
-                "Target host URL for discovering and routing to local Ollama models"
+                "COOKIE_SECURE",
+                "Secure cookies; false only for local HTTP"
               ]
             ]
           }
-        },
-        {
-          "title": "Production Docker Compose Example",
-          "code": {
-            "title": "docker-compose.prod.yml",
-            "lang": "yaml",
-            "content": "version: \"3.8\"\n\nservices:\n  myairouter:\n    image: myairouter:latest\n    restart: always\n    ports:\n      - \"8000:8000\"\n    environment:\n      - ROUTER_MASTER_KEY=<GENERATED_ROUTER_MASTER_KEY>\n      - DATABASE_URL=postgresql+asyncpg://router:<POSTGRES_PASSWORD>@postgres:5432/routerdb\n      - ROUTER_PORT=8000\n      - ROUTER_HOST=0.0.0.0\n      - LOG_LEVEL=INFO\n      - DEFAULT_TIMEOUT=45.0\n      - CORS_ORIGINS=https://ai.yourcompany.internal\n    depends_on:\n      - postgres\n\n  postgres:\n    image: postgres:16-alpine\n    restart: always\n    environment:\n      POSTGRES_USER: router\n      POSTGRES_PASSWORD: <POSTGRES_PASSWORD>\n      POSTGRES_DB: routerdb\n    volumes:\n      - pgdata:/var/lib/postgresql/data\n\nvolumes:\n  pgdata:"
-          }
         }
-      ],
-      "badge": "Deployment",
-      "highlights": [
-        "ROUTER_MASTER_KEY: Critical 32-byte base64 key used to encrypt all provider credentials at rest",
-        "DATABASE_URL: Switch from default SQLite (sqlite+aiosqlite:///router.db) to high-concurrency PostgreSQL",
-        "CORS_ORIGINS: Comma-separated list of allowed origins for secure frontend web client access",
-        "OLLAMA_BASE_URL: Default discovery URL for local or remote Ollama daemon (defaults to http://localhost:11434)"
       ]
     },
     {
       "id": "extended-endpoints",
-      "title": "Extended API & Admin Endpoints",
-      "group": "models",
-      "description": "New inference, accounting and administrative endpoints added by the Sub2API integration plan. Unsupported operations are rejected explicitly before reaching a provider.",
-      "badge": "Updated",
-      "highlights": [
-        "New inference endpoints for embeddings, token counting, per-key usage and native Responses",
-        "Explicit pre-flight validation and bounded periods",
-        "Administrative capabilities probe and route preview",
-        "Circuit-breaker quota persistence across restarts"
-      ],
+      "title": "Extended endpoints",
+      "group": "system",
+      "description": "Inference, usage and admin diagnostics.",
       "subsections": [
         {
-          "title": "Inference endpoints and limits",
+          "title": "Inference",
           "table": {
             "headers": [
               "Endpoint",
-              "Auth",
-              "Supported fields",
-              "Errors / notes"
+              "Authentication",
+              "Fields",
+              "Notes"
             ],
             "rows": [
               [
                 "POST /v1/embeddings",
-                "Router API key",
-                "model, input, encoding_format='float', dimensions",
-                "400 for unsupported model or invalid input; 502 on malformed batch; vectors are never logged"
+                "Router key or admin session",
+                "model, input, encoding_format=float, dimensions, user",
+                "Invalid input or unsupported models return 400; vectors are not logged."
               ],
               [
                 "POST /v1/messages/count_tokens",
-                "Router API key",
-                "model, messages, system, tools",
-                "Returns input_tokens and estimated=true; never calls a provider"
+                "Router key or admin session",
+                "model, max_tokens, messages, system, tools",
+                "Returns an estimated input_tokens count without a provider call."
               ],
               [
                 "GET /v1/usage",
-                "Router API key required",
-                "start, end (ISO-8601 with timezone)",
-                "Only the authenticated key's totals; maximum period is 366 days"
+                "Router key required",
+                "start, end (ISO-8601)",
+                "Totals for this key only; timezone required, maximum 366 days."
               ],
               [
                 "POST /v1/responses",
-                "Router API key",
+                "Router key or admin session",
                 "model, input, tools, store=false, stream",
-                "previous_response_id, conversation, background=true and store=true are rejected with HTTP 400"
+                "Stateful options are rejected; resend the full input."
               ],
               [
                 "WebSocket /v1/responses",
                 "Bearer router key required",
-                "ResponsesRequest frames or response.cancel",
-                "Close code 4401 without valid key; disconnect never replays a generation"
+                "ResponsesRequest, response.cancel",
+                "Invalid key closes with 4401; disconnect does not replay generation."
               ]
             ]
           }
         },
         {
-          "title": "Admin diagnostics, probes and route preview",
+          "title": "Admin diagnostics",
           "table": {
             "headers": [
               "Endpoint",
               "Purpose",
-              "Side effects"
+              "Effect"
             ],
             "rows": [
               [
                 "POST /api/admin/models/{model_id}/probe",
-                "Run selected capability checks on one profile",
-                "Consumes real profile quota; never changes model access"
+                "Check capabilities on one profile",
+                "Uses provider quota; does not change model access"
               ],
               [
                 "POST /api/admin/routes/preview",
-                "Preview candidate order and skip reasons",
-                "Read-only snapshot; zero upstream sends or reservations"
+                "Preview candidates and skip reasons",
+                "Read-only snapshot; no provider calls or reservations"
               ],
               [
                 "GET /api/admin/logs/provider-health",
-                "Passive provider health and TTFT statistics",
-                "Reads stored logs only; never calls providers"
+                "Provider health and TTFT",
+                "Reads stored logs only"
               ],
               [
                 "GET /api/admin/proxies/cooldowns",
-                "Transport route cooldowns",
-                "Read-only view of proxy failure cooldowns"
+                "Proxy cooldowns",
+                "Read-only view"
               ]
             ]
           }
         },
         {
-          "title": "Routing policies and breaker persistence",
+          "title": "Routing",
           "bullets": [
-            "Profile checks clear INVALID authorization only; active rate limits survive.",
-            "Active circuit breaker limits persist in SQLite and are restored on startup.",
-            "Adaptive strategy picks the least busy profile within the same priority.",
-            "Soft session affinity follows prompt_cache_key and never overrides availability.",
-            "Admission queue is opt-in via MYAIROUTER_ADMISSION_QUEUE_SECONDS (default 0)."
+            "Profile checks clear INVALID authorization only; rate limits remain.",
+            "Active breaker limits persist across restarts.",
+            "Adaptive routing selects the least busy profile within a priority.",
+            "Affinity uses prompt_cache_key without overriding availability.",
+            "Admission queue is opt-in; MYAIROUTER_ADMISSION_QUEUE_SECONDS defaults to 0."
           ]
         }
       ]
